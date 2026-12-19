@@ -1,1 +1,13 @@
-{ "functions": { "api/extract-flyer.js": { "maxDuration": 60 }, "api/insights.js": { "maxDuration": 60 } } }
+{
+  "functions": {
+    "api/extract-flyer.js": {
+      "maxDuration": 60
+    },
+    "api/insights.js": {
+      "maxDuration": 60
+    },
+    "api/mascot-pose.js": {
+      "maxDuration": 60
+    }
+  }
+}

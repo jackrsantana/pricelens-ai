@@ -51,12 +51,29 @@ export function createInstagramStudio(ctx) {
     commandMsg: '', commandOk: true, hiddenTexts: [],
     layout: 'dia', // dia | top14 (preset diário de maiores descontos)
     baseOffset: 0, // 0 = hoje, 1 = amanhã (postar cedinho)
+    mascot: 'lupi', // lupi | faro (Olívia só após a revelação)
+    mascotPose: '', // texto livre: pose/cena desejada do mascote
+    poseStatus: '', poseBusy: false, // geração da pose com IA
+    topCount: 10, // 5 | 10 | 15 | 20
+    topCriterion: 'desconto', // desconto | diferenca | preco | vencendo
   }
   let refImg = null
   let logoImg = null
   let logoTried = false
   let lupiImg = null
   let lupiTried = false
+  let faroImg = null
+  let faroTried = false
+  const poseImgs = {} // pose gerada por IA, por mascote (imagem já sem fundo)
+  const mascotImg = () => poseImgs[st.mascot] || (st.mascot === 'faro' ? faroImg : lupiImg)
+  const hasPoseImg = () => Boolean(poseImgs[st.mascot])
+  const mascotName = () => (st.mascot === 'faro' ? 'Faro' : 'Lupi')
+  const generatedStamp = () => {
+    const now = new Date()
+    const d = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' }).format(now)
+    const t = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(now)
+    return `Gerado em ${d} às ${t}`
+  }
   const cropImgs = new Map()
 
   // ---------- seleção inteligente das ofertas do dia ----------
@@ -217,20 +234,25 @@ export function createInstagramStudio(ctx) {
       .filter((o) => o.oldPrice > o.price)
       .map((o) => ({ o, disc: discountPct(o), valid: normalizeValidity(o.validUntil, o.createdAt) }))
       .filter((r) => !r.valid || r.valid >= base)
-      .sort((a, b) => b.disc - a.disc || a.o.price - b.o.price)
+      .sort((a, b) => {
+        if (st.topCriterion === 'diferenca') return (b.o.oldPrice - b.o.price) - (a.o.oldPrice - a.o.price)
+        if (st.topCriterion === 'preco') return a.o.price - b.o.price
+        if (st.topCriterion === 'vencendo') return (a.valid || '9999-12-31').localeCompare(b.valid || '9999-12-31')
+        return b.disc - a.disc || a.o.price - b.o.price
+      })
       .filter((r) => {
         const k = `${r.o.product.toLowerCase()}|${r.o.marketId}`
         if (seen.has(k)) return false
         seen.add(k); return true
       })
-      .slice(0, 10)
+      .slice(0, st.topCount)
   }
   function top14Caption(items) {
     const maxDisc = items.length ? Math.round(Math.max(...items.map((r) => r.disc))) : 0
     return [
-      '🔎 TOP 10 OFERTAS de hoje em São Gotardo!',
+      `🔎 TOP ${st.topCount} OFERTAS de hoje em São Gotardo!`,
       '',
-      'O Lupi ficou de olho nos folhetos e separou os maiores descontos vigentes, do 1º ao 10º, com preço antigo, preço atual e o mercado de cada um. 🛒💛',
+      `O ${mascotName()} ficou de olho nos folhetos e separou as ofertas vigentes do ranking, com preço antigo, preço atual e o mercado de cada uma. 🛒💛`, 
       '',
       `Tem desconto de até ${maxDisc}% esperando por você. Corre no link da bio, compara tudo e paga menos. 👇`,
       '',
@@ -258,7 +280,7 @@ export function createInstagramStudio(ctx) {
     const titleGrad = g.createLinearGradient(44, 0, 720, 0)
     titleGrad.addColorStop(0, '#ffc400'); titleGrad.addColorStop(1, '#ff6a00')
     g.fillStyle = titleGrad; g.font = font(900, 80)
-    g.fillText('TOP 10 OFERTAS', 44, 178)
+    g.fillText(`TOP ${st.topCount} OFERTAS`, 44, 178)
     const sub = `Maiores descontos de São Gotardo · ${fmtDate(baseDate())}`
     g.font = font(700, 29)
     const sw = g.measureText(sub).width + 56
@@ -270,11 +292,15 @@ export function createInstagramStudio(ctx) {
     g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'
     g.fillText(sub, 44 + sw / 2, 213)
     g.textAlign = 'left'; g.textBaseline = 'alphabetic'
-    if (lupiImg) {
-      const s = 240 / Math.max(lupiImg.width, lupiImg.height)
-      g.drawImage(lupiImg, W - lupiImg.width * s - 14, 2, lupiImg.width * s, lupiImg.height * s)
+    const mImg = mascotImg()
+    if (mImg) {
+      const s = 240 / Math.max(mImg.width, mImg.height)
+      g.drawImage(mImg, W - mImg.width * s - 14, 2, mImg.width * s, mImg.height * s)
     }
-    const gx = 34, gy = 232, cw = 498, ch = 190, gap = 10
+    const gx = 34, gy = 232, cw = 498, gap = 10
+    const rows = Math.max(1, Math.ceil(items.length / 2))
+    const ch = Math.min(190, Math.floor((1350 - gy - 150) / rows) - gap)
+    const fs = Math.min(1, ch / 190) // escala de fonte p/ Top 15/20 sem sobrepor
     items.forEach((r, idx) => {
       const i = idx + 1
       const x = gx + (idx % 2) * (cw + gap)
@@ -283,7 +309,7 @@ export function createInstagramStudio(ctx) {
       panel.addColorStop(0, '#221d14'); panel.addColorStop(1, '#1a1712')
       g.fillStyle = panel; roundRect(g, x, y, cw, ch, 22); g.fill()
       g.strokeStyle = '#5c460e'; g.lineWidth = 2; roundRect(g, x, y, cw, ch, 22); g.stroke()
-      const ix = x + 16, iy = y + 21, isz = 148
+      const isz = Math.max(56, ch - 42), ix = x + 16, iy = y + (ch - isz) / 2
       const crop = r.o.crop ? cropImgs.get(r.o.crop) : null
       if (crop && crop.complete && crop.naturalWidth) {
         g.save(); roundRect(g, ix, iy, isz, isz, 16); g.clip()
@@ -320,12 +346,14 @@ export function createInstagramStudio(ctx) {
       g.fillText(String(i), x + 30, y + 31)
       g.textAlign = 'left'; g.textBaseline = 'alphabetic'
       g.strokeStyle = '#96701a'; g.lineWidth = 3; roundRect(g, ix - 3, iy - 3, isz + 6, isz + 6, 18); g.stroke()
-      const tx = x + 182
-      g.fillStyle = '#ffffff'; g.font = font(800, 27)
-      let ty = y + 45
-      for (const line of wrapText(g, r.o.product, 180, 2)) { g.fillText(line, tx, ty); ty += 33 }
-      g.fillStyle = '#9e9b91'; g.font = font(500, 21)
-      g.fillText(`${r.o.brand ? r.o.brand + ' · ' : ''}${r.o.qty}${r.o.unit}`, tx, y + 107)
+      const tx = x + 16 + isz + 18
+      g.fillStyle = '#ffffff'; g.font = font(800, Math.round(27 * fs) + 4)
+      let ty = y + 45 * fs + 8
+      for (const line of wrapText(g, r.o.product, Math.max(90, cw - isz - 150), ch < 120 ? 1 : 2)) { g.fillText(line, tx, ty); ty += 33 * fs }
+      if (ch >= 120) {
+        g.fillStyle = '#9e9b91'; g.font = font(500, 21)
+        g.fillText(`${r.o.brand ? r.o.brand + ' · ' : ''}${r.o.qty}${r.o.unit}`, tx, y + 107)
+      }
       // selo de desconto em pílula, menor e centralizado
       const pct = `-${Math.round(r.disc)}%`
       g.font = font(900, 27)
@@ -351,18 +379,19 @@ export function createInstagramStudio(ctx) {
         g.textBaseline = 'alphabetic'
       }
       // preço antigo e atual em zona própria
-      g.fillStyle = '#9e9b91'; g.font = font(500, 22); g.textAlign = 'right'
+      g.fillStyle = '#9e9b91'; g.font = font(500, Math.round(22 * fs) + 3); g.textAlign = 'right'
       const old = `De: ${money(r.o.oldPrice)}`
-      g.fillText(old, x + cw - 18, y + 109)
+      const oldY = y + ch - 78 * fs - 6
+      g.fillText(old, x + cw - 18, oldY)
       const ow = g.measureText(old).width
       g.strokeStyle = '#ff6a00'; g.lineWidth = 2
-      g.beginPath(); g.moveTo(x + cw - 20 - ow, y + 101); g.lineTo(x + cw - 16, y + 101); g.stroke()
+      g.beginPath(); g.moveTo(x + cw - 20 - ow, oldY - 8); g.lineTo(x + cw - 16, oldY - 8); g.stroke()
       g.textAlign = 'left'
-      g.fillStyle = '#ffc400'; g.font = font(900, 42); g.textAlign = 'right'
-      g.fillText(money(r.o.price), x + cw - 18, y + 142)
+      g.fillStyle = '#ffc400'; g.font = font(900, Math.round(42 * fs) + 6); g.textAlign = 'right'
+      g.fillText(money(r.o.price), x + cw - 18, y + ch - 44 * fs - 4)
       g.textAlign = 'left'
       // linha de baixo: mercado e validade sem se tocar
-      const by = y + ch - 40
+      const by = y + ch - 40 * fs - 2
       const market = marketName(r.o.marketId).replace(' Atacado e Varejo', '')
       g.font = font(700, 21)
       const mw = g.measureText(market).width + 26
@@ -381,7 +410,7 @@ export function createInstagramStudio(ctx) {
       g.fillStyle = '#ffffff'; g.font = font(800, 40); g.textAlign = 'center'
       g.fillText('Sem descontos vigentes nessa data', W / 2, 640); g.textAlign = 'left'
     }
-    const fy = gy + 5 * (ch + gap) + 14
+    const fy = gy + rows * (ch + gap) + 14
     g.fillStyle = '#18150f'; roundRect(g, 34, fy - 14, W - 68, H - fy - 4, 18); g.fill()
     g.strokeStyle = '#5c460e'; g.lineWidth = 2; roundRect(g, 34, fy - 14, W - 68, H - fy - 4, 18); g.stroke()
     g.textAlign = 'center'
@@ -390,7 +419,12 @@ export function createInstagramStudio(ctx) {
     g.fillStyle = '#ffc400'; g.font = font(700, 28)
     g.fillText('@pricelens.ai · tinyurl.com/pricelens-ai', W / 2, fy + 61)
     g.fillStyle = '#9e9b91'; g.font = font(500, 19)
-    g.fillText('Preços dos folhetos vigentes, confira a validade no site. Ícone IA: imagem meramente ilustrativa, gerada por IA.', W / 2, fy + 94)
+    g.fillText(`Preços dos folhetos vigentes, confira a validade no site. ${generatedStamp()}.`, W / 2, fy + 94)
+    if (st.mascotPose.trim() && !hasPoseImg()) {
+      g.font = font(600, 19)
+      const pose = wrapText(g, `${mascotName()}: ${st.mascotPose.trim()}`, W - 140, 1)[0] || ''
+      if (pose) g.fillText(pose, W / 2, fy + 120)
+    }
     g.textAlign = 'left'
   }
 
@@ -542,6 +576,22 @@ export function createInstagramStudio(ctx) {
       })
     }
 
+    // mascote escolhido (canto inferior direito, fora dos cards) + pose
+    const mImg2 = mascotImg()
+    if (mImg2) {
+      const ms = 170 / Math.max(mImg2.width, mImg2.height)
+      g.drawImage(mImg2, W - mImg2.width * ms - 28, H - mImg2.height * ms - 150,
+        mImg2.width * ms, mImg2.height * ms)
+    }
+    // data/hora de geração sempre visíveis
+    g.fillStyle = onBg; g.globalAlpha = 0.85; g.font = font(600, 26); g.textAlign = 'left'
+    g.fillText(generatedStamp(), pad, H - 158); g.globalAlpha = 1
+    if (st.mascotPose.trim() && !hasPoseImg()) {
+      g.fillStyle = onBg; g.globalAlpha = 0.85; g.font = font(600, 26)
+      const pose = wrapText(g, `${mascotName()}: ${st.mascotPose.trim()}`, W - pad * 2 - 220, 1)[0] || ''
+      if (pose) g.fillText(pose, pad, H - 192)
+      g.globalAlpha = 1
+    }
     // rodapé / chamada
     if (st.showCTA && !isHidden('@pricelens.ai')) {
       const label = 'Compare no link da bio · @pricelens.ai'
@@ -685,10 +735,10 @@ export function createInstagramStudio(ctx) {
           <div class="row"><span><b>Prévia da arte</b> <span class="small muted">${st.layout === 'top14' ? 'Top 10 · Feed 1080×1350' : st.format === 'story' ? 'Story 1080×1920' : 'Feed 1080×1350'}</span></span>
           <span class="narrow row" style="gap:6px">
             <button class="chip ${st.layout === 'dia' ? 'on' : ''}" data-studio-layout="dia">Post do dia</button>
-            <button class="chip ${st.layout === 'top14' ? 'on' : ''}" data-studio-layout="top14">Top 10 ofertas</button>
+            <button class="chip ${st.layout === 'top14' ? 'on' : ''}" data-studio-layout="top14">Top ofertas</button>
           </span></div>
           ${st.layout === 'top14' ? `<div class="row" style="margin:8px 0">
-            <span class="small muted">Folheto diário dos maiores descontos vigentes, com o Lupi. Data-base:</span>
+            <span class="small muted">Folheto diário do ranking de ofertas vigentes. Data-base:</span>
             <span class="narrow row" style="gap:6px">
               <button class="chip ${st.baseOffset === 0 ? 'on' : ''}" data-studio-base="0">Hoje</button>
               <button class="chip ${st.baseOffset === 1 ? 'on' : ''}" data-studio-base="1">Amanhã</button>
@@ -717,6 +767,35 @@ export function createInstagramStudio(ctx) {
 
       <section class="studio-controls">
         <div class="card">
+          <h3 style="margin-top:0">Mascote e ranking</h3>
+          <label>Mascote da arte</label>
+          <div class="row" style="gap:6px">
+            <button class="chip ${st.mascot === 'lupi' ? 'on' : ''}" data-studio-mascot="lupi">🔎 Lupi</button>
+            <button class="chip ${st.mascot === 'faro' ? 'on' : ''}" data-studio-mascot="faro">🦊 Faro</button>
+          </div>
+          <label>Pose / cena do mascote (texto livre)</label>
+          <input id="studio-mascot-pose" value="${esc(st.mascotPose)}" maxlength="90"
+            placeholder="Ex.: farejando uma sacola cheia de ofertas">
+          <div class="row" style="gap:6px;margin-top:8px">
+            <button class="btn narrow" id="studio-pose-generate" ${st.poseBusy ? 'disabled' : ''}>${st.poseBusy ? 'Gerando pose…' : '✨ Gerar pose com IA'}</button>
+            ${hasPoseImg() ? '<button class="btn ghost narrow" id="studio-pose-clear">Voltar à pose original</button>' : ''}
+          </div>
+          ${st.poseStatus ? `<p class="small muted">${esc(st.poseStatus)}</p>` : ''}
+          <p class="small muted">Descreva a pose e toque em “Gerar pose com IA”: o mascote oficial é a referência e a IA desenha ele na pose pedida, sem fundo, direto na arte. Sem gerar, a pose entra só como texto guia. Data e hora de geração aparecem sempre na arte.</p>
+          <div class="row">
+            <div><label>Quantidade do Top</label>
+              <select id="studio-top-count">${[5,10,15,20].map((n) =>
+                `<option value="${n}" ${st.topCount === n ? 'selected' : ''}>Top ${n}</option>`).join('')}</select></div>
+            <div><label>Critério do ranking</label>
+              <select id="studio-top-criterion">
+                <option value="desconto" ${st.topCriterion === 'desconto' ? 'selected' : ''}>Maior desconto %</option>
+                <option value="diferenca" ${st.topCriterion === 'diferenca' ? 'selected' : ''}>Maior diferença em R$</option>
+                <option value="preco" ${st.topCriterion === 'preco' ? 'selected' : ''}>Menor preço</option>
+                <option value="vencendo" ${st.topCriterion === 'vencendo' ? 'selected' : ''}>Vencendo primeiro</option>
+              </select></div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:14px">
           <h3 style="margin-top:0">Ofertas na arte (${items.length})</h3>
           <label>Quantidade (3 a 6)</label>
           <input id="studio-count" type="range" min="3" max="6" step="1" value="${st.count}">
@@ -809,6 +888,44 @@ export function createInstagramStudio(ctx) {
     </div>`
   }
 
+  // Remove o fundo magenta sólido da pose gerada (chroma key com suavização
+  // de borda) e apara as margens, para compor na arte sem quadro.
+  function removeMagentaBg(img) {
+    const cv = document.createElement('canvas')
+    cv.width = img.naturalWidth || img.width; cv.height = img.naturalHeight || img.height
+    const g = cv.getContext('2d', { willReadFrequently: true })
+    g.drawImage(img, 0, 0)
+    try {
+      const data = g.getImageData(0, 0, cv.width, cv.height)
+      const px = data.data
+      let minX = cv.width, minY = cv.height, maxX = -1, maxY = -1
+      for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) {
+        const i = (y * cv.width + x) * 4
+        const r = px[i], gg = px[i + 1], b = px[i + 2]
+        // distância ao magenta puro: perto = fundo
+        const d = Math.max(Math.abs(r - 255), gg, Math.abs(b - 255))
+        if (d < 60) px[i + 3] = 0
+        else if (d < 140) { // borda: transparência parcial e tira o vazamento magenta
+          px[i + 3] = Math.round(((d - 60) / 80) * 255)
+          const avg = (r + b) / 2
+          if (avg > gg) { const cut = (avg - gg) * 0.7; px[i] = Math.max(0, r - cut); px[i + 2] = Math.max(0, b - cut) }
+        }
+        if (px[i + 3] > 12) {
+          if (x < minX) minX = x; if (x > maxX) maxX = x
+          if (y < minY) minY = y; if (y > maxY) maxY = y
+        }
+      }
+      g.putImageData(data, 0, 0)
+      if (maxX > minX && maxY > minY) {
+        const out = document.createElement('canvas')
+        out.width = maxX - minX + 1; out.height = maxY - minY + 1
+        out.getContext('2d').drawImage(cv, minX, minY, out.width, out.height, 0, 0, out.width, out.height)
+        out.width = out.width; return out
+      }
+    } catch { /* sem acesso aos pixels: usa a imagem como veio */ }
+    return cv
+  }
+
   function redraw() {
     const canvas = document.querySelector('#studio-canvas')
     if (!canvas) return
@@ -823,6 +940,12 @@ export function createInstagramStudio(ctx) {
       const img = new Image()
       img.onload = () => { lupiImg = img; redraw() }
       img.src = '/lupi-ofertas.png'
+    }
+    if (!faroTried) {
+      faroTried = true
+      const img = new Image()
+      img.onload = () => { faroImg = img; redraw() }
+      img.src = '/faro-pose.png'
     }
     if (st.layout === 'top14') {
       const items = top14Items()
@@ -851,6 +974,51 @@ export function createInstagramStudio(ctx) {
     document.querySelectorAll('[data-studio-base]').forEach((b) => {
       b.onclick = () => { st.baseOffset = Number(b.dataset.studioBase); st.captionDirty = false; rerender() }
     })
+    document.querySelectorAll('[data-studio-mascot]').forEach((b) => {
+      b.onclick = () => { st.mascot = b.dataset.studioMascot; st.captionDirty = false; rerender() }
+    })
+    const pose = document.querySelector('#studio-mascot-pose')
+    if (pose) pose.oninput = () => { st.mascotPose = pose.value; redraw() }
+    const poseClear = document.querySelector('#studio-pose-clear')
+    if (poseClear) poseClear.onclick = () => {
+      delete poseImgs[st.mascot]; st.poseStatus = 'Pose original restaurada.'; rerender()
+    }
+    const poseGen = document.querySelector('#studio-pose-generate')
+    if (poseGen) poseGen.onclick = async () => {
+      const poseText = st.mascotPose.trim()
+      if (!poseText) { toast('Descreva a pose ou cena desejada primeiro'); return }
+      const ref = st.mascot === 'faro' ? faroImg : lupiImg
+      if (!ref) { toast('A imagem oficial do mascote ainda está carregando, tente de novo'); return }
+      st.poseBusy = true; st.poseStatus = `Gerando ${mascotName()} na pose pedida…`; rerender()
+      try {
+        const token = ctx.getAuthToken ? await ctx.getAuthToken() : ''
+        if (!token) throw new Error('Entre como administrador para gerar a pose com IA.')
+        const cv = document.createElement('canvas')
+        const scale = Math.min(1, 640 / Math.max(ref.width, ref.height))
+        cv.width = Math.round(ref.width * scale); cv.height = Math.round(ref.height * scale)
+        cv.getContext('2d').drawImage(ref, 0, 0, cv.width, cv.height)
+        const r = await fetch('/api/mascot-pose', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ mascot: st.mascot, pose: poseText, image: cv.toDataURL('image/png'), mimeType: 'image/png' }),
+        })
+        const data = await r.json().catch(() => ({}))
+        if (!r.ok || !data.image) throw new Error(data.error || 'A IA não conseguiu gerar a pose agora.')
+        const img = new Image()
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej
+          img.src = `data:${data.mimeType || 'image/png'};base64,${data.image}` })
+        poseImgs[st.mascot] = removeMagentaBg(img)
+        st.poseStatus = `Pose gerada com IA (${data.model || 'Gemini'}). Se não gostar, ajuste a descrição e gere de novo.`
+        toast('Pose do mascote gerada e aplicada na arte ✨')
+      } catch (e) {
+        st.poseStatus = e.message || 'A geração da pose falhou agora.'
+        toast(st.poseStatus)
+      } finally { st.poseBusy = false; rerender() }
+    }
+    const topCount = document.querySelector('#studio-top-count')
+    if (topCount) topCount.onchange = () => { st.topCount = Number(topCount.value); st.captionDirty = false; rerender() }
+    const topCrit = document.querySelector('#studio-top-criterion')
+    if (topCrit) topCrit.onchange = () => { st.topCriterion = topCrit.value; st.captionDirty = false; rerender() }
     const count = document.querySelector('#studio-count')
     if (count) {
       count.oninput = () => { const l = document.querySelector('#studio-count-label'); if (l) l.textContent = count.value }
@@ -958,7 +1126,7 @@ export function createInstagramStudio(ctx) {
     for (const id of ['#studio-copy-caption', '#studio-copy-caption-2']) {
       const b = document.querySelector(id); if (b) b.onclick = copyCaption
     }
-    const fileName = () => st.layout === 'top14' ? `pricelens-top10-${baseDate()}.png` : `pricelens-ofertas-${todayISO()}-${st.format}.png`
+    const fileName = () => st.layout === 'top14' ? `pricelens-top${st.topCount}-${baseDate()}.png` : `pricelens-ofertas-${todayISO()}-${st.format}.png`
     const canvasBlob = () => new Promise((res) => {
       redraw()
       document.querySelector('#studio-canvas')?.toBlob(res, 'image/png')

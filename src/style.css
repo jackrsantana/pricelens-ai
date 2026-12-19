@@ -464,3 +464,11 @@ body.nav-loading::after{content:'';position:fixed;top:10px;right:12px;width:64px
 .mascot-peek.show{bottom:86px}
 .mascot-peek img{width:64px;height:64px;object-fit:contain;animation:lupibounce .55s ease-in-out infinite alternate}
 .mascot-peek span{font-weight:700}
+
+/* slogan dinâmico na barra lateral: quebra em até 2 linhas sem sobrepor nem pular layout */
+.side-brand .brand span.slogan{white-space:normal;font-size:.8rem;line-height:1.25;max-width:148px;
+  min-height:2.5em;display:flex;align-items:center;transition:opacity .35s ease}
+.side-brand .brand span.slogan.slogan-out{opacity:0}
+@media (prefers-reduced-motion: reduce){
+  .side-brand .brand span.slogan{transition:none}
+}

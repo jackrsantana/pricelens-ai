@@ -21,7 +21,7 @@ Responda SOMENTE com JSON válido, neste formato exato:
       "unit": "kg|g|L|ml|un",
       "price": 8.99,
       "oldPrice": 11.99,
-      "box": {"x": 0, "y": 0, "w": 0, "h": 0}
+      "box_2d": [0, 0, 0, 0]
     }
   ]
 }
@@ -33,7 +33,7 @@ Regras:
 - qty e unit são da embalagem anunciada (500g = qty 500 unit g; 2 litros = qty 2 unit L; dúzia de ovos = qty 12 unit un).
 - price é o preço promocional atual, número em reais com ponto decimal (8.99), sem "R$".
 - oldPrice é o preço anterior impresso ("de R$ 11,99 por R$ 8,99", preço riscado/menor ao lado do promocional), também número com ponto decimal e maior que price. Se o folheto NÃO mostrar preço anterior, use null — nunca invente nem estime oldPrice.
-- box é a caixa aproximada da oferta na página, em porcentagem (x,y = canto superior esquerdo; w,h = largura e altura), valores de 0 a 100.
+- box_2d é a caixa aproximada da oferta na página no formato [ymin, xmin, ymax, xmax], com valores de 0 a 1000.
 - Datas de validade: converta para AAAA-MM-DD. Se o folheto mostrar só dia/mês, use o ano da data de hoje informada abaixo. Nunca use ano passado para uma oferta vigente.`
 
 
@@ -56,6 +56,24 @@ const moneyValue = (v) => {
   const n = Number(String(v).replace(/[^0-9,.-]/g, '').replace(',', '.'))
   return Number.isFinite(n) && n > 0 ? n : null
 }
+// O Gemini localiza objetos na convenção 0-1000 (box_2d), mas às vezes
+// responde caixa em porcentagem 0-100. Normaliza tudo para % 0-100 e
+// sinaliza caixa inválida em vez de descartar em silêncio.
+function normalizeBox(o) {
+  let x, y, w, h
+  if (Array.isArray(o.box_2d) && o.box_2d.length === 4 && o.box_2d.every((v) => Number.isFinite(Number(v)))) {
+    const [ymin, xmin, ymax, xmax] = o.box_2d.map(Number)
+    x = xmin / 10; y = ymin / 10; w = (xmax - xmin) / 10; h = (ymax - ymin) / 10
+  } else if (o.box && [o.box.x, o.box.y, o.box.w, o.box.h].every((v) => Number.isFinite(Number(v)))) {
+    ;({ x, y, w, h } = { x: Number(o.box.x), y: Number(o.box.y), w: Number(o.box.w), h: Number(o.box.h) })
+    if ([x, y, w, h].some((v) => v > 100)) { x /= 10; y /= 10; w /= 10; h /= 10 }
+  } else return { box: null, boxInvalid: true }
+  x = Math.min(99, Math.max(0, x)); y = Math.min(99, Math.max(0, y))
+  w = Math.min(100 - x, w); h = Math.min(100 - y, h)
+  if (!(w >= 1 && h >= 1)) return { box: null, boxInvalid: true }
+  const r2 = (v) => Math.round(v * 100) / 100
+  return { box: { x: r2(x), y: r2(y), w: r2(w), h: r2(h) }, boxInvalid: false }
+}
 function mapAiOffers(list) {
   return (Array.isArray(list) ? list : [])
     .map((o) => o && ({ ...o, price: moneyValue(o.price), oldPrice: moneyValue(o.oldPrice ?? o.old_price) }))
@@ -67,9 +85,7 @@ function mapAiOffers(list) {
       unit: ['kg', 'g', 'L', 'ml', 'un'].includes(o.unit) ? o.unit : 'un',
       price: o.price,
       oldPrice: o.oldPrice && o.oldPrice > o.price ? o.oldPrice : null,
-      box: o.box && [o.box.x, o.box.y, o.box.w, o.box.h].every((v) => Number.isFinite(Number(v)))
-        ? { x: Number(o.box.x), y: Number(o.box.y), w: Number(o.box.w), h: Number(o.box.h) }
-        : null,
+      ...normalizeBox(o),
     }))
 }
 

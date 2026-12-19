@@ -3,6 +3,35 @@ import { comparisonKey, canonicalProduct, normalizeOffer, norm as normText } fro
 import { parseFlyerLines, parseFlyerText, parseFlyerWords, guessMarketAndValidity, wordsToLines } from './flyer-parse.js'
 import { createInstagramStudio } from './instagram-studio.js'
 
+// ---------- slogan dinâmico (título da aba + cabeçalho da barra lateral) ----------
+const SLOGANS = [
+  'Nenhum preço escapa',
+  'Oferta falsa aqui não passa',
+  'Farejamos o menor preço',
+  'Preço alto? Aqui não.',
+  'Olho vivo no seu bolso',
+  'O mercado inteiro numa lupa só',
+  'Seu bolso enxerga mais longe',
+]
+let sloganIdx = 0
+const currentSlogan = () => SLOGANS[sloganIdx]
+function applySlogan() {
+  document.title = `PriceLens.AI · ${currentSlogan()}`
+  document.querySelectorAll('[data-slogan]').forEach((el) => { el.textContent = currentSlogan() })
+}
+applySlogan()
+if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  setInterval(() => {
+    const els = document.querySelectorAll('[data-slogan]')
+    els.forEach((el) => el.classList.add('slogan-out'))
+    setTimeout(() => {
+      sloganIdx = (sloganIdx + 1) % SLOGANS.length
+      applySlogan()
+      document.querySelectorAll('[data-slogan]').forEach((el) => el.classList.remove('slogan-out'))
+    }, 350)
+  }, 7000)
+}
+
 // ---------- estado ----------
 const emptyState = () => ({ markets: [], offers: [], flyers: [], list: [], wishes: [], recipes: [], priceHistory: [] })
 let S = emptyState()
@@ -179,6 +208,22 @@ function realDiscountPct(o) {
   return discountPct(o)
 }
 
+// ---------- base "oferta fantasma" (interno, sem ranking público ainda) ----------
+// Estrutura para o futuro ranking: mede, a partir do price_history, quantas
+// vezes o mesmo preço promocional se repetiu e se o preço "original" anunciado
+// já foi praticado de verdade. Sem histórico suficiente (>= 5 registros e
+// >= 3 repetições do mesmo preço), NÃO acusa nada: retorna null.
+function ghostOfferScore(o) {
+  if (!o.oldPrice || o.oldPrice <= o.price) return null
+  const hist = historyFor(o).filter((h) => h.marketId === o.marketId)
+  if (hist.length < 5) return null
+  const samePromo = hist.filter((h) => Math.abs(Number(h.price) - o.price) < 0.005).length
+  const oldPracticed = hist.some((h) => Math.abs(Number(h.price) - o.oldPrice) < 0.005)
+  if (samePromo < 3) return null
+  return { records: hist.length, samePromo, oldPracticed,
+    score: samePromo / hist.length + (oldPracticed ? 0 : 0.5) }
+}
+
 const CATEGORIES = [
   ['Hortifruti', ['banana', 'maca', 'laranja', 'tomate', 'cebola', 'batata', 'alface', 'cenoura', 'limao', 'mamao', 'abacaxi', 'uva', 'morango', 'pimentao', 'alho', 'abobora', 'mandioca', 'melancia', 'manga', 'pera', 'couve', 'brocolis']],
   ['Carnes e frios', ['carne', 'frango', 'peixe', 'linguica', 'presunto', 'queijo', 'bacon', 'salsicha', 'mortadela', 'file', 'costela', 'picanha', 'acem', 'patinho', 'tilapia', 'salmao', 'camarao', 'pernil', 'lombo']],
@@ -306,7 +351,7 @@ const icon = (name, cls = 'ic-svg') =>
 // ---------- navegação ----------
 let view = 'inicio'
 let ui = { q: '', offersQ: '', offersMarket: '', offersSort: 'economia', onlyValid: true, offersMode: 'grade',
-  bestQ: '', bestCat: '', bestMarket: '', bestSort: 'pct', onlyDiscount: false, flyerQ: '', flyerMarket: '', newTab: 'foto',
+  bestQ: '', bestCat: '', bestMarket: '', bestSort: 'pct', bestCount: 0, onlyDiscount: false, flyerQ: '', flyerMarket: '', newTab: 'foto',
   marketFilter: '', listQ: '', people: 2, recipeMode: 'contendo', noBeefFish: true }
 const NAV = [
   ['inicio', 'inicio', 'Dashboard'], ['melhores', 'trofeu', 'Melhores'], ['ofertas', 'etiqueta', 'Ofertas'],
@@ -331,6 +376,11 @@ const studio = createInstagramStudio({
   todayISO, fmtDate, isValid, normalizeValidity, addDays: (n) => addDays(n),
   groups, categoryOf, discountPct, realDiscountPct, priceVerdict, toast,
   render: () => render(),
+  getAuthToken: async () => {
+    if (!sb) return ''
+    const { data } = await sb.auth.getSession()
+    return data.session?.access_token || ''
+  },
 })
 
 // ---------- comunidade: beta, sugestões, apoio e indicação ----------
@@ -927,7 +977,7 @@ function header() {
 }
 function sidebar() {
   return `<aside class="sidebar">
-    <div class="side-brand"><img class="logo-img" src="/logo.webp" alt="PriceLens.AI"><div class="brand"><b>PriceLens.AI</b><span>São Gotardo · MG</span></div></div>
+    <div class="side-brand"><img class="logo-img" src="/logo.webp" alt="PriceLens.AI"><div class="brand"><b>PriceLens.AI</b><span class="slogan" data-slogan>${currentSlogan()}</span></div></div>
     ${betaBadge('beta-side')}
     <nav class="side-nav">${visibleNav().map(([v, ic, label]) =>
       `<button data-go="${v}" class="${view === v ? 'on' : ''} ${v === 'novo' ? 'plus' : ''}">
@@ -1210,6 +1260,11 @@ function vMelhores() {
   if (ui.bestSort === 'mercados') comp.sort((a, b) => b.markets - a.markets || b.savingPct - a.savingPct)
   if (ui.bestSort === 'desconto') comp.sort((a, b) =>
     Math.max(...b.offers.map(realDiscountPct)) - Math.max(...a.offers.map(realDiscountPct)))
+  if (ui.bestSort === 'vencendo') comp.sort((a, b) =>
+    (normalizeValidity(a.best.validUntil, a.best.createdAt) || '9999-12-31')
+      .localeCompare(normalizeValidity(b.best.validUntil, b.best.createdAt) || '9999-12-31'))
+  const totalComp = comp.length
+  if (ui.bestCount > 0) comp = comp.slice(0, ui.bestCount)
   const avgPct = compared.length ? compared.reduce((a, g) => a + g.savingPct, 0) / compared.length : 0
   const stat = (lbl, num, sub) => `<div class="card"><div class="lbl">${lbl}</div><div class="num">${num}</div><div class="lbl">${sub}</div></div>`
   return `
@@ -1238,7 +1293,12 @@ function vMelhores() {
       <option value="valor" ${ui.bestSort === 'valor' ? 'selected' : ''}>Maior economia R$</option>
       <option value="preco" ${ui.bestSort === 'preco' ? 'selected' : ''}>Menor preço</option>
       <option value="mercados" ${ui.bestSort === 'mercados' ? 'selected' : ''}>Mais mercados comparados</option>
-      <option value="desconto" ${ui.bestSort === 'desconto' ? 'selected' : ''}>Maior desconto (histórico)</option></select></div></div>
+      <option value="desconto" ${ui.bestSort === 'desconto' ? 'selected' : ''}>Maior desconto (histórico)</option>
+      <option value="vencendo" ${ui.bestSort === 'vencendo' ? 'selected' : ''}>Vencendo primeiro</option></select></div>
+    <div><label>Quantidade (Top)</label><select id="best-count">
+      ${[[0,'Todos'],[5,'Top 5'],[10,'Top 10'],[15,'Top 15'],[20,'Top 20']].map(([v,l]) =>
+        `<option value="${v}" ${ui.bestCount === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+  ${ui.bestCount > 0 && totalComp > comp.length ? `<p class="small muted">Mostrando os ${comp.length} primeiros de ${totalComp} pelo critério escolhido.</p>` : ''}
   <div class="cardlist" style="margin-top:14px">
   ${comp.length ? comp.map((g, gi) => `
     <div class="card" style="margin-bottom:12px">
@@ -1380,6 +1440,44 @@ function flyerChecks() {
   const withCrop = S.offers.filter((o) => o.crop).length
   return { noPage, dup, noAddress, withCrop }
 }
+// Relatório de conferência (admin, somente leitura): nada é apagado/corrigido.
+function flyerAuditReport() {
+  const today = todayISO()
+  const lines = []
+  const byFlyer = new Map(S.flyers.map((f) => [f.id, S.offers.filter((o) => o.flyerId === f.id)]))
+  const label = (f) => `${marketName(f.marketId)} · ${f.title || 'Folheto'} · ${fmtDate(f.validFrom)} a ${fmtDate(f.validUntil)}`
+  const zero = S.flyers.filter((f) => !(byFlyer.get(f.id) || []).length)
+  lines.push(zero.length ? `⚠️ ${zero.length} folheto(s) com ZERO ofertas (candidatos a releitura): ${zero.map(label).join(' | ')}`
+    : '✅ Nenhum folheto com zero ofertas.')
+  // duplicados: mesmo mercado + validade + nº de páginas
+  const seenF = new Map(); const dupF = []
+  for (const f of S.flyers) {
+    const k = `${f.marketId}|${f.validFrom || ''}|${f.validUntil || ''}|${f.pages?.length || 0}`
+    if (seenF.has(k)) dupF.push(f); else seenF.set(k, f)
+  }
+  lines.push(dupF.length ? `⚠️ ${dupF.length} folheto(s) possivelmente duplicado(s) (mesmo mercado, validade e páginas): ${dupF.map(label).join(' | ')}`
+    : '✅ Nenhum folheto duplicado detectado.')
+  const seenO = new Map(); let dupO = 0
+  for (const o of S.offers) {
+    const k = `${groupKey(o)}|${o.marketId}|${o.price}`
+    if (seenO.has(k)) dupO++; else seenO.set(k, 1)
+  }
+  lines.push(dupO ? `⚠️ ${dupO} oferta(s) repetida(s) (mesmo produto, mercado e preço).`
+    : '✅ Nenhuma oferta repetida.')
+  const expiredActive = S.flyers.filter((f) => f.validUntil && normalizeValidity(f.validUntil, f.createdAt) < today
+    && (byFlyer.get(f.id) || []).some((o) => isValid(o)))
+  lines.push(expiredActive.length ? `⚠️ ${expiredActive.length} folheto(s) vencido(s) ainda com oferta(s) vigente(s): ${expiredActive.map(label).join(' | ')}`
+    : '✅ Nenhum folheto vencido com ofertas vigentes.')
+  const reread = S.flyers.filter((f) => {
+    const offers = byFlyer.get(f.id) || []
+    return offers.length && offers.filter((o) => !o.crop).length > offers.length / 2
+  })
+  lines.push(reread.length ? `🔎 ${reread.length} folheto(s) candidato(s) a releitura (maioria das ofertas sem recorte): ${reread.map(label).join(' | ')}`
+    : '✅ Nenhum candidato óbvio a releitura.')
+  const ghosts = S.offers.filter(isValid).map((o) => ({ o, g: ghostOfferScore(o) })).filter((r) => r.g)
+  lines.push(`👻 Base "oferta fantasma" (interno, sem denúncia pública): ${ghosts.length} oferta(s) com histórico suficiente para análise futura.`)
+  return lines
+}
 function vFolhetos() {
   const chk = flyerChecks()
   let flyers = [...S.flyers].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
@@ -1401,8 +1499,10 @@ function vFolhetos() {
     <p class="small muted">Confere recortes, contagens, duplicidades e endereços. O que não tem evidência é sinalizado aqui, sem inventar dado.</p>
     <p class="small" style="margin:.3em 0">${chk.noPage} oferta(s) sem página de origem · ${chk.dup} duplicada(s) provável(is) ·
     ${chk.noAddress} mercado(s) sem endereço · ${chk.withCrop} recorte(s) pronto(s)</p>
+    <button class="btn ghost small" id="audit-flyers">Conferir folhetos</button>
     <button class="btn ghost small" id="verify-flyers">Verificar e corrigir tudo</button>
     <span id="verify-result" class="small"></span>
+    <div id="audit-result" style="margin-top:10px"></div>
   </div>
 ` : ''}
   <label>Buscar por mercado ou arquivo</label>
@@ -1418,14 +1518,14 @@ function vFolhetos() {
       const offers = S.offers.filter((o) => o.flyerId === f.id)
       const valid = offers.filter(isValid).length
       return `<div class="card" style="margin-bottom:14px">
-        ${f.pages?.[0]?.image ? `<img class="thumb" loading="lazy" decoding="async" src="${f.pages[0].image}" alt="Folheto" data-zoom>` : ''}
         <h3>${esc(marketName(f.marketId))}</h3>
         <p class="small muted" style="margin:.2em 0">${esc(f.title || 'Folheto')} · ${f.pages?.length || 0} página(s)<br>
         Validade: ${fmtDate(f.validFrom)} a ${fmtDate(f.validUntil)}<br>
         ${f.addressRead ? `Endereço lido: ${esc(f.addressRead)}<br>` : 'Sem endereço legível no folheto.<br>'}
         ${offers.length} oferta(s) lida(s) · ${offers.filter((o) => o.crop).length} com recorte · ${valid} vigente(s)</p>
-        ${f.pages?.length > 1 ? `<div class="grid c3">${f.pages.map((p) =>
-          `<img class="thumb" style="height:90px" src="${p.image}" alt="Página" data-zoom>`).join('')}</div>` : ''}
+        ${f.pages?.length ? `<div class="small muted" style="margin-top:6px">Páginas do folheto (toque para ampliar):</div>
+        <div class="grid c3">${f.pages.map((p, pi) =>
+          `<img class="thumb" style="height:110px" loading="lazy" decoding="async" src="${p.image}" alt="Página ${pi + 1}" data-zoom>`).join('')}</div>` : ''}
         <details><summary>Ofertas deste folheto (${offers.length})</summary>
           ${offers.length ? `<table><tr><th>Produto</th><th>Preço</th><th>Validade</th><th></th></tr>
             ${offers.map((o) => `<tr><td>${esc(o.product)} ${o.qty}${esc(o.unit)}</td><td>${money(o.price)}</td>
@@ -1988,7 +2088,18 @@ async function cropAround(pageImage, bbox) {
     return c.toDataURL('image/jpeg', 0.82)
   } catch { return '' }
 }
-async function cropBox(pageImage, box) {
+// Caixas antigas podem estar em escala 0-1000 (convenção do Gemini);
+// normaliza para % 0-100 com clamp. Retorna null se inválida.
+function normalizeBox(box) {
+  if (!box || ![box.x, box.y, box.w, box.h].every((v) => Number.isFinite(Number(v)))) return null
+  let { x, y, w, h } = { x: Number(box.x), y: Number(box.y), w: Number(box.w), h: Number(box.h) }
+  if ([x, y, w, h].some((v) => v > 100)) { x /= 10; y /= 10; w /= 10; h /= 10 }
+  x = Math.min(99, Math.max(0, x)); y = Math.min(99, Math.max(0, y))
+  w = Math.min(100 - x, w); h = Math.min(100 - y, h)
+  return w >= 1 && h >= 1 ? { x, y, w, h } : null
+}
+async function cropBox(pageImage, rawBox) {
+  const box = normalizeBox(rawBox)
   if (!box) return ''
   try {
     const img = await loadImg(pageImage)
@@ -2045,7 +2156,7 @@ async function readFlyerAI(prog, onlyPageIds = null) {
     validGuess = validGuess || normalizeValidity(out.validUntil, todayISO())
     for (const o of out.offers || []) {
       const crop = await cropBox(page.image, o.box)
-      rows.push({ ...normalizeOffer(o), crop, box: o.box || null, pageId: page.id, validUntil: '' })
+      rows.push({ ...normalizeOffer(o), crop, box: normalizeBox(o.box), boxInvalid: !!o.boxInvalid || !normalizeBox(o.box), pageId: page.id, validUntil: '' })
     }
     review = { rows: [...rows], marketGuess, addressGuess, validGuess, validFrom, source: 'folheto', failedPages: failed }
     const el = $('#review-out'); if (el) el.innerHTML = reviewHTML(); bindReview()
@@ -2172,6 +2283,7 @@ function reviewStats(rows) {
     withOld: list.filter((r) => Number(r.oldPrice) > Number(r.price) && Number(r.price) > 0).length,
     withCrop: list.filter((r) => r.crop).length,
     noCrop: list.filter((r) => !r.crop).length,
+    invalidBox: list.filter((r) => r.boxInvalid).length,
   }
 }
 function reviewStatsHTML(rows) {
@@ -2184,8 +2296,10 @@ function reviewStatsHTML(rows) {
     ${item(st.withCrop, 'com recorte de imagem')}
     ${item(st.noCrop, 'sem imagem (ok, vale o preço)')}
     ${item(st.noPrice, 'sem preço legível', true)}
+    ${st.invalidBox ? item(st.invalidBox, 'caixa de recorte inválida ⚠', true) : ''}
   </div>
-  ${st.noPrice ? `<p class="small" style="color:var(--red)">⚠ ${st.noPrice} linha(s) sem preço: preencha na revisão ou ela fica fora ao salvar — preço nunca é inventado.</p>` : ''}`
+  ${st.noPrice ? `<p class="small" style="color:var(--red)">⚠ ${st.noPrice} linha(s) sem preço: preencha na revisão ou ela fica fora ao salvar — preço nunca é inventado.</p>` : ''}
+  ${st.invalidBox ? `<p class="small" style="color:var(--red)">⚠ ${st.invalidBox} oferta(s) com caixa de recorte inválida: a IA não localizou a imagem no folheto; o preço vale, mas confira o recorte.</p>` : ''}`
 }
 function showExtractionSummary(rows, label = 'Leitura do folheto concluída') {
   const st = reviewStats(rows)
@@ -2197,7 +2311,7 @@ function showExtractionSummary(rows, label = 'Leitura do folheto concluída') {
 const reviewRowMeta = (row) => {
   const pct = discountPct(row)
   return `${pct >= 1 ? `de ${money(row.oldPrice)} por ${money(row.price)} · <b style="color:var(--green)">−${pct.toFixed(0)}% de desconto</b>` : (row.price > 0 ? `preço ${money(row.price)}` : 'sem preço legível — preencha ou fica fora')}
-    · ${row.crop ? 'com recorte ✓' : 'sem recorte de imagem (ok — o importante é o valor)'}`
+    · ${row.crop ? 'com recorte ✓' : (row.boxInvalid ? '<b style="color:var(--red)">⚠ caixa de recorte inválida</b>' : 'sem recorte de imagem (ok — o importante é o valor)')}`
 }
 
 function reviewHTML() {
@@ -2251,6 +2365,7 @@ function collectReview() {
       brand: get('brand').trim() || review.rows[i]?.brand || '' }))
     rows[rows.length - 1].crop = review.rows[i]?.crop || ''
     rows[rows.length - 1].box = review.rows[i]?.box || null
+    rows[rows.length - 1].boxInvalid = !!review.rows[i]?.boxInvalid
     rows[rows.length - 1].pageId = review.rows[i]?.pageId || ''
   })
   return rows
@@ -2333,10 +2448,10 @@ function bindReview() {
 
 // ---------- visualizador de folheto (destaque + zoom + navegação) ----------
 function offerBox(o) {
-  if (o.box) return o.box
+  if (o.box) return normalizeBox(o.box)
   const f = S.flyers.find((x) => x.id === o.flyerId)
   const page = f?.pages?.find((pg) => pg.id === o.pageId) || f?.pages?.[0]
-  return page?.boxes?.[o.id] || null
+  return normalizeBox(page?.boxes?.[o.id])
 }
 function openFlyerViewer(offerId) {
   const offer = S.offers.find((o) => o.id === offerId)
@@ -2349,8 +2464,13 @@ function openFlyerViewer(offerId) {
     } else toast('Esta oferta não tem folheto associado.')
     return
   }
-  const siblings = S.offers.filter((o) => o.flyerId === flyer.id)
+  let curFlyer = flyer
+  let siblings = S.offers.filter((o) => o.flyerId === curFlyer.id)
   let idx = Math.max(0, siblings.findIndex((o) => o.id === offerId))
+  // Navegação entre folhetos sem fechar o visualizador.
+  const flyerList = [...S.flyers].filter((f) => f.pages?.length && S.offers.some((o) => o.flyerId === f.id))
+    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+  let flyerIdx = Math.max(0, flyerList.findIndex((f) => f.id === curFlyer.id))
   let scale = 1, tx = 0, ty = 0
   const modal = document.createElement('div')
   modal.className = 'viewer'
@@ -2371,9 +2491,11 @@ function openFlyerViewer(offerId) {
       </div>
     </div>
     <div class="viewer-foot">
+      <button class="vbtn" data-v="prev-flyer" title="Folheto anterior">‹‹ Folheto</button>
       <button class="vbtn" data-v="prev">‹ Anterior</button>
       <div class="viewer-offer"></div>
       <button class="vbtn" data-v="next">Próxima ›</button>
+      <button class="vbtn" data-v="next-flyer" title="Próximo folheto">Folheto ››</button>
     </div>`
   document.body.appendChild(modal)
   const stage = modal.querySelector('.viewer-stage')
@@ -2413,7 +2535,7 @@ function openFlyerViewer(offerId) {
   }
   const renderViewer = (fit = false) => {
     const o = siblings[idx]
-    const page = flyer.pages.find((pg) => pg.id === o.pageId) || flyer.pages[0]
+    const page = curFlyer.pages.find((pg) => pg.id === o.pageId) || curFlyer.pages[0]
     const pageChanged = img.dataset.pageId !== page.id
     if (pageChanged) { img.dataset.pageId = page.id; img.src = page.image }
     const box = offerBox(o)
@@ -2423,7 +2545,7 @@ function openFlyerViewer(offerId) {
       hl.style.width = box.w + '%'; hl.style.height = box.h + '%'
     } else hl.style.display = 'none'
     modal.querySelector('.viewer-title').textContent =
-      `${marketName(flyer.marketId)} · oferta ${idx + 1} de ${siblings.length}`
+      `${marketName(curFlyer.marketId)} · folheto ${flyerIdx + 1} de ${flyerList.length} · oferta ${idx + 1} de ${siblings.length}`
     modal.querySelector('.viewer-offer').innerHTML =
       `<b>${esc(o.product)}</b> ${o.qty}${esc(o.unit)}${o.brand ? ' · ' + esc(o.brand) : ''} — ${oldPriceHTML(o)}<b class="price">${money(o.price)}</b> ${discountBadge(o)}`
     if (fit) {
@@ -2435,6 +2557,15 @@ function openFlyerViewer(offerId) {
   const onResize = () => { if (modal.isConnected) renderViewer(true) }
   const close = () => { modal.remove(); document.removeEventListener('keydown', onKey); window.removeEventListener('resize', onResize) }
   const step = (d) => { idx = (idx + d + siblings.length) % siblings.length; renderViewer(true) }
+  const stepFlyer = (d) => {
+    if (flyerList.length < 2) { toast('Só há um folheto com ofertas para navegar.'); return }
+    flyerIdx = (flyerIdx + d + flyerList.length) % flyerList.length
+    curFlyer = flyerList[flyerIdx]
+    siblings = S.offers.filter((o) => o.flyerId === curFlyer.id)
+    idx = 0
+    img.dataset.pageId = ''
+    renderViewer(true)
+  }
   const onKey = (e) => {
     if (e.key === 'Escape') close()
     if (e.key === 'ArrowRight') step(1)
@@ -2447,6 +2578,8 @@ function openFlyerViewer(offerId) {
       if (v === 'close') close()
       else if (v === 'prev') step(-1)
       else if (v === 'next') step(1)
+      else if (v === 'prev-flyer') stepFlyer(-1)
+      else if (v === 'next-flyer') stepFlyer(1)
       else if (v === 'in') { scale = Math.min(5, scale * 1.3); apply() }
       else if (v === 'out') { scale = Math.max(0.6, scale / 1.3); apply() }
       else if (v === 'reset') { scale = 1; tx = 0; ty = 0; apply() }
@@ -3051,6 +3184,7 @@ function bind() {
   const bc = $('#best-cat'); if (bc) bc.onchange = () => { ui.bestCat = bc.value; render() }
   const bs = $('#best-sort'); if (bs) bs.onchange = () => { ui.bestSort = bs.value; render() }
   const bm = $('#best-market'); if (bm) bm.onchange = () => { ui.bestMarket = bm.value; render() }
+  const bn = $('#best-count'); if (bn) bn.onchange = () => { ui.bestCount = Number(bn.value); render() }
   // ofertas
   const oq = $('#offers-q'); if (oq) oq.oninput = () => { ui.offersQ = oq.value; render(); const n = $('#offers-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length) }
   const om = $('#offers-market'); if (om) om.onchange = () => { ui.offersMarket = om.value; render() }
@@ -3073,6 +3207,13 @@ function bind() {
   document.querySelectorAll('[data-flyer-offers]').forEach((b) => { b.onclick = () => {
     const f = S.flyers.find((x) => x.id === b.dataset.flyerOffers)
     go('ofertas', { offersMarket: f?.marketId || '', onlyValid: false }) } })
+  const af = $('#audit-flyers')
+  if (af) af.onclick = () => {
+    if (!requireAdmin()) return
+    const box = $('#audit-result')
+    if (box) box.innerHTML = `<div class="notice" style="text-align:left"><b>Relatório de conferência</b> (só leitura, nada foi alterado)<br>` +
+      flyerAuditReport().map((l) => esc(l)).join('<br>') + '</div>'
+  }
   const vf = $('#verify-flyers')
   if (vf) vf.onclick = async () => {
     if (!requireAdmin()) return
