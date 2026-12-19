@@ -1,0 +1,189 @@
+// Extração de folheto com IA de visão (Google Gemini).
+// Só admin autenticado no Supabase pode chamar — a chave nunca vai ao cliente.
+// Env vars na Vercel: GEMINI_API_KEY (obrigatória),
+// SUPABASE_URL e SUPABASE_ANON_KEY (ou as VITE_ já existentes).
+
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash'
+const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash']
+
+const PROMPT = `Você lê uma página de folheto de supermercado brasileiro e extrai as ofertas.
+Responda SOMENTE com JSON válido, neste formato exato:
+{
+  "marketName": "nome do mercado impresso no folheto ou \\"\\"",
+  "address": "endereço impresso do mercado ou \\"\\"",
+  "validFrom": "AAAA-MM-DD ou \\"\\"",
+  "validUntil": "AAAA-MM-DD ou \\"\\"",
+  "offers": [
+    {
+      "product": "tipo do produto normalizado, sem a marca (ex.: Refrigerante, Arroz tipo 1, Leite integral, Café torrado e moído)",
+      "brand": "marca ou \\"\\"",
+      "qty": 2,
+      "unit": "kg|g|L|ml|un",
+      "price": 8.99,
+      "oldPrice": 11.99,
+      "box": {"x": 0, "y": 0, "w": 0, "h": 0}
+    }
+  ]
+}
+Regras:
+- Extraia TODAS as ofertas com preço visível na página. Não invente preço, produto nem validade: o que não estiver legível, omita a oferta.
+- product é o TIPO do produto para comparar entre mercados ignorando a marca: "Ref. Guaraná Antarctica 2L" vira product "Refrigerante", brand "Guaraná Antarctica", qty 2, unit "L". "Coca-Cola 2L" vira product "Refrigerante", brand "Coca-Cola".
+- Expanda abreviações de folheto (ref. = refrigerante, pct = pacote, un = unidade).
+- Mantenha variantes que mudam o produto (leite integral x desnatado, arroz tipo 1 x tipo 2, café torrado e moído x solúvel).
+- qty e unit são da embalagem anunciada (500g = qty 500 unit g; 2 litros = qty 2 unit L; dúzia de ovos = qty 12 unit un).
+- price é o preço promocional atual, número em reais com ponto decimal (8.99), sem "R$".
+- oldPrice é o preço anterior impresso ("de R$ 11,99 por R$ 8,99", preço riscado/menor ao lado do promocional), também número com ponto decimal e maior que price. Se o folheto NÃO mostrar preço anterior, use null — nunca invente nem estime oldPrice.
+- box é a caixa aproximada da oferta na página, em porcentagem (x,y = canto superior esquerdo; w,h = largura e altura), valores de 0 a 100.
+- Datas de validade: converta para AAAA-MM-DD. Se o folheto mostrar só dia/mês, use o ano da data de hoje informada abaixo. Nunca use ano passado para uma oferta vigente.`
+
+
+const todaySP = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+// Corrige ano lido errado (ex.: 2024 em folheto vigente): sobe o ano até a
+// validade ficar plausível em relação a hoje.
+function normalizeValidity(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (!m) return ''
+  let d = `${m[1]}-${m[2]}-${m[3]}`
+  const refMs = Date.parse(todaySP() + 'T12:00:00Z')
+  for (let i = 0; i < 4 && Date.parse(d + 'T12:00:00Z') < refMs - 45 * 864e5; i++) {
+    const [y, mo, dd] = d.split('-'); d = `${Number(y) + 1}-${mo}-${dd}`
+  }
+  return d
+}
+
+const moneyValue = (v) => {
+  if (v === null || v === undefined || v === '') return null
+  const n = Number(String(v).replace(/[^0-9,.-]/g, '').replace(',', '.'))
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+function mapAiOffers(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((o) => o && ({ ...o, price: moneyValue(o.price), oldPrice: moneyValue(o.oldPrice ?? o.old_price) }))
+    .filter((o) => o && o.product && o.price > 0)
+    .map((o) => ({
+      product: String(o.product).trim(),
+      brand: String(o.brand || '').trim(),
+      qty: Number(o.qty) || 1,
+      unit: ['kg', 'g', 'L', 'ml', 'un'].includes(o.unit) ? o.unit : 'un',
+      price: o.price,
+      oldPrice: o.oldPrice && o.oldPrice > o.price ? o.oldPrice : null,
+      box: o.box && [o.box.x, o.box.y, o.box.w, o.box.h].every((v) => Number.isFinite(Number(v)))
+        ? { x: Number(o.box.x), y: Number(o.box.y), w: Number(o.box.w), h: Number(o.box.h) }
+        : null,
+    }))
+}
+
+async function requireAdmin(req) {
+  const supaUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
+  const anonKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY
+  const auth = req.headers.authorization || ''
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : ''
+  if (!supaUrl || !anonKey) return { error: 'Servidor sem configuração do Supabase.', status: 501 }
+  if (!token) return { error: 'Entre como administrador para ler folhetos com IA.', status: 401 }
+  const userRes = await fetch(`${supaUrl}/auth/v1/user`, {
+    headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
+  })
+  if (!userRes.ok) return { error: 'Sessão inválida. Entre novamente.', status: 401 }
+  const user = await userRes.json()
+  const profRes = await fetch(
+    `${supaUrl}/rest/v1/profiles?id=eq.${user.id}&select=role`,
+    { headers: { apikey: anonKey, Authorization: `Bearer ${token}` } })
+  const profiles = profRes.ok ? await profRes.json() : []
+  if (!profiles.length || profiles[0].role !== 'admin') {
+    return { error: 'Somente o administrador pode ler folhetos com IA.', status: 403 }
+  }
+  return { user }
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido.' })
+  const gate = await requireAdmin(req).catch(() => ({ error: 'Falha ao validar a sessão.', status: 401 }))
+  if (gate.error) return res.status(gate.status).json({ error: gate.error })
+
+  const apiKey = process.env.GEMINI_API_KEY
+  if (!apiKey) {
+    return res.status(501).json({
+      error: 'A leitura inteligente ainda não está ativada — usando a leitura local deste aparelho.',
+      code: 'ai_not_configured',
+    })
+  }
+
+  const { image, mimeType } = req.body || {}
+  if (!image || typeof image !== 'string') {
+    return res.status(400).json({ error: 'Envie a imagem da página do folheto.' })
+  }
+  const base64 = image.includes(',') ? image.split(',').pop() : image
+  if (base64.length > 5_500_000) {
+    return res.status(413).json({ error: 'Imagem muito grande. Envie a página em tamanho menor.' })
+  }
+
+  try {
+    const body = JSON.stringify({
+      contents: [{
+        parts: [
+          { text: PROMPT },
+          { inline_data: { mime_type: mimeType || 'image/jpeg', data: base64 } },
+        ],
+      }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
+    })
+    let r = null
+    let usedModel = MODEL
+    for (const model of [MODEL, ...FALLBACK_MODELS]) {
+      usedModel = model
+      r = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, body })
+      if (r.ok) break
+      const detail = await r.text().catch(() => '')
+      console.error('Gemini error', model, r.status, detail.slice(0, 500))
+      if (![404, 429, 500, 502, 503].includes(r.status)) break
+    }
+    if (!r || !r.ok) {
+      return res.status(502).json({ error: 'A IA não conseguiu ler esta página agora. Tente de novo ou use a leitura local.' })
+    }
+    const data = await r.json()
+    const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || ''
+    let parsed
+    try { parsed = JSON.parse(text) } catch {
+      return res.status(502).json({ error: 'A IA respondeu num formato inesperado. Tente de novo.' })
+    }
+    const offers = mapAiOffers(parsed.offers)
+    console.error('extract-flyer result', usedModel, 'offers', offers.length, 'textLen', text.length)
+    if (!offers.length && usedModel !== FALLBACK_MODELS[FALLBACK_MODELS.length - 1]) {
+      // modelo fraco/sobrecarregado devolveu vazio: tenta o próximo da fila
+      const nextModels = [MODEL, ...FALLBACK_MODELS].slice([MODEL, ...FALLBACK_MODELS].indexOf(usedModel) + 1)
+      for (const model of nextModels) {
+        const r2 = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, body })
+        if (!r2.ok) { console.error('Gemini error', model, r2.status); continue }
+        const d2 = await r2.json()
+        const t2 = d2?.candidates?.[0]?.content?.parts?.map((x) => x.text || '').join('') || ''
+        try {
+          const p2 = JSON.parse(t2)
+          const o2 = mapAiOffers(p2.offers)
+          console.error('extract-flyer retry', model, 'offers', o2.length)
+          if (o2.length) {
+            return res.status(200).json({
+              marketName: String(p2.marketName || '').trim(), address: String(p2.address || '').trim(),
+              validFrom: normalizeValidity(p2.validFrom), validUntil: normalizeValidity(p2.validUntil),
+              offers: o2, model,
+            })
+          }
+        } catch { console.error('extract-flyer retry parse fail', model) }
+      }
+    }
+    return res.status(200).json({
+      marketName: String(parsed.marketName || '').trim(),
+      address: String(parsed.address || '').trim(),
+      validFrom: normalizeValidity(parsed.validFrom),
+      validUntil: normalizeValidity(parsed.validUntil),
+      offers,
+      model: usedModel,
+    })
+  } catch (e) {
+    console.error('extract-flyer', e)
+    return res.status(502).json({ error: 'A leitura com IA falhou agora. Tente de novo em instantes.' })
+  }
+}

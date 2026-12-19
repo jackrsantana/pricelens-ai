@@ -1,89 +1,143 @@
-# Comparativo de Ofertas
+# PriceLens.AI (São Gotardo/MG)
 
-Aplicativo web para comparar ofertas de mercados e economizar na lista de compras.
-A comparação é feita por **produto + quantidade/unidade, independentemente da marca**:
-o mesmo arroz de 5 kg entra no mesmo grupo, seja qual for a marca.
-
-> **Dados de exemplo:** o app abre com mercados e ofertas totalmente fictícios
-> (Mercado A, B e C), só para demonstrar o funcionamento. Nenhum dado real
-> acompanha este repositório. Cadastre seus mercados e ofertas e, se quiser,
-> use o botão "Restaurar dados de exemplo" para voltar ao estado inicial.
+App web (Vite + JS) publicado na Vercel no projeto `pricelens-ai`
+(https://pricelens-ai-blue.vercel.app). Base começa vazia, sem dados de exemplo.
 
 ## Funcionalidades
+- Dashboard de economia (gráficos, placar dos mercados, insights, vencendo em breve, categorias)
+- Cadastro de ofertas por foto/PDF do folheto (OCR no navegador com Tesseract.js,
+  PDF convertido em páginas com pdf.js, recortes por oferta, revisão antes de salvar),
+  por áudio/texto e manual
+- Folhetos com verificação de consistência; mercados com endereço, GPS (Nominatim)
+  e aviso ao chegar; ofertas vigentes/vencidas em grade/lista; melhores ofertas
+- Lista de compras (troca pelo menor preço, estratégias, copiar em texto) e
+  desejos com quantidade/preço máximo; ceia e receitas dinâmicas cruzadas com ofertas
 
-- **Dashboard** com cards de resumo, economia potencial, gráfico de maiores
-  economias por produto e mercados que mais vencem no preço.
-- **Melhores ofertas**: ranking por produto + quantidade, com preço por unidade
-  e comparação entre mercados.
-- **Ofertas**: busca e filtro por mercado, exclusão e envio para a lista.
-- **Folhetos**: anexo de imagem do folheto como referência visual, associado a
-  um mercado e a uma validade. As ofertas são cadastradas manualmente.
-- **Mercados**: cadastro e exclusão de mercados.
-- **Lista de compras**: quantidade por item, alternativa mais barata em outro
-  mercado com troca em um clique, economia total e estratégias
-  "dividir entre mercados" x "mercado único mais barato". Copia a lista em texto.
-- **Cadastro**: formulário manual de oferta (produto, marca opcional,
-  quantidade, unidade, preço, mercado e validade).
-- **Ceia e receitas**: receitas de exemplo com ajuste por número de pessoas,
-  cruzadas com a melhor oferta vigente de cada ingrediente.
-- **Desejos**: lista de produtos monitorados, com alerta quando uma oferta
-  cadastrada combina com o desejo.
+## Comunidade: beta, sugestões, apoio e indicação
+- Selo **“Beta · Em construção”** junto à marca (sidebar e cabeçalho) e card
+  acolhedor dispensável no Dashboard (lembrado via `localStorage`).
+- **Sugerir funcionalidade**: sidebar, Dashboard, menu do perfil e Minha conta
+  abrem formulário (categoria, título, descrição, nome e e-mail obrigatórios, pré-preenchidos se logado) que
+  grava na tabela `feature_suggestions` do Supabase. RLS: INSERT para
+  anon/authenticated (status forçado `nova`), SELECT/UPDATE/DELETE só admin —
+  o admin vê e muda o status em Minha conta → “Sugestões recebidas”, com
+  contador/destaque de sugestões novas na sidebar, no menu do perfil e no
+  Dashboard. Decisão: sugestões ficam só no painel, sem notificação por e-mail.
+- **Apoiar o projeto (Mercado Pago integrado)**: botão em destaque e tela com
+  contador público (total arrecadado, apoiadores, mês), checklist de custos
+  (`support_cost_items`, metas só quando Jackson definir valores reais) e Pix
+  único por apoiador gerado na própria tela (`/api/support-pix` cria uma
+  order Pix na **API de Orders** do Mercado Pago, `POST /v1/orders`, valores
+  R$ 5/10/20/50 ou personalizado de R$ 1 a R$ 500, nome/e-mail obrigatórios,
+  nome público só com autorização; o ID da order fica em
+  `provider_payment_id`). O webhook `/api/mercadopago-webhook`
+  valida a assinatura `x-signature` e confirma a order consultando
+  `GET /v1/orders/{id}`;
+  `/api/support-status` reconcilia pendentes e `/api/support-summary` alimenta
+  o contador via RPC `support_summary()` (agregados, sem e-mail/nome completo).
+  Registros em `support_contributions` (RLS fechado: escrita só service_role,
+  leitura só admin). Para ativar, cadastrar na Vercel (Production, segredos só
+  no servidor): `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET` e
+  `SUPABASE_SERVICE_ROLE_KEY` e configurar o
+  webhook da aplicação **PriceLens AI** (Checkout Transparente, API de
+  Orders) no Mercado Pago para
+  `https://pricelens-ai-blue.vercel.app/api/mercadopago-webhook` no ambiente
+  **Produção**, selecionando o evento **Order (Mercado Pago)** (opcional:
+  Chargebacks), e redeployar. A Orders API não expõe líquido/taxa do
+  recebedor na order: `net_amount`/`fee_amount` só são preenchidos se a
+  resposta real trouxer esses campos (ou via evento `payment` legado);
+  sem isso ficam nulos e o contador usa o bruto — conferir no primeiro
+  apoio real. Sem as chaves, a tela mostra “canal em
+  configuração”. `VITE_SUPPORT_PIX_KEY`/`VITE_SUPPORT_URL` seguem como canal
+  alternativo opcional. Nunca invente um destino de pagamento.
+- **Indicar para um amigo**: texto pronto em pt-BR para WhatsApp
+  (`wa.me`), compartilhamento nativo, copiar link, Telegram e Facebook,
+  sempre com `https://tinyurl.com/pricelens-ai`. Usuário logado compartilha
+  com `?ref=CODIGO` (código curto e estável derivado do usuário); quem chega
+  com `?ref=` tem a origem guardada em `localStorage` para uso futuro.
+  Benefícios de indicação/sugestão aprovada estão em desenho e são
+  anunciados na UI sem promessa de valor/prazo.
 
-Os dados ficam salvos no navegador, em `localStorage`. Não há backend nesta versão.
+## Barra mobile + Estúdio Instagram (admin)
+- A barra de navegação inferior do celular rola horizontalmente (snap, scrollbar
+  oculta, fade na borda direita) e centraliza o item ativo ao navegar — nenhum
+  item fica cortado, inclusive os do admin (Dashboard, Melhores, Ofertas,
+  Folhetos, Merc., Lista, Ceia, Insta, Novo).
+- **Estúdio Instagram** (só admin; sidebar, Dashboard, Minha conta, menu do
+  perfil e item "Insta" na barra mobile): relatório do dia com insights reais,
+  seleção automática das ofertas mais importantes (economia entre mercados,
+  desconto de folheto, validade, histórico; diversidade de categoria/mercado)
+  e arte em canvas Feed 1080×1350 / Story 1080×1920 para baixar em PNG.
+  Preços, mercados e validades são desenhados exatamente como cadastrados —
+  nenhuma IA escreve número na arte. Personalização: presets de paleta,
+  cores, imagem de referência local (fundo com overlay ou extração de paleta),
+  comando de alteração em pt-BR ("tirar a validade", "fundo preto",
+  "mais ofertas", "trocar título para ...") e legenda + hashtags dinâmicas
+  editáveis com botão copiar. Nada é publicado automaticamente.
+- Deploy via conector Vercel (limite de tamanho): `node scripts/pack-src.mjs`
+  gera `src-bundle.b64`; envie com `unpack.mjs` e buildCommand
+  `node unpack.mjs && npm run build`.
 
-## Como rodar
+## Login e papéis (Supabase Auth)
+- **Administrador** (`pricelens.ai@gmail.com`): CRUD completo de mercados, ofertas e folhetos.
+- **Usuário comum**: somente visualização dos dados públicos; monta a própria
+  lista de compras e desejos (por usuário).
+- Métodos: **Entrar com Google** (OAuth) e **e-mail/senha** (criar conta, entrar,
+  recuperar senha). Conta nova entra como `viewer`; o e-mail administrador é
+  promovido automaticamente no primeiro login (trigger) e pelo UPDATE idempotente
+  no fim de `supabase/schema.sql`. Salvaguarda inicial: somente
+  `pricelens.ai@gmail.com` pode ter `role='admin'` (trigger `profiles_admin_guard`;
+  remova-o para liberar outros admins).
+- Segurança no banco: RLS em tudo — SELECT público em markets/flyers/offers,
+  escrita só para `is_admin()`; list_items/wishes só do dono; bucket `flyers`
+  público para leitura e escrita só do admin.
 
-Pré-requisito: Node.js 18 ou superior.
+## Configuração pendente (Jackson / quem administra)
+1. Criar o projeto no Supabase e rodar `supabase/schema.sql` (SQL Editor ou Management API).
+2. Authentication → Providers → **Email**: habilitar, com **confirmação de e-mail ligada**.
+3. Authentication → Providers → **Google**: habilitar com Client ID/Secret de um
+   OAuth client criado no Google Cloud Console. No Google Cloud, cadastrar como
+   redirect URI o callback do Supabase:
+   `https://SEU-PROJETO.supabase.co/auth/v1/callback`
+4. Authentication → URL Configuration: Site URL = `https://pricelens-ai-blue.vercel.app`
+   e Redirect URLs incluindo `https://pricelens-ai-blue.vercel.app/**`
+   (e o domínio final quando houver).
+5. Na Vercel (projeto `pricelens-ai`, Production), cadastrar as variáveis:
+   - `VITE_SUPABASE_URL` = URL do projeto Supabase
+   - `VITE_SUPABASE_ANON_KEY` = anon/publishable key (pública por desenho;
+     **nunca** a service_role no cliente)
+6. Redeployar. Sem as variáveis, o app mostra aviso de "Supabase não configurado"
+   e funciona em modo local (dados só no navegador do visitante).
 
+## Desenvolvimento
 ```bash
 npm install
-npm run dev      # ambiente de desenvolvimento (Vite)
-npm run build    # build de produção em dist/
-npm run preview  # prévia do build
+cp .env.example .env.local   # preencha URL e anon key
+npm run dev
+npm run build
 ```
 
-## Estrutura
+## Leitura de folheto com IA
 
-```
-index.html            página de entrada
-src/
-  main.js             bootstrap do Vue
-  App.vue             layout, navegação lateral e troca de telas
-  style.css           tema (preto predominante, amarelo em destaque,
-                      laranja como acento, vermelho só em preço/alerta)
-  store.js            estado global, persistência em localStorage,
-                      dados de exemplo e regras de comparação
-  views/
-    Dashboard.vue     cards, insights e gráfico de economia
-    BestOffers.vue    melhores ofertas agrupadas
-    Offers.vue        lista completa de ofertas
-    Flyers.vue        anexo/preview de folhetos
-    Markets.vue       cadastro de mercados
-    ShoppingList.vue  lista de compras e estratégias de economia
-    Register.vue      cadastro manual de oferta
-    Recipes.vue       ceia e receitas cruzadas com ofertas
-    Wishes.vue        lista de desejos com alerta
-```
+- Função serverless `api/extract-flyer.js`: recebe a imagem da página, valida que quem chama é o administrador (JWT do Supabase + papel admin em `profiles`) e chama o Google Gemini (`gemini-2.5-flash`, visão) pedindo JSON com mercado, endereço, validade e ofertas com caixa de recorte.
+- Variável obrigatória na Vercel: `GEMINI_API_KEY`. Opcionais: `GEMINI_MODEL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` (sem elas usa `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY`).
+- Sem a chave, a função responde erro amigável de configuração pendente e o app cai para a leitura local (OCR no navegador). Áudio/texto e manual continuam disponíveis.
+- Comparação por tipo de produto + quantidade canônica (g/ml/un), ignorando a marca: ver `src/normalize.js`.
 
-## Próximos passos sugeridos
 
-1. **Backend e sincronização**: trocar o `localStorage` por uma API
-   (por exemplo, Laravel ou Supabase) para acessar os dados de vários aparelhos
-   e compartilhar a lista. O `store.js` concentra o estado, então a troca fica
-   localizada nele.
-2. **Leitura de folheto por IA**: hoje a imagem do folheto é só anexo/preview.
-   Para extrair ofertas automaticamente, plugue uma API de visão/OCR no fluxo
-   de `Flyers.vue`: envie a imagem, receba uma lista de ofertas candidatas,
-   mostre uma tela de conferência e só então salve via `addOffer` do
-   `store.js`. A chave da API deve ficar no backend, nunca no código do front
-   nem em arquivo versionado; use variáveis de ambiente do servidor.
-3. **GPS e aviso por proximidade**: cadastrar latitude/longitude de cada
-   mercado e usar a Geolocation API do navegador para avisar quando estiver
-   perto de um mercado com ofertas da lista.
-4. **Validade e histórico de preços**: esconder ofertas vencidas e registrar a
-   evolução do preço de cada produto ao longo do tempo.
-5. **PWA**: instalar no celular e funcionar offline na hora da compra.
-
-## Licença
-
-Uso pessoal. Ajuste conforme a sua necessidade.
+## Totalizador da leitura + oferta divergente
+- Ao terminar de ler o folheto (IA, OCR local ou texto/áudio), uma notificação
+  no canto inferior direito fica aberta por 15 segundos (com X para fechar)
+  resumindo: ofertas encontradas, com preço, com preço antigo/desconto, com
+  recorte, sem imagem e sem preço legível. O mesmo totalizador fica fixo na
+  tela de revisão e atualiza ao vivo enquanto o admin corrige as linhas,
+  incluindo o desconto calculado de cada oferta.
+- Oferta sem recorte de imagem não é problema: o importante é o valor (e o
+  valor anterior quando o folheto mostra). Preço nunca é inventado.
+- Aviso visível nas telas de ofertas: os valores são extraídos por IA e
+  podem divergir. Usuário autenticado pode **Reportar erro** numa oferta
+  (motivo, preço correto opcional e detalhes); o alerta vai para a tabela
+  `offer_reports` no Supabase (RLS: insert só do próprio usuário logado,
+  leitura/status só do admin, um alerta aberto por usuário/oferta) e aparece
+  na fila **Ofertas reportadas** em Minha conta do admin, com contador de
+  novos. Nada é corrigido automaticamente.

@@ -1,8 +1,7 @@
 node_modules/
 dist/
+src-bundle*.b64
 .env
-.env.*
-!.env.example
-.DS_Store
-*.local
-coverage/
+.env.local
+public/*.png
+public/*.webp

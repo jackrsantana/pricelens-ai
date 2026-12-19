@@ -1,0 +1,616 @@
+-- ============================================================
+-- PriceLens.AI — schema completo (idempotente)
+-- Rode no SQL Editor do Supabase ou via Management API.
+-- Admin inicial: pricelens.ai@gmail.com (promovido automaticamente
+-- no primeiro login, Google ou e-mail/senha, e pelo UPDATE no fim).
+-- ============================================================
+
+create extension if not exists pgcrypto;
+
+-- ---------- perfis / papéis ----------
+create table if not exists public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  email text not null,
+  role text not null default 'viewer' check (role in ('admin', 'viewer')),
+  created_at timestamptz not null default now()
+);
+
+-- Salvaguarda inicial: somente pricelens.ai@gmail.com pode ser admin.
+-- Para liberar outros admins no futuro:
+--   drop trigger profiles_admin_guard on public.profiles;
+create or replace function public.enforce_admin_email()
+returns trigger language plpgsql as $$
+begin
+  if new.role = 'admin' and lower(new.email) <> 'pricelens.ai@gmail.com' then
+    raise exception 'Somente pricelens.ai@gmail.com pode ter role admin (salvaguarda inicial)';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists profiles_admin_guard on public.profiles;
+create trigger profiles_admin_guard
+  before insert or update on public.profiles
+  for each row execute function public.enforce_admin_email();
+
+-- Novo usuário (Google ou e-mail/senha) entra como viewer;
+-- pricelens.ai@gmail.com entra direto como admin.
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, email, role)
+  values (new.id, new.email,
+          case when lower(new.email) = 'pricelens.ai@gmail.com' then 'admin' else 'viewer' end)
+  on conflict (id) do update set email = excluded.email;
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+create or replace function public.is_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role = 'admin'
+  );
+$$;
+
+-- ---------- dados públicos (leitura p/ todos, escrita só admin) ----------
+create table if not exists public.markets (
+  id text primary key,
+  name text not null,
+  address text default '',
+  lat double precision,
+  lng double precision,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.flyers (
+  id text primary key,
+  market_id text references public.markets (id) on delete cascade,
+  title text default '',
+  valid_from date,
+  valid_until date,
+  address_read text default '',
+  pages jsonb not null default '[]'::jsonb,  -- [{id,image(url),name}]
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.offers (
+  id text primary key,
+  product text not null,
+  brand text default '',
+  qty numeric not null default 1,
+  unit text not null default 'un',
+  price numeric not null,
+  market_id text references public.markets (id) on delete cascade,
+  valid_until date,
+  flyer_id text references public.flyers (id) on delete set null,
+  page_id text,
+  crop_url text,
+  created_at timestamptz not null default now()
+);
+create index if not exists offers_market_idx on public.offers (market_id);
+create index if not exists offers_valid_idx on public.offers (valid_until);
+
+-- Preço antigo/desconto + histórico permanente de preços
+alter table public.offers add column if not exists old_price numeric
+  check (old_price is null or old_price > 0);
+alter table public.offers add column if not exists product_key text;
+
+create table if not exists public.price_history (
+  id uuid primary key default gen_random_uuid(),
+  offer_id text,
+  product_key text not null,
+  product text not null,
+  brand text default '',
+  qty numeric not null default 1,
+  unit text not null default 'un',
+  market_id text,
+  market_name text default '',
+  price numeric not null check (price > 0),
+  old_price numeric check (old_price is null or old_price > 0),
+  valid_from date,
+  valid_until date,
+  flyer_id text,
+  recorded_at timestamptz not null default now()
+);
+create index if not exists price_history_key_idx on public.price_history (product_key, recorded_at);
+create index if not exists price_history_market_idx on public.price_history (market_id, recorded_at);
+create index if not exists price_history_offer_idx on public.price_history (offer_id);
+
+create or replace function public.record_price_history()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_market_name text;
+  v_valid_from date;
+  v_key text;
+begin
+  if tg_op = 'UPDATE'
+     and new.product is not distinct from old.product
+     and new.brand is not distinct from old.brand
+     and new.qty is not distinct from old.qty
+     and new.unit is not distinct from old.unit
+     and new.price is not distinct from old.price
+     and new.old_price is not distinct from old.old_price
+     and new.market_id is not distinct from old.market_id
+     and new.valid_until is not distinct from old.valid_until
+     and new.flyer_id is not distinct from old.flyer_id then
+    return new;
+  end if;
+  select name into v_market_name from public.markets where id = new.market_id;
+  select valid_from into v_valid_from from public.flyers where id = new.flyer_id;
+  v_key := coalesce(nullif(new.product_key, ''),
+    lower(trim(new.product)) || '|' ||
+    (case lower(new.unit)
+       when 'kg' then trim(to_char(new.qty * 1000, 'FM999999990.###')) || '|g'
+       when 'l' then trim(to_char(new.qty * 1000, 'FM999999990.###')) || '|ml'
+       when 'lt' then trim(to_char(new.qty * 1000, 'FM999999990.###')) || '|ml'
+       else trim(to_char(new.qty, 'FM999999990.###')) || '|' || lower(new.unit)
+     end));
+  insert into public.price_history
+    (offer_id, product_key, product, brand, qty, unit, market_id, market_name,
+     price, old_price, valid_from, valid_until, flyer_id, recorded_at)
+  values
+    (new.id, v_key, new.product, coalesce(new.brand, ''), new.qty, new.unit,
+     new.market_id, coalesce(v_market_name, ''), new.price, new.old_price,
+     v_valid_from, new.valid_until, new.flyer_id,
+     case when tg_op = 'INSERT' then coalesce(new.created_at, now()) else now() end);
+  return new;
+end $$;
+
+drop trigger if exists offers_price_history on public.offers;
+create trigger offers_price_history
+  after insert or update on public.offers
+  for each row execute function public.record_price_history();
+
+-- Backfill idempotente das ofertas já cadastradas
+insert into public.price_history
+  (offer_id, product_key, product, brand, qty, unit, market_id, market_name,
+   price, old_price, valid_from, valid_until, flyer_id, recorded_at)
+select o.id,
+  coalesce(nullif(o.product_key, ''),
+    lower(trim(o.product)) || '|' ||
+    (case lower(o.unit)
+       when 'kg' then trim(to_char(o.qty * 1000, 'FM999999990.###')) || '|g'
+       when 'l' then trim(to_char(o.qty * 1000, 'FM999999990.###')) || '|ml'
+       when 'lt' then trim(to_char(o.qty * 1000, 'FM999999990.###')) || '|ml'
+       else trim(to_char(o.qty, 'FM999999990.###')) || '|' || lower(o.unit)
+     end)),
+  o.product, coalesce(o.brand, ''), o.qty, o.unit, o.market_id,
+  coalesce(m.name, ''), o.price, o.old_price, f.valid_from, o.valid_until,
+  o.flyer_id, coalesce(o.created_at, now())
+from public.offers o
+left join public.markets m on m.id = o.market_id
+left join public.flyers f on f.id = o.flyer_id
+where not exists (select 1 from public.price_history h where h.offer_id = o.id);
+
+alter table public.price_history enable row level security;
+drop policy if exists price_history_select_public on public.price_history;
+create policy price_history_select_public on public.price_history
+  for select to anon, authenticated using (true);
+drop policy if exists price_history_insert_admin on public.price_history;
+create policy price_history_insert_admin on public.price_history
+  for insert to authenticated with check (public.is_admin());
+drop policy if exists price_history_update_admin on public.price_history;
+create policy price_history_update_admin on public.price_history
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+
+grant usage on schema public to anon, authenticated;
+grant select on public.price_history to anon, authenticated;
+grant insert, update on public.price_history to authenticated;
+grant all on public.price_history to service_role;
+-- Migração (2026-12-17): nome e e-mail obrigatórios em sugestões novas.
+-- Linhas antigas sem contato são preservadas: só recebem marcador quando
+-- nulas/inválidas, sem apagar nenhum registro.
+update public.feature_suggestions
+  set name = 'Não informado (registro antigo)'
+  where name is null or char_length(trim(name)) < 2;
+update public.feature_suggestions
+  set email = 'nao-informado@registro-antigo.invalid'
+  where email is null or email !~* '^[^@\s]+@[^@\s]+\.[^@\s]+$';
+alter table public.feature_suggestions alter column name set not null;
+alter table public.feature_suggestions alter column email set not null;
+do $$
+begin
+  if not exists (select 1 from pg_constraint
+      where conname = 'feature_suggestions_name_required'
+        and conrelid = 'public.feature_suggestions'::regclass) then
+    alter table public.feature_suggestions
+      add constraint feature_suggestions_name_required
+      check (char_length(trim(name)) between 2 and 80);
+  end if;
+  if not exists (select 1 from pg_constraint
+      where conname = 'feature_suggestions_email_required'
+        and conrelid = 'public.feature_suggestions'::regclass) then
+    alter table public.feature_suggestions
+      add constraint feature_suggestions_email_required
+      check (char_length(email) <= 120
+        and email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$');
+  end if;
+end $$;
+notify pgrst, 'reload schema';
+
+-- ---------- dados por usuário (lista e desejos) ----------
+create table if not exists public.list_items (
+  id text primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  offer_id text not null,
+  amount int not null default 1,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.wishes (
+  id text primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  term text not null,
+  qty numeric,
+  unit text,
+  max_price numeric,
+  note text default '',
+  created_at timestamptz not null default now()
+);
+
+-- ---------- RLS ----------
+alter table public.profiles   enable row level security;
+alter table public.markets    enable row level security;
+alter table public.flyers     enable row level security;
+alter table public.offers     enable row level security;
+alter table public.list_items enable row level security;
+alter table public.wishes     enable row level security;
+
+-- profiles: cada um lê o próprio; admin lê todos; ninguém muda o próprio papel
+drop policy if exists profiles_select on public.profiles;
+create policy profiles_select on public.profiles
+  for select to authenticated
+  using (id = auth.uid() or public.is_admin());
+
+-- tabelas públicas: SELECT para anon + authenticated; escrita só admin
+do $$
+declare t text;
+begin
+  foreach t in array array['markets', 'flyers', 'offers'] loop
+    execute format('drop policy if exists %I_select_public on public.%I', t, t);
+    execute format('create policy %I_select_public on public.%I
+                    for select to anon, authenticated using (true)', t, t);
+    execute format('drop policy if exists %I_write_admin on public.%I', t, t);
+    execute format('create policy %I_write_admin on public.%I
+                    for all to authenticated
+                    using (public.is_admin()) with check (public.is_admin())', t, t);
+  end loop;
+end $$;
+
+-- lista/desejos: dono lê e escreve os próprios
+drop policy if exists list_items_own on public.list_items;
+create policy list_items_own on public.list_items
+  for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists wishes_own on public.wishes;
+create policy wishes_own on public.wishes
+  for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- ---------- Storage: imagens de folhetos e recortes ----------
+insert into storage.buckets (id, name, public)
+values ('flyers', 'flyers', true)
+on conflict (id) do update set public = true;
+
+drop policy if exists flyers_read_public on storage.objects;
+create policy flyers_read_public on storage.objects
+  for select to anon, authenticated
+  using (bucket_id = 'flyers');
+
+drop policy if exists flyers_write_admin on storage.objects;
+create policy flyers_write_admin on storage.objects
+  for all to authenticated
+  using (bucket_id = 'flyers' and public.is_admin())
+  with check (bucket_id = 'flyers' and public.is_admin());
+
+-- ---------- promoção do admin (idempotente) ----------
+-- Se Jackson já tiver feito o primeiro login, isto o promove.
+-- Se ainda não, o trigger handle_new_user já o cria como admin.
+update public.profiles
+   set role = 'admin'
+ where lower(email) = 'pricelens.ai@gmail.com';
+
+-- Conferência rápida:
+-- select email, role from public.profiles order by created_at;
+
+-- ---------- GRANTs da Data API (PostgREST) ----------
+-- Sem estes grants o anon/authenticated recebe "permission denied"
+-- mesmo com as policies de RLS corretas.
+grant usage on schema public to anon, authenticated;
+grant select on public.markets, public.flyers, public.offers, public.price_history to anon, authenticated;
+grant insert, update, delete on public.markets, public.flyers, public.offers to authenticated;
+grant select on public.profiles to authenticated;
+grant select, insert, update, delete on public.list_items, public.wishes to authenticated;
+grant all on public.profiles, public.markets, public.flyers, public.offers,
+  public.price_history, public.list_items, public.wishes to service_role;
+notify pgrst, 'reload schema';
+
+-- ---------- sugestões da comunidade (beta) ----------
+-- Qualquer visitante (anon ou logado) pode ENVIAR uma sugestão;
+-- só o admin lê, muda status e exclui. O INSERT força status 'nova'
+-- e user_id nulo ou do próprio usuário, para ninguém se passar por outro.
+create table if not exists public.feature_suggestions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users (id) on delete set null,
+  name text not null check (char_length(trim(name)) between 2 and 80),
+  email text not null check (char_length(email) <= 120
+    and email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+  category text not null default 'Nova funcionalidade'
+    check (category in ('Nova funcionalidade', 'Melhoria', 'Correção ou problema',
+      'Novo mercado ou folheto', 'Apoio ao projeto', 'Outro')),
+  title text not null check (char_length(trim(title)) between 3 and 120),
+  description text not null check (char_length(trim(description)) between 10 and 2000),
+  status text not null default 'nova'
+    check (status in ('nova', 'em_analise', 'planejada', 'aprovada', 'concluida', 'recusada')),
+  created_at timestamptz not null default now()
+);
+create index if not exists feature_suggestions_created_idx
+  on public.feature_suggestions (created_at desc);
+create index if not exists feature_suggestions_status_idx
+  on public.feature_suggestions (status, created_at desc);
+
+alter table public.feature_suggestions enable row level security;
+
+drop policy if exists feature_suggestions_insert_public on public.feature_suggestions;
+create policy feature_suggestions_insert_public on public.feature_suggestions
+  for insert to anon, authenticated
+  with check (status = 'nova' and (user_id is null or user_id = auth.uid())
+    and char_length(trim(name)) between 2 and 80
+    and email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+drop policy if exists feature_suggestions_select_admin on public.feature_suggestions;
+create policy feature_suggestions_select_admin on public.feature_suggestions
+  for select to authenticated using (public.is_admin());
+
+drop policy if exists feature_suggestions_update_admin on public.feature_suggestions;
+create policy feature_suggestions_update_admin on public.feature_suggestions
+  for update to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists feature_suggestions_delete_admin on public.feature_suggestions;
+create policy feature_suggestions_delete_admin on public.feature_suggestions
+  for delete to authenticated using (public.is_admin());
+
+grant insert on public.feature_suggestions to anon, authenticated;
+grant select, update, delete on public.feature_suggestions to authenticated;
+grant all on public.feature_suggestions to service_role;
+notify pgrst, 'reload schema';
+
+
+-- ---------- ofertas reportadas como divergentes ----------
+-- Usuário AUTENTICADO alerta que uma oferta parece errada (a extração dos
+-- folhetos é feita por IA e pode divergir). O reporte NÃO corrige nada:
+-- entra numa fila que só o admin lê e marca status no painel (sem e-mail).
+-- Os valores da oferta são congelados no reporte para conferência.
+create table if not exists public.offer_reports (
+  id uuid primary key default gen_random_uuid(),
+  offer_id text not null,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  user_name text not null default '' check (char_length(user_name) <= 80),
+  user_email text not null default '' check (char_length(user_email) <= 120),
+  reason text not null check (reason in (
+    'Preço diferente do folheto/mercado', 'Preço antigo ou desconto errado',
+    'Produto, marca ou quantidade errada', 'Mercado ou validade errada',
+    'Oferta não existe ou já acabou', 'Outro')),
+  details text not null default '' check (char_length(details) <= 1000),
+  correct_price numeric check (correct_price is null or correct_price > 0),
+  product text not null check (char_length(product) between 1 and 160),
+  brand text not null default '' check (char_length(brand) <= 80),
+  qty numeric not null default 1,
+  unit text not null default 'un' check (char_length(unit) <= 8),
+  market_name text not null default '' check (char_length(market_name) <= 120),
+  price numeric not null check (price > 0),
+  old_price numeric check (old_price is null or old_price > 0),
+  valid_until date,
+  status text not null default 'nova'
+    check (status in ('nova', 'em_analise', 'corrigida', 'recusada')),
+  created_at timestamptz not null default now()
+);
+create index if not exists offer_reports_created_idx
+  on public.offer_reports (created_at desc);
+create index if not exists offer_reports_status_idx
+  on public.offer_reports (status, created_at desc);
+-- um alerta aberto por usuário/oferta: evita duplicar o mesmo reporte
+create unique index if not exists offer_reports_open_unique
+  on public.offer_reports (user_id, offer_id) where status = 'nova';
+
+alter table public.offer_reports enable row level security;
+
+drop policy if exists offer_reports_insert_own on public.offer_reports;
+create policy offer_reports_insert_own on public.offer_reports
+  for insert to authenticated
+  with check (user_id = auth.uid() and status = 'nova');
+
+drop policy if exists offer_reports_select_admin on public.offer_reports;
+create policy offer_reports_select_admin on public.offer_reports
+  for select to authenticated using (public.is_admin());
+
+drop policy if exists offer_reports_update_admin on public.offer_reports;
+create policy offer_reports_update_admin on public.offer_reports
+  for update to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists offer_reports_delete_admin on public.offer_reports;
+create policy offer_reports_delete_admin on public.offer_reports
+  for delete to authenticated using (public.is_admin());
+
+grant insert, select, update, delete on public.offer_reports to authenticated;
+grant all on public.offer_reports to service_role;
+notify pgrst, 'reload schema';
+
+-- ---------- apoio ao projeto via Mercado Pago (Pix integrado) ----------
+-- O site cria uma cobrança Pix única por apoiador (API do Mercado Pago),
+-- o webhook confirma o pagamento e esta tabela alimenta o contador público.
+-- Dados pessoais (nome/e-mail) NÃO são públicos: o contador usa a RPC
+-- support_summary(), que só devolve agregados e, para quem autorizou,
+-- primeiro nome + valor dos apoios aprovados recentes.
+
+create table if not exists public.support_contributions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users (id) on delete set null,
+  supporter_name text not null check (char_length(trim(supporter_name)) between 2 and 80),
+  supporter_email text not null check (char_length(supporter_email) <= 120
+    and supporter_email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+  message text not null default '' check (char_length(message) <= 280),
+  public_display boolean not null default false,
+  amount numeric(12,2) not null check (amount >= 1 and amount <= 500),
+  fee_amount numeric(12,2) check (fee_amount is null or fee_amount >= 0),
+  net_amount numeric(12,2) check (net_amount is null or net_amount >= 0),
+  status text not null default 'pending'
+    check (status in ('pending', 'approved', 'rejected', 'cancelled',
+      'refunded', 'charged_back', 'expired')),
+  provider text not null default 'mercadopago' check (provider = 'mercadopago'),
+  provider_payment_id text unique,
+  external_reference text not null unique,
+  provider_status text not null default '',
+  provider_status_detail text not null default '',
+  approved_at timestamptz,
+  expires_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists support_contributions_status_idx
+  on public.support_contributions (status, approved_at desc);
+create index if not exists support_contributions_created_idx
+  on public.support_contributions (created_at desc);
+
+create or replace function public.touch_updated_at()
+returns trigger language plpgsql as $$
+begin
+  new.updated_at = now();
+  return new;
+end $$;
+
+drop trigger if exists support_contributions_touch on public.support_contributions;
+create trigger support_contributions_touch
+  before update on public.support_contributions
+  for each row execute function public.touch_updated_at();
+
+alter table public.support_contributions enable row level security;
+
+-- Sem SELECT/INSERT/UPDATE para anon/authenticated: quem escreve é a função
+-- serverless com service_role (chave só no servidor da Vercel).
+-- O admin pode ler e corrigir registros pelo painel/SQL.
+drop policy if exists support_contributions_select_admin on public.support_contributions;
+create policy support_contributions_select_admin on public.support_contributions
+  for select to authenticated using (public.is_admin());
+drop policy if exists support_contributions_update_admin on public.support_contributions;
+create policy support_contributions_update_admin on public.support_contributions
+  for update to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+drop policy if exists support_contributions_delete_admin on public.support_contributions;
+create policy support_contributions_delete_admin on public.support_contributions
+  for delete to authenticated using (public.is_admin());
+
+revoke all on public.support_contributions from anon, authenticated;
+grant select, update, delete on public.support_contributions to authenticated;
+grant all on public.support_contributions to service_role;
+
+-- Checklist público de custos que o apoio ajuda a cobrir.
+-- target_amount fica nulo até Jackson definir valores reais — nada inventado.
+create table if not exists public.support_cost_items (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique,
+  title text not null check (char_length(trim(title)) between 2 and 80),
+  description text not null default '' check (char_length(description) <= 240),
+  target_amount numeric(12,2) check (target_amount is null or target_amount > 0),
+  sort_order int not null default 0,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+drop trigger if exists support_cost_items_touch on public.support_cost_items;
+create trigger support_cost_items_touch
+  before update on public.support_cost_items
+  for each row execute function public.touch_updated_at();
+
+insert into public.support_cost_items (slug, title, description, sort_order) values
+  ('ia-folhetos', 'IA que lê os folhetos',
+   'Leitura automática de preços, validade e recortes dos folhetos dos mercados.', 1),
+  ('servidor', 'Servidor e banco de dados',
+   'Hospedagem do site, banco de dados e armazenamento das imagens.', 2),
+  ('evolucao', 'Evolução do sistema',
+   'Novas funcionalidades, correções e mais mercados comparados.', 3)
+on conflict (slug) do nothing;
+
+alter table public.support_cost_items enable row level security;
+drop policy if exists support_cost_items_select_public on public.support_cost_items;
+create policy support_cost_items_select_public on public.support_cost_items
+  for select to anon, authenticated using (active = true or public.is_admin());
+drop policy if exists support_cost_items_write_admin on public.support_cost_items;
+create policy support_cost_items_write_admin on public.support_cost_items
+  for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
+grant select on public.support_cost_items to anon, authenticated;
+grant insert, update, delete on public.support_cost_items to authenticated;
+grant all on public.support_cost_items to service_role;
+
+-- Resumo público do contador (agregados; sem e-mail, sem nome completo).
+create or replace function public.support_summary()
+returns jsonb language sql stable security definer set search_path = public as $$
+  with approved as (
+    select * from public.support_contributions where status = 'approved'
+  ), month_approved as (
+    select * from approved
+    where approved_at >= date_trunc('month', now() at time zone 'America/Sao_Paulo')
+      at time zone 'America/Sao_Paulo'
+  )
+  select jsonb_build_object(
+    'total_gross', coalesce((select sum(amount) from approved), 0),
+    'total_net', coalesce((select sum(coalesce(net_amount, amount)) from approved), 0),
+    'supporters', (select count(*) from approved),
+    'month_net', coalesce((select sum(coalesce(net_amount, amount)) from month_approved), 0),
+    'month_supporters', (select count(*) from month_approved),
+    'last_approved_at', (select max(approved_at) from approved),
+    'recent_public', coalesce((
+      select jsonb_agg(row_to_json(r)::jsonb order by r.approved_at desc)
+      from (
+        select split_part(trim(supporter_name), ' ', 1) as name,
+               amount, approved_at
+        from approved
+        where public_display = true
+        order by approved_at desc
+        limit 8
+      ) r
+    ), '[]'::jsonb),
+    'top_supporters', coalesce((
+      select jsonb_agg(row_to_json(t)::jsonb order by t.total desc, t.last_at desc)
+      from (
+        select case when bool_or(public_display)
+                    then split_part(trim(max(supporter_name)), ' ', 1)
+                    else null end as name,
+               bool_or(public_display) as public_display,
+               hashtext(lower(supporter_email)) as anon_seed,
+               sum(coalesce(net_amount, amount)) as total,
+               count(*) as contributions,
+               max(approved_at) as last_at
+        from approved
+        group by lower(supporter_email)
+        order by total desc, last_at desc
+        limit 10
+      ) t
+    ), '[]'::jsonb),
+    'costs', coalesce((
+      select jsonb_agg(row_to_json(c)::jsonb order by c.sort_order)
+      from (
+        select slug, title, description, target_amount, sort_order
+        from public.support_cost_items
+        where active = true
+        order by sort_order
+      ) c
+    ), '[]'::jsonb)
+  );
+$$;
+
+revoke all on function public.support_summary() from public;
+grant execute on function public.support_summary() to anon, authenticated, service_role;
+
+notify pgrst, 'reload schema';
