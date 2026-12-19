@@ -8,6 +8,9 @@
     },
     "api/mascot-pose.js": {
       "maxDuration": 60
+    },
+    "api/notify.js": {
+      "maxDuration": 60
     }
   }
 }

@@ -66,11 +66,12 @@ function normalizeBox(o) {
     x = xmin / 10; y = ymin / 10; w = (xmax - xmin) / 10; h = (ymax - ymin) / 10
   } else if (o.box && [o.box.x, o.box.y, o.box.w, o.box.h].every((v) => Number.isFinite(Number(v)))) {
     ;({ x, y, w, h } = { x: Number(o.box.x), y: Number(o.box.y), w: Number(o.box.w), h: Number(o.box.h) })
-    if ([x, y, w, h].some((v) => v > 100)) { x /= 10; y /= 10; w /= 10; h /= 10 }
+    // escala pode vir mista por campo (x/y 0-1000, w/h %): normaliza campo a campo
+    if (x > 100) x /= 10; if (y > 100) y /= 10; if (w > 100) w /= 10; if (h > 100) h /= 10
   } else return { box: null, boxInvalid: true }
   x = Math.min(99, Math.max(0, x)); y = Math.min(99, Math.max(0, y))
   w = Math.min(100 - x, w); h = Math.min(100 - y, h)
-  if (!(w >= 1 && h >= 1)) return { box: null, boxInvalid: true }
+  if (!(w >= 3 && h >= 2.5 && w * h >= 15)) return { box: null, boxInvalid: true } // filete/caixa degenerada
   const r2 = (v) => Math.round(v * 100) / 100
   return { box: { x: r2(x), y: r2(y), w: r2(w), h: r2(h) }, boxInvalid: false }
 }

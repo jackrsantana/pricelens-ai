@@ -2,6 +2,7 @@ import './style.css'
 import { comparisonKey, canonicalProduct, normalizeOffer, norm as normText } from './normalize.js'
 import { parseFlyerLines, parseFlyerText, parseFlyerWords, guessMarketAndValidity, wordsToLines } from './flyer-parse.js'
 import { createInstagramStudio } from './instagram-studio.js'
+import { createPwa } from './pwa.js'
 
 // ---------- slogan dinâmico (título da aba + cabeçalho da barra lateral) ----------
 const SLOGANS = [
@@ -1537,6 +1538,7 @@ function vFolhetos() {
           <button class="btn ghost small narrow" data-flyer-offers="${f.id}">Ver ofertas deste folheto</button>
           <button class="btn ghost small narrow" data-go="mercados">Mercado</button>
           <button class="btn ghost small narrow" data-go="lista">Minha lista aqui</button>
+          ${isAdmin() ? `<button class="btn ghost small narrow" data-recrop-flyer="${f.id}">✂️ Re-recortar ofertas</button>` : ''}
           ${isAdmin() ? `<button class="btn danger small narrow" data-del-flyer="${f.id}">Excluir folheto</button>` : ''}
         </div></div>`
     }).join('')}
@@ -2093,20 +2095,23 @@ async function cropAround(pageImage, bbox) {
 function normalizeBox(box) {
   if (!box || ![box.x, box.y, box.w, box.h].every((v) => Number.isFinite(Number(v)))) return null
   let { x, y, w, h } = { x: Number(box.x), y: Number(box.y), w: Number(box.w), h: Number(box.h) }
-  if ([x, y, w, h].some((v) => v > 100)) { x /= 10; y /= 10; w /= 10; h /= 10 }
+  // escala pode vir mista por campo (x/y 0-1000, w/h %): normaliza campo a campo
+    if (x > 100) x /= 10; if (y > 100) y /= 10; if (w > 100) w /= 10; if (h > 100) h /= 10
   x = Math.min(99, Math.max(0, x)); y = Math.min(99, Math.max(0, y))
   w = Math.min(100 - x, w); h = Math.min(100 - y, h)
-  return w >= 1 && h >= 1 ? { x, y, w, h } : null
+  return w >= 3 && h >= 2.5 && w * h >= 15 ? { x, y, w, h } : null // rejeita filete degenerado
 }
 async function cropBox(pageImage, rawBox) {
   const box = normalizeBox(rawBox)
   if (!box) return ''
   try {
     const img = await loadImg(pageImage)
-    const x = Math.max(0, (box.x / 100) * img.width)
-    const y = Math.max(0, (box.y / 100) * img.height)
-    const w = Math.min(img.width - x, (box.w / 100) * img.width)
-    const h = Math.min(img.height - y, (box.h / 100) * img.height)
+    // margem pequena ao redor: caixa do modelo costuma vir apertada/cortando o produto
+    const px = Math.max(0.8, box.w * 0.12), py = Math.max(0.6, box.h * 0.08)
+    const bx = Math.max(0, box.x - px), by = Math.max(0, box.y - py)
+    const bw = Math.min(100 - bx, box.w + px * 2), bh = Math.min(100 - by, box.h + py * 2)
+    const x = (bx / 100) * img.width, y = (by / 100) * img.height
+    const w = (bw / 100) * img.width, h = (bh / 100) * img.height
     if (w < 40 || h < 24) return ''
     const c = document.createElement('canvas'); c.width = w; c.height = h
     c.getContext('2d').drawImage(img, x, y, w, h, 0, 0, w, h)
@@ -2709,6 +2714,22 @@ const SUPA_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
 const supaConfigured = Boolean(SUPA_URL && SUPA_KEY)
 const googleAuthEnabled = import.meta.env.VITE_GOOGLE_AUTH_ENABLED === 'true'
 let sb = null, currentUser = null, currentRole = null, supaError = '', authReady = false
+// PWA instalável + push + avisos (permissão só ao tocar em ativar).
+const pwa = createPwa({ getSb: () => sb, getUser: () => currentUser, toast, render: () => render(), esc })
+// Dispara o motor de avisos no servidor (dedupe lá evita spam).
+async function triggerNotify(scope) {
+  if (!sb || !currentUser) return
+  try {
+    const { data } = await sb.auth.getSession()
+    const token = data.session?.access_token
+    if (!token) return
+    await fetch('/api/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ scope }),
+    })
+  } catch (e) { console.warn('notify falhou', e) }
+}
 const isAdmin = () => supaConfigured && currentRole === 'admin'
 const isLogged = () => Boolean(currentUser)
 function requireAdmin() {
@@ -2731,7 +2752,7 @@ async function initSupabase() {
     currentUser = data.session?.user || null
     sb.auth.onAuthStateChange(async (_e, session) => {
       currentUser = session?.user || null
-      await loadProfile(); await loadRemote(); render(); loadAdminCounts()
+      await loadProfile(); await loadRemote(); await pwa.refresh(); render(); loadAdminCounts()
     })
     await loadProfile()
     authReady = true
@@ -2832,6 +2853,7 @@ async function syncPublic() {
     await up('offers', S.offers.map(offerToRow))
     await loadPriceHistory()
     save()
+    triggerNotify('all') // desejo atingido / folheto novo (dedupe no servidor)
     return true
   } catch (e) {
     console.error(e); toast('Não consegui salvar agora. Tente de novo em instantes.')
@@ -3034,8 +3056,9 @@ function vConta() {
       <h3>Sugestões recebidas${newSuggestionsBadge()}</h3>
       ${suggestionsState.newCount > 0 ? `<div class="notice">Você tem <b>${suggestionsState.newCount} sugestão(ões) nova(s)</b> aguardando leitura. Mude o status abaixo para marcar como lida/analisada.</div>` : ''}
       <div id="admin-suggestions">${adminSuggestionsHTML()}</div>` : ''}
+      ${pwa.settingsHTML()}
       <h3>Configurações</h3>
-      <p class="small muted">Em breve você vai poder ajustar suas preferências aqui, como avisos de desejo e localização.</p>
+      <p class="small muted">Em breve mais preferências aqui, como localização.</p>
       <button class="btn ghost sign-out-btn" style="max-width:320px">Sair</button>
     </div>`
   }
@@ -3106,6 +3129,7 @@ function bind() {
     try { localStorage.setItem('pricelens-beta-dismissed', '1') } catch { /* ok */ }
     $('#beta-card')?.remove()
   }
+  if (view === 'conta') pwa.bind()
   if (view === 'conta' && isAdmin()) { bindSuggestionAdmin(); loadSuggestions(); bindReportAdmin(); if (reportsState.status === 'idle') loadReports() }
   if (view === 'estudio' && isAdmin()) studio.bind()
   document.querySelectorAll('[data-kpi]').forEach((b) => {
@@ -3204,6 +3228,26 @@ function bind() {
     S.offers = S.offers.filter((o) => o.flyerId !== b.dataset.delFlyer)
     S.flyers = S.flyers.filter((f) => f.id !== b.dataset.delFlyer)
     syncPublic(); render(); toast('Folheto excluído') } })
+  document.querySelectorAll('[data-recrop-flyer]').forEach((b) => { b.onclick = async () => {
+    if (!requireAdmin()) return
+    const f = S.flyers.find((x) => x.id === b.dataset.recropFlyer)
+    if (!f) return
+    showLoading('Re-recortando ofertas...')
+    let ok = 0, suspect = 0, noBox = 0
+    try {
+      for (const o of S.offers.filter((x) => x.flyerId === f.id)) {
+        const page = f.pages?.find((pg) => pg.boxes?.[o.id]) || f.pages?.find((pg) => pg.id === o.pageId)
+        const box = normalizeBox(page?.boxes?.[o.id] || o.box)
+        if (!page || !box) { noBox++; continue }
+        if (box.w < 5 || box.h < 4 || box.w > 60 || box.h > 45) suspect++
+        const crop = await cropBox(page.image, box)
+        if (crop) { o.crop = crop; o.pageId = page.id; ok++ } else suspect++
+      }
+      save(); await syncPublic(); render()
+      toast(`${ok} recorte(s) refeito(s)${suspect ? ` · ${suspect} caixa(s) suspeita(s) — confira e, se estiver errada, releia a página` : ''}${noBox ? ` · ${noBox} sem caixa (precisa reler o folheto)` : ''}`,
+        { title: '✂️ Re-recorte concluído', duration: 15000 })
+    } finally { hideLoading() }
+  } })
   document.querySelectorAll('[data-flyer-offers]').forEach((b) => { b.onclick = () => {
     const f = S.flyers.find((x) => x.id === b.dataset.flyerOffers)
     go('ofertas', { offersMarket: f?.marketId || '', onlyValid: false }) } })
@@ -3312,13 +3356,14 @@ function bind() {
   }
   // lista e desejos
   const wa = $('#wish-add')
-  if (wa) wa.onclick = () => {
+  if (wa) wa.onclick = async () => {
     const term = $('#wish-term').value.trim()
     if (!term) { toast('Informe o produto que quer monitorar'); return }
     S.wishes.push({ id: uid(), term, qty: Number($('#wish-qty').value) || null,
       unit: $('#wish-unit').value, maxPrice: Number($('#wish-max').value) || null,
       note: $('#wish-note').value.trim() })
-    syncMine(); render(); toast(`Monitorando “${term}”`) }
+    await syncMine(); triggerNotify('self')
+    render(); toast(`Monitorando “${term}”`) }
   document.querySelectorAll('[data-wish-shortcut]').forEach((b) => {
     b.onclick = () => { $('#wish-term').value = b.dataset.wishShortcut; $('#wish-add').click() } })
   document.querySelectorAll('[data-del-wish]').forEach((b) => { b.onclick = () => {
@@ -3520,8 +3565,13 @@ bindReview = function () {
 }
 
 ;(async () => {
+  // Deep link das notificações push (/?view=lista, /?view=folhetos).
+  const wanted = new URLSearchParams(location.search).get('view')
+  if (wanted && VIEWS[wanted]) view = wanted
+  pwa.registerSW()
   await load()
   render()
   await initSupabase()
+  await pwa.refresh()
   render()
 })()
