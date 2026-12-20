@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'metas-dominio-email-2026-12-20',
+    audience: 'todos',
+    at: '2026-12-20T08:20:00-03:00',
+    when: '20/12 · de manhã',
+    icon: '🌐',
+    title: 'Metas de apoio ganharam domínio próprio e e-mail',
+    desc: 'As barrinhas das metas mensais agora incluem o domínio próprio .com.br e o serviço de e-mail (Resend), para o PriceLens.AI sair do endereço provisório, enviar e-mails de confirmação com a nossa cara e preparar a newsletter diária com as melhores ofertas do dia para até 5.000 contatos, com envios ilimitados. A meta total mensal passou a R$ 735,78, sempre com valores pesquisados e link para a página de preços de cada serviço.',
+  },
+  {
     id: 'assinatura-mensal-apoio-2026-12-19',
     audience: 'todos',
     at: '2026-12-19T23:35:00-03:00',

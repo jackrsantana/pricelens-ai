@@ -818,7 +818,14 @@ function celebrateSupport(amountText) {
 // US$ 1 = R$ 5,6807, sem IOF/impostos do cartão). Não são necessariamente
 // gastos atuais: são as metas para manter e evoluir o projeto. As barrinhas
 // preenchem em cascata com o arrecadado no mês, na ordem: IA (crítico),
-// banco de dados, hospedagem/agente.
+// banco de dados, domínio/e-mail, hospedagem/agente. Domínio e e-mail
+// entraram em 20/12/2026 (decisão de Jackson: domínio próprio e cota de
+// e-mail considerável para a newsletter diária das melhores ofertas).
+// Escolha: Resend — marketing cobrado por contatos com envios ilimitados
+// (newsletter diária para até 5.000 contatos por US$ 40/mês) e o
+// transacional gratuito (3.000/mês, 100/dia) cobre confirmação de conta
+// e recuperação de senha até a base crescer; domínio .com.br no
+// Registro.br, R$ 40/ano.
 const SUPPORT_GOALS = [
   { group: '🤖 Ferramentas de IA — crítico', critical: true, items: [
     { name: 'Gemini — Google AI Pro', target: 96.99, note: 'R$ 96,99/mês · lê os folhetos e gera as artes', link: 'https://gemini.google/br/subscriptions/?hl=pt-BR', linkLabel: 'gemini.google/preços' },
@@ -827,6 +834,10 @@ const SUPPORT_GOALS = [
   ] },
   { group: '🗄️ Banco de dados', items: [
     { name: 'Supabase Pro', target: 142.02, note: 'US$ 25/mês (≈R$ 142,02) · backup diário e sem pausar (hoje no gratuito)', link: 'https://supabase.com/pricing', linkLabel: 'supabase.com/pricing' },
+  ] },
+  { group: '🌐 Domínio e e-mail', items: [
+    { name: 'Domínio próprio .com.br — Registro.br', target: 3.33, note: 'R$ 40/ano (≈R$ 3,33/mês) · endereço próprio do site e dos e-mails, sem depender de @gmail.com', link: 'https://registro.br', linkLabel: 'registro.br' },
+    { name: 'Resend — e-mail e newsletter', target: 227.23, note: 'US$ 40/mês (≈R$ 227,23) · newsletter diária das melhores ofertas para até 5.000 contatos, envios ilimitados; confirmação de conta e recuperação de senha no plano transacional gratuito (3.000/mês)', link: 'https://resend.com/pricing', linkLabel: 'resend.com/pricing' },
   ] },
   { group: '🖥️ Hospedagem / agente 24h', items: [
     { name: 'Hostinger — agente gerenciado (OpenClaw)', target: 38.99, note: 'R$ 38,99/mês no plano de 24 meses (renova a R$ 65,99/mês) · agente de IA sempre ativo', link: 'https://www.hostinger.com/br/ai-automation-apps', linkLabel: 'hostinger.com/agentes' },
@@ -858,8 +869,8 @@ function supportGoalsHTML(monthNet) {
       <span class="narrow">${money(monthNet)} de ${money(total)}/mês (${overall.toFixed(0)}%)</span></div>
     <div class="support-bar support-bar-total"><div style="width:${overall}%"></div></div>
     <p class="small muted">As barrinhas preenchem conforme os apoios do mês entram, nesta ordem:
-      primeiro as ferramentas de IA (crítico), depois banco de dados e hospedagem/agente.
-      Valores mensais pesquisados nas páginas oficiais em 19/12/2026 (dólar pela PTAX de 18/12,
+      primeiro as ferramentas de IA (crítico), depois banco de dados, domínio/e-mail e hospedagem/agente.
+      Valores mensais pesquisados nas páginas oficiais em 19 e 20/12/2026 (dólar pela PTAX de 18/12,
       sem IOF/impostos). Onde há plano anual, ele sai mais barato — a meta de longo prazo é assinar anual.</p>
     ${groups}
   </div>`
