@@ -1,6 +1,9 @@
 # PriceLens.AI — protocolo de trabalho entre contas
 
-Jackson usa duas contas do Muse neste projeto (a pessoal e a do PriceLens.AI)
+Jackson usa duas contas do Muse neste projeto: a do PriceLens.AI
+(pricelens.ai@gmail.com, a principal, onde as alterações se concentram)
+e a pessoal (jack.rsantana@gmail.com, reserva para quando a principal
+atingir o limite de créditos)
 por limitação de créditos. As contas não enxergam a memória nem os arquivos
 uma da outra. A única ponte confiável entre elas é este repositório.
 
@@ -24,8 +27,11 @@ uma da outra. A única ponte confiável entre elas é este repositório.
 4. **Ao terminar, suba para o GitHub na hora.** Não deixe alteração só no
    local esperando a sincronia das 5h. Só faça deploy depois do push, e
    prefira o deploy automático da Vercel a partir da `main`.
-5. **Identifique a conta no commit**: prefixo `[pessoal]` ou `[pricelens]`
-   na mensagem, para rastrear quem fez o quê.
+5. **Identifique a conta no commit**: prefixo `[pricelens]` para a conta
+   pricelens.ai@gmail.com e `[pessoal]` para a conta
+   jack.rsantana@gmail.com, para rastrear quem fez o quê. Atenção:
+   os commits de 2026-12-20 de manhã saíram com `[pessoal]` por engano,
+   mas foram feitos pela conta pricelens.
 6. Nunca suba segredos, `node_modules`, `dist` nem `src-bundle*.b64`.
    Assets binários de `public/` vão em base64 em `assets/*.b64` e são
    restaurados no build. Nunca apague a pasta `arquivo/` com a base Vue
