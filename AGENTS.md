@@ -1,0 +1,32 @@
+# PriceLens.AI — protocolo de trabalho entre contas
+
+Jackson usa duas contas do Muse neste projeto (a pessoal e a do PriceLens.AI)
+por limitação de créditos. As contas não enxergam a memória nem os arquivos
+uma da outra. A única ponte confiável entre elas é este repositório.
+
+## Regras obrigatórias
+
+1. **GitHub `main` é a fonte oficial do código.** O que não está na `main`
+   não existe para a outra conta.
+2. **Antes de qualquer alteração**, confira o último commit da `main` em
+   `jackrsantana/pricelens-ai` e compare com o código local. Se a outra
+   conta subiu algo, baixe e atualize o local primeiro (o equivalente ao
+   pull), reconciliando qualquer diferença antes de editar. Nunca edite
+   por cima de uma base desatualizada.
+3. **Uma conta por vez** na mesma área do código. Se houver sinal de
+   trabalho recente da outra conta nos mesmos arquivos, pare e avise o
+   Jackson em vez de sobrescrever.
+4. **Ao terminar, suba para o GitHub na hora.** Não deixe alteração só no
+   local esperando a sincronia das 5h. Só faça deploy depois do push, e
+   prefira o deploy automático da Vercel a partir da `main`.
+5. **Identifique a conta no commit**: prefixo `[pessoal]` ou `[pricelens]`
+   na mensagem, para rastrear quem fez o quê.
+6. Nunca suba segredos, `node_modules`, `dist` nem `src-bundle*.b64`.
+   Assets binários de `public/` vão em base64 em `assets/*.b64` e são
+   restaurados no build. Nunca apague a pasta `arquivo/` com a base Vue
+   antiga.
+7. O espaço PriceLens.AI no Muse é uma implementação separada, não
+   sincroniza sozinho e existe por conta. O site é o produto oficial;
+   não trate o espaço como fonte de verdade.
+
+Definido por Jackson em 2026-12-20.
