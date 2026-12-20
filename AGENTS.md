@@ -34,4 +34,21 @@ uma da outra. A única ponte confiável entre elas é este repositório.
    sincroniza sozinho e existe por conta. O site é o produto oficial;
    não trate o espaço como fonte de verdade.
 
+8. **Turno único de código.** Só uma conta edita código por vez. Enquanto
+   uma edita, a outra faz pesquisa, arte, texto ou planejamento, sem
+   tocar nos arquivos do site. Jackson não resolve conflito: se houver
+   risco de conflito, a conta para e avisa, nunca empurra a decisão
+   para ele.
+9. **Tarefas curtas, push frequente.** Nada de edição longa acumulada
+   sem subir. Terminou uma parte que funciona, sobe.
+10. **Quadro de status.** Antes de editar, leia `STATUS.md` na raiz.
+    Ao subir, atualize o `STATUS.md` no mesmo push: qual conta trabalhou,
+    o que mudou, quais arquivos foram tocados e qual é o próximo passo.
+11. **Áreas separadas quando der.** Evite as duas contas nos mesmos
+    arquivos grandes (principalmente `src/main.js` e `src/style.css`) no
+    mesmo dia. Assets e animações ficam com uma conta só por vez.
+12. A sincronia das 5h é só auditoria: ela confere e avisa, mas não
+    escreve por cima de divergência. Conferência de verdade é antes e
+    depois de cada tarefa, não no relógio.
+
 Definido por Jackson em 2026-12-20.
