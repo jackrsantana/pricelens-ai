@@ -10,9 +10,10 @@ Quem subir código atualiza este arquivo no mesmo push.
   depois do push, turno único de código) e este quadro de status.
   Nenhuma mudança no site em si.
 - **Arquivos tocados:** `AGENTS.md`, `STATUS.md`
-- **Próximo passo:** Jackson conectar a Vercel ao GitHub
-  (Settings → Git → Connect Git Repository → jackrsantana/pricelens-ai)
-  e decidir o destino do espaço PriceLens.AI no Muse.
+- **Vercel conectada ao GitHub** em 2026-12-20 de manhã por Jackson:
+  push na `main` publica sozinho. Deploy manual não é mais o caminho.
+- **Próximo passo:** Jackson decidir o destino do espaço PriceLens.AI
+  no Muse (atualizar ou aposentar e focar só no site).
 - **Pendências conhecidas:** validade do folheto do Mirante; confirmar
   se o encarte de Natal do Super SSV já está na base; webhooks do
   Mercado Pago (Planos e assinaturas + Pagamentos) e teste de
