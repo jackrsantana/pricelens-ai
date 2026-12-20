@@ -39,17 +39,40 @@ App web (Vite + JS) publicado na Vercel no projeto `pricelens-ai`
   leitura só admin). Para ativar, cadastrar na Vercel (Production, segredos só
   no servidor): `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET` e
   `SUPABASE_SERVICE_ROLE_KEY` e configurar o
-  webhook da aplicação **PriceLens AI** (Checkout Transparente, API de
-  Orders) no Mercado Pago para
+  webhook da aplicação **PriceLens AI** no Mercado Pago para
   `https://pricelens-ai-blue.vercel.app/api/mercadopago-webhook` no ambiente
-  **Produção**, selecionando o evento **Order (Mercado Pago)** (opcional:
-  Chargebacks), e redeployar. A Orders API não expõe líquido/taxa do
+  **Produção**, selecionando os eventos **Order (Mercado Pago)**,
+  **Planos e assinaturas** e **Pagamentos** (opcional: Chargebacks), e
+  redeployar. A Orders API não expõe líquido/taxa do
   recebedor na order: `net_amount`/`fee_amount` só são preenchidos se a
   resposta real trouxer esses campos (ou via evento `payment` legado);
   sem isso ficam nulos e o contador usa o bruto — conferir no primeiro
   apoio real. Sem as chaves, a tela mostra “canal em
   configuração”. `VITE_SUPPORT_PIX_KEY`/`VITE_SUPPORT_URL` seguem como canal
   alternativo opcional. Nunca invente um destino de pagamento.
+- **Assinatura mensal de apoio (Mercado Pago)**: `/api/support-subscription`
+  cria uma assinatura sem plano (`POST /preapproval`, status `pending`,
+  valor mensal de R$ 1 a R$ 500 escolhido pelo apoiador) e devolve o
+  `init_point` para cadastrar o cartão na página do Mercado Pago — cartão
+  nunca passa pelo site. Assinar exige conta no PriceLens.AI (é a conta que
+  prova a posse); uma assinatura viva por conta. O apoiador gerencia e
+  cancela na tela de apoiar ou em Minha conta (`PUT /preapproval/{id}`
+  status `cancelled`, sem multa). Webhook trata
+  `subscription_preapproval` (criação/autorização/cancelamento),
+  `subscription_authorized_payment` (cobrança recorrente, inclusive falha/
+  retentativa) e `payment` da cobrança; cada cobrança paga vira uma linha
+  `kind='subscription'` em `support_contributions` com referência
+  determinística e IDs únicos, então contador/barrinhas/ranking/selos
+  somam a recorrência sem duplicar. Assinaturas em
+  `support_subscriptions` (RLS: dono lê a própria, escrita só
+  service_role/admin). Migração: `supabase/support-subscriptions.sql`
+  (também no fim do `schema.sql`). Para o webhook de assinaturas chegar,
+  no painel do Mercado Pago (Suas integrações → aplicação **PriceLens AI**
+  → Webhooks → Configurar notificações, ambiente **Produção**, mesma URL
+  `/api/mercadopago-webhook`) marcar também **Planos e assinaturas** e
+  **Pagamentos**; sem isso, a reconciliação ao abrir Minha conta/apoio
+  ainda atualiza o status, mas a cobrança mensal pode demorar a entrar no
+  contador.
 - **Indicar para um amigo**: texto pronto em pt-BR para WhatsApp
   (`wa.me`), compartilhamento nativo, copiar link, Telegram e Facebook,
   sempre com `https://tinyurl.com/pricelens-ai`. Usuário logado compartilha
@@ -64,16 +87,20 @@ App web (Vite + JS) publicado na Vercel no projeto `pricelens-ai`
   item fica cortado, inclusive os do admin (Dashboard, Melhores, Ofertas,
   Folhetos, Merc., Lista, Ceia, Insta, Novo).
 - **Estúdio Instagram** (só admin; sidebar, Dashboard, Minha conta, menu do
-  perfil e item "Insta" na barra mobile): relatório do dia com insights reais,
-  seleção automática das ofertas mais importantes (economia entre mercados,
-  desconto de folheto, validade, histórico; diversidade de categoria/mercado)
-  e arte em canvas Feed 1080×1350 / Story 1080×1920 para baixar em PNG.
-  Preços, mercados e validades são desenhados exatamente como cadastrados —
-  nenhuma IA escreve número na arte. Personalização: presets de paleta,
-  cores, imagem de referência local (fundo com overlay ou extração de paleta),
-  comando de alteração em pt-BR ("tirar a validade", "fundo preto",
-  "mais ofertas", "trocar título para ...") e legenda + hashtags dinâmicas
-  editáveis com botão copiar. Nada é publicado automaticamente.
+  perfil e item "Insta" na barra mobile): **só gera o prompt para o Gemini**
+  (decisão de Jackson em 2026-12-19 — sem geração de imagem no sistema).
+  Combobox de critérios de economia/identificação de ofertas fantasma
+  (automático, maior desconto, maior diferença em R$, menor preço, vencendo
+  primeiro, queda comprovada vs histórico, menor preço por quantidade,
+  batalha dos mercados, novas mínimas, fora do radar, última oportunidade,
+  cesta econômica, descontos sob investigação), seleção de mascote
+  (Lupi/Faro/Olívia) e pose em texto, quantidade do Top, data-base
+  hoje/amanhã, anti-repetição de 7 dias e selo de novos mercados quando há
+  inclusão recente. O prompt editável manda manter o design da imagem de
+  referência que Jackson anexa no Gemini e leva título do critério, data/hora,
+  rodapé beta/apoio e os itens reais do Top; botão copiar registra os
+  produtos no anti-repetição. Legenda do Top editável e relatório do dia
+  com insights reais acompanham. Nada é publicado automaticamente.
 - Deploy via conector Vercel (limite de tamanho): `node scripts/pack-src.mjs`
   gera `src-bundle.b64`; envie com `unpack.mjs` e buildCommand
   `node unpack.mjs && npm run build`.
@@ -141,3 +168,17 @@ npm run build
   leitura/status só do admin, um alerta aberto por usuário/oferta) e aparece
   na fila **Ofertas reportadas** em Minha conta do admin, com contador de
   novos. Nada é corrigido automaticamente.
+
+## Tela de novidades
+
+- Ao logar, se houver novidade desde o último acesso, aparece um frame
+  com Lupi e Faro listando o que entrou (data, horário e como funciona).
+  "Entendi" marca como visto; fechar é "lembrar depois".
+- O registro vive em `src/changelog.js`: quem publica uma melhoria
+  adiciona um item no topo da lista junto do deploy — nada é cadastrado
+  pela interface. `audience: 'todos'` aparece para usuário comum;
+  `audience: 'admin'` é só do painel do administrador e nunca aparece
+  para usuário comum ou visitante (no admin vem com selo "Painel admin").
+- O marcador de visto fica em `profiles.news_seen_at` (migração
+  `supabase/news-seen.sql`) + localStorage por usuário. Rever quando
+  quiser: Minha conta → Novidades (ou menu do perfil).

@@ -11,7 +11,7 @@
   "name": "pricelens-ai",
   "private": true,
   "scripts": {
-    "build": "node scripts/restore-assets.mjs && vite build",
+    "build": "node scripts/restore-assets.mjs && vite build && node scripts/stamp-sw.mjs",
     "dev": "vite",
     "preview": "vite preview"
   },

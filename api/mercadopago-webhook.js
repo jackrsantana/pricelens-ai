@@ -1,12 +1,14 @@
-// Webhook do Mercado Pago (API de Orders): evento "Order (Mercado Pago)",
-// tópico order/orders, action order.* e data.id = ID da order (ORD...).
-// Valida a assinatura x-signature (quando o segredo está configurado) e
-// confirma o estado consultando a order na API — é isto que faz o
-// contador de apoios atualizar sozinho. Evento "payment" antigo segue
-// aceito por compatibilidade (mesma conta, outras origens).
+// Webhook do Mercado Pago: evento "Order (Mercado Pago)" (Pix avulso,
+// tópico orders), "Planos e assinaturas" (tópicos subscription_preapproval
+// = assinatura criada/autorizada/cancelada e subscription_authorized_payment
+// = cobrança recorrente) e "Pagamentos" (payment, inclusive o pagamento de
+// cada cobrança da assinatura). Valida a assinatura x-signature (quando o
+// segredo está configurado) e confirma o estado consultando a API — é isto
+// que faz o contador de apoios atualizar sozinho, sem duplicar cobrança.
 import {
   supportConfigured, validWebhookSignature,
   fetchAndSyncOrder, fetchAndSyncPayment,
+  fetchAndSyncPreapproval, fetchAndSyncAuthorizedPayment,
 } from './_support.js'
 
 export default async function handler(req, res) {
@@ -21,9 +23,13 @@ export default async function handler(req, res) {
 
   const isOrder = ['order', 'orders'].includes(type) || action.startsWith('order.')
     || String(dataId).startsWith('ORD')
-  const isPayment = type === 'payment' || action.startsWith('payment.')
+  const isPayment = ['payment', 'payments'].includes(type) || action.startsWith('payment.')
+  const isPreapproval = type === 'subscription_preapproval'
+    || action.startsWith('subscription_preapproval')
+  const isAuthorizedPayment = type === 'subscription_authorized_payment'
+    || action.startsWith('subscription_authorized_payment')
   const isChargeback = type === 'topic_chargebacks_wh'
-  if (!isOrder && !isPayment && !isChargeback) {
+  if (!isOrder && !isPayment && !isPreapproval && !isAuthorizedPayment && !isChargeback) {
     return res.status(200).json({ ok: true, ignored: type || action || 'sem tipo' })
   }
   if (!dataId) return res.status(200).json({ ok: true, ignored: 'sem data.id' })
@@ -33,9 +39,13 @@ export default async function handler(req, res) {
     return res.status(401).json({ error: 'Assinatura inválida.' })
   }
 
-  const row = await (isOrder || String(dataId).startsWith('ORD')
-    ? fetchAndSyncOrder(dataId)
-    : fetchAndSyncPayment(dataId)).catch(() => null)
+  const row = await (isPreapproval
+    ? fetchAndSyncPreapproval(dataId)
+    : isAuthorizedPayment
+      ? fetchAndSyncAuthorizedPayment(dataId)
+      : isOrder || String(dataId).startsWith('ORD')
+        ? fetchAndSyncOrder(dataId)
+        : fetchAndSyncPayment(dataId)).catch(() => null)
   // 200 mesmo sem linha correspondente: evita retentativas infinitas por
   // orders/pagamentos de outra origem na mesma conta.
   return res.status(200).json({ ok: true, synced: Boolean(row), status: row?.status || null })

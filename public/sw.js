@@ -1,20 +1,27 @@
 // Service worker do PriceLens.AI (PWA + push).
-// Versione o nome do cache a cada mudança de comportamento: o activate
-// apaga caches antigos, então ninguém fica preso numa versão velha.
-const VERSION = 'pricelens-v1'
+// A versão é carimbada a cada build (scripts/stamp-sw.mjs): TODO deploy
+// gera um sw.js diferente, então o navegador detecta a atualização, o
+// novo SW assume (skipWaiting + clients.claim) e o app recarrega uma vez.
+// Sem isso, deploy que não mexia neste arquivo era invisível para o PWA
+// já instalado/aberto — causa do "não reflete no aplicativo".
+const VERSION = 'pricelens-__BUILD_VERSION__'
 const SHELL = `${VERSION}-shell`
 const DATA = `${VERSION}-data`
 const PRECACHE = [
   '/', '/index.html', '/manifest.webmanifest',
   '/icon-192.png', '/icon-512.png', '/logo.webp', '/favicon.png',
-  '/lupi-loading.png', '/faro-loading.png',
+  '/lupi-loading.png', '/faro-loading.png', '/olivia-loading.png',
 ]
 // Só dados PÚBLICOS do Supabase entram em cache (ofertas/mercados/folhetos/
 // histórico). Lista, desejos, perfil e notificações são privados: rede sempre.
 const PUBLIC_TABLES = ['markets', 'offers', 'flyers', 'price_history']
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()))
+  // addAll é tudo-ou-nada: um asset fora do ar derrubaria o SW inteiro.
+  // Cacheia item a item, tolerando falha individual.
+  e.waitUntil(caches.open(SHELL)
+    .then((c) => Promise.allSettled(PRECACHE.map((u) => c.add(u))))
+    .then(() => self.skipWaiting()))
 })
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -31,13 +38,25 @@ self.addEventListener('fetch', (e) => {
   // Navegação: rede primeiro (site sempre atual), cache se estiver offline.
   if (request.mode === 'navigate') {
     e.respondWith(
-      fetch(request)
+      // no-store: o HTML nunca vem do cache HTTP — sempre a versão nova,
+      // que aponta para o bundle novo. Cache só se estiver offline.
+      fetch(request.url, { cache: 'no-store', credentials: 'same-origin' })
         .then((r) => {
-          const copy = r.clone()
-          caches.open(SHELL).then((c) => c.put('/index.html', copy))
+          if (r.ok) {
+            const copy = r.clone()
+            caches.open(SHELL).then((c) => c.put('/index.html', copy))
+          }
           return r
         })
-        .catch(() => caches.match('/index.html')))
+        .catch(async () => (await caches.match('/index.html')) || new Response(
+          '<!doctype html><html lang="pt-BR"><meta charset="utf-8">' +
+          '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+          '<body style="margin:0;background:#0a0a0a;color:#f5f5f0;font-family:system-ui,sans-serif;' +
+          'display:flex;min-height:100dvh;align-items:center;justify-content:center;text-align:center;padding:24px">' +
+          '<div><h1>PriceLens.AI</h1><p>Sem conexão agora e sem cópia guardada neste aparelho.</p>' +
+          '<button onclick="location.reload()" style="font:inherit;font-weight:800;border:0;border-radius:14px;' +
+          'padding:12px 18px;background:linear-gradient(135deg,#ffd21f,#ffb300);color:#141000">Tentar de novo</button></div>',
+          { headers: { 'Content-Type': 'text/html; charset=utf-8' } })))
     return
   }
 
@@ -55,7 +74,8 @@ self.addEventListener('fetch', (e) => {
           }
           return r
         })
-        .catch(() => caches.match(request.url)))
+        .catch(async () => (await caches.match(request.url)) ||
+          new Response('[]', { status: 503, headers: { 'Content-Type': 'application/json' } })))
     return
   }
 
@@ -69,7 +89,7 @@ self.addEventListener('fetch', (e) => {
             caches.open(SHELL).then((c) => c.put(request, copy))
           }
           return r
-        }).catch(() => hit)
+        }).catch(() => hit || new Response('', { status: 504 }))
         return hit || network
       }))
   }
@@ -98,4 +118,9 @@ self.addEventListener('notificationclick', (e) => {
       }
       return self.clients.openWindow(target)
     }))
+})
+
+// O app pede para o SW novo assumir na hora quando detecta atualização.
+self.addEventListener('message', (e) => {
+  if (e.data?.type === 'SKIP_WAITING') self.skipWaiting()
 })

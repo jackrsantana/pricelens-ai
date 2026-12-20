@@ -3,6 +3,7 @@ import { comparisonKey, canonicalProduct, normalizeOffer, norm as normText } fro
 import { parseFlyerLines, parseFlyerText, parseFlyerWords, guessMarketAndValidity, wordsToLines } from './flyer-parse.js'
 import { createInstagramStudio } from './instagram-studio.js'
 import { createPwa } from './pwa.js'
+import { createNews } from './news.js'
 
 // ---------- slogan dinâmico (título da aba + cabeçalho da barra lateral) ----------
 const SLOGANS = [
@@ -42,21 +43,32 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 const idb = {
   db: null,
   open() {
+    // Timeout + onblocked: se o IndexedDB travar (outra aba, PWA retomando),
+    // o app segue sem ele em vez de ficar em tela preta esperando para sempre.
     return new Promise((res) => {
+      let done = false
+      const finish = (v) => { if (!done) { done = true; res(v) } }
+      setTimeout(() => finish(false), 2500)
       try {
         const r = indexedDB.open('pricelens', 1)
         r.onupgradeneeded = () => r.result.createObjectStore('kv')
-        r.onsuccess = () => { idb.db = r.result; res(true) }
-        r.onerror = () => res(false)
-      } catch { res(false) }
+        r.onsuccess = () => { idb.db = r.result; finish(true) }
+        r.onerror = () => finish(false)
+        r.onblocked = () => finish(false)
+      } catch { finish(false) }
     })
   },
   get(key) {
     return new Promise((res) => {
       if (!idb.db) return res(null)
-      const rq = idb.db.transaction('kv').objectStore('kv').get(key)
-      rq.onsuccess = () => res(rq.result || null)
-      rq.onerror = () => res(null)
+      let done = false
+      const finish = (v) => { if (!done) { done = true; res(v) } }
+      setTimeout(() => finish(null), 2500)
+      try {
+        const rq = idb.db.transaction('kv').objectStore('kv').get(key)
+        rq.onsuccess = () => finish(rq.result || null)
+        rq.onerror = () => finish(null)
+      } catch { finish(null) }
     })
   },
   set(key, val) {
@@ -116,6 +128,17 @@ const isValid = (o) => { const d = normalizeValidity(o.validUntil, o.createdAt);
 const unitPrice = (o) => (o.qty ? o.price / o.qty : o.price)
 const unitLabel = (o) => (o.unit === 'un' ? '/un' : `/${o.unit}`)
 const groupKey = (o) => comparisonKey(o)
+// Deduplica produto+quantidade+mercado (mesmo item em dois folhetos vigentes
+// do mesmo mercado aparece uma vez). A lista deve vir ordenada da melhor
+// para a pior: a primeira ocorrência de cada chave é a que fica.
+function dedupeOffers(list) {
+  const seen = new Set()
+  return list.filter((o) => {
+    const k = `${groupKey(o)}|${o.marketId}`
+    if (seen.has(k)) return false
+    seen.add(k); return true
+  })
+}
 
 
 // ---------- desconto + histórico de preços ("oferta de verdade?") ----------
@@ -200,7 +223,7 @@ function priceVerdictCalc(o) {
 const verdictBadge = (o) => {
   const v = priceVerdict(o)
   // No card só aparece com base suficiente; detalhe mostra a evidência completa.
-  return v.count >= 3 ? `<span class="badge ${v.cls}" title="${esc(v.evidence)}">${esc(v.label)}</span>` : ''
+  return v.count >= 3 ? `<span class="badge ${v.cls}" title="Olívia, a analista: ${esc(v.evidence)}">🦉 ${esc(v.label)}</span>` : ''
 }
 // Desconto "real": contra a mediana histórica quando há base; senão o anunciado.
 function realDiscountPct(o) {
@@ -214,6 +237,19 @@ function realDiscountPct(o) {
 // vezes o mesmo preço promocional se repetiu e se o preço "original" anunciado
 // já foi praticado de verdade. Sem histórico suficiente (>= 5 registros e
 // >= 3 repetições do mesmo preço), NÃO acusa nada: retorna null.
+// Datas comerciais em que desconto de fachada é comum (Black Friday etc.):
+// só contexto para a análise — nunca acusação sem histórico suficiente.
+function commercialSeason(dateISO) {
+  const d = dateOnly(dateISO) || todayISO()
+  const [y, m, day] = d.split('-').map(Number)
+  if (m === 11 && day >= 20) return 'Black Friday'
+  if (m === 12 && day <= 25) return 'Natal'
+  if (m === 1 && day <= 15) return 'liquidação de janeiro'
+  if (m === 5 && day <= 12) return 'Dia das Mães'
+  if (m === 8 && day <= 12) return 'Dia dos Pais'
+  if (m === 10 && day <= 12) return 'Dia das Crianças'
+  return ''
+}
 function ghostOfferScore(o) {
   if (!o.oldPrice || o.oldPrice <= o.price) return null
   const hist = historyFor(o).filter((h) => h.marketId === o.marketId)
@@ -222,6 +258,7 @@ function ghostOfferScore(o) {
   const oldPracticed = hist.some((h) => Math.abs(Number(h.price) - o.oldPrice) < 0.005)
   if (samePromo < 3) return null
   return { records: hist.length, samePromo, oldPracticed,
+    season: commercialSeason(o.createdAt),
     score: samePromo / hist.length + (oldPracticed ? 0 : 0.5) }
 }
 
@@ -269,23 +306,51 @@ function wishMatches(w) {
     .sort((a, b) => a.price - b.price)
 }
 let loadingCount = 0
-// Mascotes revelados revezam no loading: Lupi (anfitrião) e Faro (farejador).
+let loadingShownAt = 0
+let loadingHideTimer = null
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const LOADING_MIN_MS = () => reducedMotion() ? 400 : 1800 // mínimo ~1,8s visível (400ms se reduced-motion)
+// Mascotes revelados revezam no loading: Lupi (anfitrião), Faro
+// (farejador) e Olívia (a analista, olho vivo — revelada em 19/12).
+// Cada mascote carrega do seu jeito: Lupi (anfitrião, a lupa da logo) recebe
+// e amplia os preços; Faro (farejador) fareja ofertas; Olívia (a analista,
+// olho vivo) confere histórico e veredito. Animação e frase combinam com o papel.
+// Biblioteca de animações dos mascotes (public/anim/): vídeo curto em loop
+// fluido por contexto; com prefers-reduced-motion vira o poster estático.
+function mascotAnim(name, cls = '') {
+  if (reducedMotion()) return `<img class="${cls}" src="/anim/${name}.jpg" alt="">`
+  return `<video class="mascot-video ${cls}" src="/anim/${name}.mp4" poster="/anim/${name}.jpg" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>`
+}
 const LOADING_MASCOTS = [
-  { img: '/lupi-loading.png', phrases: ['Lupi está conferindo os preços...', 'Lupi está de lupa nos folhetos...', 'Lupi está comparando pra você...'] },
-  { img: '/faro-loading.png', phrases: ['Faro está farejando os mercados...', 'Faro farejou cheiro de oferta...', 'Faro está farejando o menor preço...'] },
+  { anims: ['lupi-ampliando', 'lupi-comemorando', 'lupi-acenando', 'lupi-etiqueta-brilhando', 'lupi-aviso-preco', 'lupi-cofrinho-economia', 'lupi-mapa-mercados'], img: '/lupi-loading.png', cls: 'lupi-zoom', role: 'Lupi · o anfitrião 🔎',
+    phrases: ['Lupi está ampliando os preços na lupa pra você...',
+      'Lupi está conferindo cada preço de pertinho...',
+      'Lupi está preparando a casa pra você economizar...'] },
+  { anims: ['faro-farejando', 'faro-correndo-sacola', 'faro-economizou', 'faro-rastro-moedas', 'faro-compara-etiquetas', 'faro-prateleira-achado', 'faro-cupom-danca'], img: '/faro-loading.png', cls: 'faro-sniff', role: 'Faro · o farejador 🦊',
+    phrases: ['Faro está farejando ofertas nos mercados...',
+      'Faro farejou cheiro de preço baixo...',
+      'Faro está farejando onde está mais barato...'] },
+  { anims: ['olivia-olho-vivo', 'olivia-analisando', 'olivia-grafico-queda', 'olivia-veredito-real', 'olivia-calendario-historico', 'olivia-balanca-precos'], img: '/olivia-loading.png', cls: 'olivia-blink', role: 'Olívia · a analista 🦉',
+    phrases: ['Olívia está de olho vivo no histórico de preços...',
+      'Olívia, a analista, está conferindo se a oferta é de verdade...',
+      'Olívia está analisando os números com olho vivo...'] },
 ]
 let loadingTurn = Math.floor(Math.random() * LOADING_MASCOTS.length)
 function showLoading(label = 'Carregando...') {
   loadingCount++
+  if (loadingHideTimer) { clearTimeout(loadingHideTimer); loadingHideTimer = null }
   let el = document.querySelector('.loading-overlay')
   if (!el) {
     const mascot = LOADING_MASCOTS[loadingTurn++ % LOADING_MASCOTS.length]
     const phrase = mascot.phrases[Math.floor(Math.random() * mascot.phrases.length)]
     el = document.createElement('div')
     el.className = 'loading-overlay'
-    el.innerHTML = `<div class="loading-card"><img src="${mascot.img}" alt="">
+    const anim = mascot.anims[Math.floor(loadingTurn / LOADING_MASCOTS.length) % mascot.anims.length]
+    el.innerHTML = `<div class="loading-card">${mascotAnim(anim, 'loading-anim')}
+      <span class="loading-role">${mascot.role}</span>
       <b class="loading-label"></b><p class="loading-phrase">${phrase}</p><div class="loading-bar"><div></div></div></div>`
     document.body.appendChild(el)
+    loadingShownAt = Date.now()
   }
   el.querySelector('.loading-label').textContent = label
 }
@@ -298,20 +363,28 @@ document.addEventListener('click', (e) => {
   logoClickTimer = setTimeout(() => { logoClicks = 0 }, 2500)
   if (logoClicks < 5) return
   logoClicks = 0
-  const peek = peekTurn++ % 2
-    ? { img: '/faro-loading.png', msg: '🦊 Faro farejou você clicando na logo!' }
-    : { img: '/lupi-loading.png', msg: '🔎 Lupi espiou você clicando na logo!' }
+  const peeks = [
+    { anim: 'lupi-ampliando', msg: '🔎 Lupi espiou você clicando na logo!' },
+    { anim: 'faro-achou-oferta', msg: '🦊 Faro farejou você clicando na logo!' },
+    { anim: 'olivia-olho-vivo', msg: '🦉 Olívia piscou pra você: olho vivo!' },
+  ]
+  mascotPeek(peeks[peekTurn++ % peeks.length])
+})
+function mascotPeek({ img, anim, msg }) {
   document.querySelector('.mascot-peek')?.remove()
   const el = document.createElement('div')
   el.className = 'mascot-peek'
-  el.innerHTML = `<img src="${peek.img}" alt=""><span>${peek.msg}</span>`
+  el.innerHTML = `${anim ? mascotAnim(anim, 'peek-anim') : `<img src="${img}" alt="">`}<span>${esc(msg)}</span>`
   document.body.appendChild(el)
   setTimeout(() => el.classList.add('show'), 30)
-  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 400) }, 3200)
-})
+  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 400) }, 3600)
+}
 function hideLoading() {
   loadingCount = Math.max(0, loadingCount - 1)
-  if (!loadingCount) document.querySelector('.loading-overlay')?.remove()
+  if (loadingCount) return
+  const wait = LOADING_MIN_MS() - (Date.now() - loadingShownAt)
+  const remove = () => { loadingHideTimer = null; if (!loadingCount) document.querySelector('.loading-overlay')?.remove() }
+  if (wait > 0) { clearTimeout(loadingHideTimer); loadingHideTimer = setTimeout(remove, wait) } else remove()
 }
 function toast(msg, opts = {}) {
   document.querySelector('.toast')?.remove()
@@ -350,38 +423,108 @@ const icon = (name, cls = 'ic-svg') =>
   `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ''}</svg>`
 
 // ---------- navegação ----------
-let view = 'inicio'
+let view = 'landing'
 let ui = { q: '', offersQ: '', offersMarket: '', offersSort: 'economia', onlyValid: true, offersMode: 'grade',
-  bestQ: '', bestCat: '', bestMarket: '', bestSort: 'pct', bestCount: 0, onlyDiscount: false, flyerQ: '', flyerMarket: '', newTab: 'foto',
-  marketFilter: '', listQ: '', people: 2, recipeMode: 'contendo', noBeefFish: true }
+  bestQ: '', bestCat: '', bestMarket: '', bestSort: 'pct', bestCount: 0, bestLimit: 24, offersLimit: 30, onlyDiscount: false, flyerQ: '', flyerMarket: '', newTab: 'foto',
+  marketFilter: '', listQ: '', authTab: 'google', authMode: 'entrar', people: 2, recipeMode: 'contendo', noBeefFish: true }
 const NAV = [
   ['inicio', 'inicio', 'Dashboard'], ['melhores', 'trofeu', 'Melhores'], ['ofertas', 'etiqueta', 'Ofertas'],
   ['folhetos', 'camera', 'Folhetos'], ['mercados', 'loja', 'Merc.'], ['lista', 'lista', 'Lista'],
   ['ceia', 'ceia', 'Ceia'], ['estudio', 'instagram', 'Insta'], ['novo', 'mais', 'Novo'],
 ]
+// Visitante (sem login): acesso extremamente restrito para induzir o
+// cadastro — só Dashboard resumido com poucas ofertas em destaque e a
+// tela de entrar. Lista, desejos, histórico completo, folhetos detalhados,
+// ranking completo e receitas são de quem tem conta (grátis).
+const isVisitor = () => supaConfigured && authReady && !currentUser
+const VISITOR_VIEWS = ['landing', 'inicio', 'conta']
+const VISITOR_FEATURED = 6
 function go(v, extra = {}) {
+  if (isVisitor() && !VISITOR_VIEWS.includes(v)) {
+    toast('Crie sua conta grátis para ver tudo: todas as ofertas, ranking de economia, histórico e sua lista de desejos.')
+    v = 'conta'
+  }
   if (v === 'novo' && !isAdmin()) { toast('Cadastrar ofertas é só para o administrador.'); v = currentUser ? 'inicio' : 'conta' }
   if (v === 'estudio' && !isAdmin()) { toast('O Estúdio Instagram é só para o administrador.'); v = currentUser ? 'inicio' : 'conta' }
-  view = v; Object.assign(ui, extra)
-  document.body.classList.add('nav-loading')
+  view = v; Object.assign(ui, extra); ui.bestLimit = BEST_BATCH; ui.offersLimit = OFFERS_BATCH
+  if (infiniteTimer) { clearTimeout(infiniteTimer); infiniteTimer = null; infiniteLoading = false; hideInfinitePill(true) }
+  showLoading('Carregando...')
   requestAnimationFrame(() => requestAnimationFrame(() => {
     render(); window.scrollTo(0, 0)
-    document.body.classList.remove('nav-loading')
+    hideLoading()
   }))
 }
-const visibleNav = () => NAV.filter(([v]) => (v !== 'novo' && v !== 'estudio') || isAdmin())
+const visibleNav = () => isVisitor()
+  ? NAV.filter(([v]) => v === 'inicio')
+  : NAV.filter(([v]) => (v !== 'novo' && v !== 'estudio') || isAdmin())
 
-// Estúdio Instagram (admin): arte em canvas com preços exatos do cadastro.
+// ---------- rolagem infinita (lotes, estilo rede social) ----------
+const BEST_BATCH = 24
+const OFFERS_BATCH = 30
+const INFINITE_MIN_MS = 2200 // mascote visível por ~2,2s em cada lote
+let infiniteObserver = null
+let infiniteLoading = false
+let infiniteTimer = null
+function infiniteFooter(kind, shown, total) {
+  if (!total) return ''
+  if (shown < total) return `<div class="infinite-sentinel" data-infinite="${kind}" data-shown="${shown}" data-total="${total}" role="status">
+    ${mascotAnim('faro-correndo-sacola', 'pill-anim')}
+    <span>Faro farejando mais ofertas… <b>${shown} de ${total}</b></span></div>`
+  return total > (kind === 'best' ? BEST_BATCH : OFFERS_BATCH)
+    ? `<div class="infinite-end">🦊 Faro farejou tudo: ${total} item(ns) no total.</div>` : ''
+}
+// Pílula flutuante do Faro: fixa acima da barra inferior (mobile) para o
+// usuário realmente ver a animação enquanto o próximo lote entra.
+function showInfinitePill(shown, total) {
+  hideInfinitePill(true)
+  const pill = document.createElement('div')
+  pill.id = 'infinite-pill'
+  pill.className = 'infinite-pill'
+  pill.setAttribute('role', 'status')
+  pill.innerHTML = `${mascotAnim('faro-correndo-sacola', 'pill-anim')}
+    <span>Faro farejando mais ofertas… <b>${shown} de ${total}</b></span>`
+  document.body.appendChild(pill)
+  requestAnimationFrame(() => pill.classList.add('show'))
+}
+function hideInfinitePill(instant = false) {
+  const pill = document.getElementById('infinite-pill')
+  if (!pill) return
+  if (instant) { pill.remove(); return }
+  pill.classList.remove('show')
+  setTimeout(() => pill.remove(), 320)
+}
+function setupInfinite() {
+  if (infiniteObserver) { infiniteObserver.disconnect(); infiniteObserver = null }
+  const sentinel = document.querySelector('[data-infinite]')
+  if (!sentinel || !('IntersectionObserver' in window)) return
+  infiniteObserver = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting) || infiniteLoading) return
+    infiniteLoading = true
+    const kind = sentinel.dataset.infinite
+    showInfinitePill(sentinel.dataset.shown, sentinel.dataset.total)
+    // Segura o lote pelo tempo mínimo da animação; a rolagem continua livre
+    // e a sentinela reserva espaço no fim da lista, sem travar nem duplicar.
+    infiniteTimer = setTimeout(() => {
+      infiniteTimer = null
+      infiniteLoading = false
+      if (!sentinel.isConnected) { hideInfinitePill(); return } // trocou de tela/filtro
+      const y = window.scrollY
+      if (kind === 'best') ui.bestLimit += BEST_BATCH
+      else ui.offersLimit += OFFERS_BATCH
+      render()
+      window.scrollTo(0, y)
+      hideInfinitePill()
+    }, INFINITE_MIN_MS)
+  }, { rootMargin: '320px 0px' })
+  infiniteObserver.observe(sentinel)
+}
+
+// Estúdio Instagram (admin): só gera o prompt do Top para o Gemini (sem gerar imagem).
 const studio = createInstagramStudio({
   getOffers: () => S.offers, getMarkets: () => S.markets, marketName, money, esc,
   todayISO, fmtDate, isValid, normalizeValidity, addDays: (n) => addDays(n),
-  groups, categoryOf, discountPct, realDiscountPct, priceVerdict, toast,
+  groups, categoryOf, discountPct, priceVerdict, ghostOfferScore, toast,
   render: () => render(),
-  getAuthToken: async () => {
-    if (!sb) return ''
-    const { data } = await sb.auth.getSession()
-    return data.session?.access_token || ''
-  },
 })
 
 // ---------- comunidade: beta, sugestões, apoio e indicação ----------
@@ -541,8 +684,15 @@ const ANON_LABELS = [
   'Anônimo herói silencioso das compras',
   'Anônimo que paga menos e ajuda mais',
 ]
+// Selo simples de apoiador (reconhecimento, sem benefício pago prometido).
+function supporterBadge(row, i) {
+  if (i === 0) return '<span class="supporter-badge gold">👑 Top apoiador</span>'
+  if (i < 3) return '<span class="supporter-badge gold">🏅 Apoiador destaque</span>'
+  if (Number(row.contributions) >= 3) return '<span class="supporter-badge">💛 Apoiador fiel</span>'
+  return '<span class="supporter-badge">💛 Apoiador</span>'
+}
 function supporterLabel(row, used) {
-  if (row.public_display && row.name) return row.name
+  if (row.name) return row.name
   let idx = Math.abs(Number(row.anon_seed) || 0) % ANON_LABELS.length
   while (used.has(ANON_LABELS[idx])) idx = (idx + 1) % ANON_LABELS.length
   used.add(ANON_LABELS[idx])
@@ -550,18 +700,36 @@ function supporterLabel(row, used) {
 }
 function topSupportersHTML(summary) {
   const top = Array.isArray(summary.top_supporters) ? summary.top_supporters : []
-  if (!top.length) return ''
+  // Premium sempre, mesmo antes do primeiro apoio: o trono vazio convida.
+  if (!top.length) return `<div class="support-ranking gold-frame">
+    <div class="gold-frame-head"><span aria-hidden="true">👑</span>
+      <div><b>Maiores apoiadores</b>
+      <small>O trono de ouro está esperando o primeiro apoiador ✨</small></div>
+      <span aria-hidden="true">✨</span></div>
+    <ol>
+      <li class="podium podium-1 support-empty-slot"><span class="rank-pos">🥇</span>
+        <span class="rank-name">Seu nome pode estrear aqui, em ouro</span><b class="rank-total">—</b></li>
+      <li class="podium podium-2 support-empty-slot"><span class="rank-pos">🥈</span>
+        <span class="rank-name">Apoiador destaque</span><b class="rank-total">—</b></li>
+      <li class="podium podium-3 support-empty-slot"><span class="rank-pos">🥉</span>
+        <span class="rank-name">Apoiador destaque</span><b class="rank-total">—</b></li>
+    </ol>
+    <p class="small muted">Quem apoia escolhe como aparece: apelido carinhoso de anônimo, só o primeiro nome ou nome completo. E-mail nunca é mostrado.</p>
+  </div>`
   const medals = ['🥇', '🥈', '🥉']
   const used = new Set()
-  return `<div class="support-ranking">
-    <b>🏆 Maiores apoiadores</b>
-    <ol>${top.map((r, i) => `<li>
+  return `<div class="support-ranking gold-frame">
+    <div class="gold-frame-head"><span aria-hidden="true">👑</span>
+      <div><b>Maiores apoiadores</b>
+      <small>Quem mantém o PriceLens.AI no ar merece destaque em ouro</small></div>
+      <span aria-hidden="true">✨</span></div>
+    <ol>${top.map((r, i) => `<li class="${i < 3 ? 'podium podium-' + (i + 1) : ''}">
       <span class="rank-pos">${medals[i] || `${i + 1}º`}</span>
-      <span class="rank-name">${esc(supporterLabel(r, used))}${Number(r.contributions) > 1
+      <span class="rank-name">${esc(supporterLabel(r, used))} ${supporterBadge(r, i)}${Number(r.contributions) > 1
         ? ` <small class="muted">(${r.contributions} apoios)</small>` : ''}</span>
       <b class="rank-total">${money(r.total)}</b>
     </li>`).join('')}</ol>
-    <p class="small muted">Quem prefere não se identificar aparece com um apelido carinhoso — nome e e-mail nunca são mostrados sem autorização.</p>
+    <p class="small muted">Cada apoiador escolhe como aparece: apelido carinhoso de anônimo, só o primeiro nome ou nome completo. E-mail nunca é mostrado.</p>
   </div>`
 }
 
@@ -628,7 +796,11 @@ function celebrateSupport(amountText) {
   const el = document.createElement('div')
   el.className = 'celebrate-overlay'
   el.innerHTML = `<div class="celebrate-card" role="alertdialog" aria-label="Apoio confirmado">
-    <img src="/lupi-loading.png" alt="Lupi comemorando">
+    ${reducedMotion()
+      ? '<img class="celebrate-trio" src="/trio-festa.webp" alt="Lupi, Faro e Olívia festejando">'
+      : `<video class="celebrate-trio" src="/trio-festa.mp4" poster="/trio-festa.webp"
+      autoplay muted loop playsinline preload="metadata"
+      aria-label="Lupi, Faro e Olívia festejando"></video>`}
     <h2>🎉 Apoio confirmado!</h2>
     <p>Recebemos <b>${esc(amountText)}</b>. Obrigado por manter o PriceLens.AI no ar! 💛</p>
     <button class="btn" type="button">Fechar</button>
@@ -641,9 +813,62 @@ function celebrateSupport(amountText) {
   celebrateConfetti()
 }
 
+// Metas mensais de investimento do apoio (valores pesquisados nas páginas
+// oficiais em 19/12/2026; USD convertido pela PTAX de venda de 18/12/2026,
+// US$ 1 = R$ 5,6807, sem IOF/impostos do cartão). Não são necessariamente
+// gastos atuais: são as metas para manter e evoluir o projeto. As barrinhas
+// preenchem em cascata com o arrecadado no mês, na ordem: IA (crítico),
+// banco de dados, hospedagem/agente.
+const SUPPORT_GOALS = [
+  { group: '🤖 Ferramentas de IA — crítico', critical: true, items: [
+    { name: 'Gemini — Google AI Pro', target: 96.99, note: 'R$ 96,99/mês · lê os folhetos e gera as artes', link: 'https://gemini.google/br/subscriptions/?hl=pt-BR', linkLabel: 'gemini.google/preços' },
+    { name: 'Claude Pro — Anthropic', target: 113.61, note: 'US$ 20/mês (≈R$ 113,61) · anual US$ 200 sai mais barato', link: 'https://claude.com/pricing', linkLabel: 'claude.com/pricing' },
+    { name: 'ChatGPT Plus — OpenAI', target: 113.61, note: 'US$ 20/mês (≈R$ 113,61) · sem plano anual', link: 'https://chatgpt.com/pricing', linkLabel: 'chatgpt.com/pricing' },
+  ] },
+  { group: '🗄️ Banco de dados', items: [
+    { name: 'Supabase Pro', target: 142.02, note: 'US$ 25/mês (≈R$ 142,02) · backup diário e sem pausar (hoje no gratuito)', link: 'https://supabase.com/pricing', linkLabel: 'supabase.com/pricing' },
+  ] },
+  { group: '🖥️ Hospedagem / agente 24h', items: [
+    { name: 'Hostinger — agente gerenciado (OpenClaw)', target: 38.99, note: 'R$ 38,99/mês no plano de 24 meses (renova a R$ 65,99/mês) · agente de IA sempre ativo', link: 'https://www.hostinger.com/br/ai-automation-apps', linkLabel: 'hostinger.com/agentes' },
+  ] },
+]
+function supportGoalsHTML(monthNet) {
+  let remaining = Math.max(0, Number(monthNet || 0))
+  const total = SUPPORT_GOALS.flatMap((g) => g.items).reduce((a, i) => a + i.target, 0)
+  const groups = SUPPORT_GOALS.map((g) => `
+    <div class="support-goal-group${g.critical ? ' critical' : ''}">
+      <b>${g.group}${g.critical ? ' <span class="badge exp">crítico</span>' : ''}</b>
+      ${g.items.map((item) => {
+        const filled = Math.min(item.target, remaining)
+        remaining -= filled
+        const pct = Math.min(100, (filled / item.target) * 100)
+        return `<div class="support-goal">
+          <div class="support-goal-head"><span><b>${esc(item.name)}</b>
+            <a href="${item.link}" target="_blank" rel="noopener noreferrer">${esc(item.linkLabel)} ↗</a></span>
+            <span class="narrow">${money(filled)} de ${money(item.target)}/mês (${pct.toFixed(0)}%)</span></div>
+          <div class="support-bar" role="progressbar" aria-valuenow="${pct.toFixed(0)}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(item.name)}">
+            <div style="width:${pct}%"></div></div>
+          <p class="small muted">${esc(item.note)}</p>
+        </div>`
+      }).join('')}
+    </div>`).join('')
+  const overall = Math.min(100, (Number(monthNet || 0) / total) * 100)
+  return `<div class="support-goals">
+    <div class="support-goal-head"><b>🎯 Metas mensais para manter o projeto</b>
+      <span class="narrow">${money(monthNet)} de ${money(total)}/mês (${overall.toFixed(0)}%)</span></div>
+    <div class="support-bar support-bar-total"><div style="width:${overall}%"></div></div>
+    <p class="small muted">As barrinhas preenchem conforme os apoios do mês entram, nesta ordem:
+      primeiro as ferramentas de IA (crítico), depois banco de dados e hospedagem/agente.
+      Valores mensais pesquisados nas páginas oficiais em 19/12/2026 (dólar pela PTAX de 18/12,
+      sem IOF/impostos). Onde há plano anual, ele sai mais barato — a meta de longo prazo é assinar anual.</p>
+    ${groups}
+  </div>`
+}
 function supportSummaryHTML(summary) {
-  if (!summary) return '<div class="notice">Carregando o contador de apoios…</div>'
-  const costs = Array.isArray(summary.costs) ? summary.costs : []
+  if (!summary) return `<div class="support-ranking gold-frame support-loading" role="status">
+    <div class="gold-frame-head"><span aria-hidden="true">👑</span>
+      <div><b>Maiores apoiadores</b><small>Carregando o contador de apoios… ✨</small></div>
+      <span aria-hidden="true">✨</span></div></div>`
   const recent = Array.isArray(summary.recent_public) ? summary.recent_public : []
   return `
     <div class="support-counter">
@@ -651,31 +876,30 @@ function supportSummaryHTML(summary) {
       <div><span class="lbl">Apoiadores</span><b>${Number(summary.supporters || 0)}</b></div>
       <div><span class="lbl">Arrecadado neste mês</span><b>${money(summary.month_net)}</b></div>
     </div>
-    ${(() => { const meta = costs.reduce((a, c) => a + Number(c.target_amount || 0), 0)
-      if (!meta) return ''
-      const pct = Math.min(100, (Number(summary.month_net || 0) / meta) * 100)
-      return `<div class="support-progress">
-        <div class="row" style="justify-content:space-between"><b>Meta do mês</b>
-        <span class="small muted">${money(summary.month_net)} de ${money(meta)} (${pct.toFixed(0)}%)</span></div>
-        <div class="support-bar"><div style="width:${pct}%"></div></div>
-      </div>` })()}
-    ${costs.length ? `<div class="support-checklist">
-      <b>Para onde o apoio vai</b>
-      ${costs.map((c) => `<div class="support-cost">
-        <span aria-hidden="true">✓</span>
-        <div><b>${esc(c.title)}</b>${c.target_amount ? ` · meta ${money(c.target_amount)}` : ''}
-        <p class="small muted">${esc(c.description || '')}</p></div>
-      </div>`).join('')}
-    </div>` : ''}
+    ${supportGoalsHTML(summary.month_net)}
     ${topSupportersHTML(summary)}
     ${recent.length ? `<p class="small muted">Apoios recentes: ${recent.map((r) =>
       `${esc(r.name)} (${money(r.amount)})`).join(' · ')}</p>` : ''}
-    <p class="small muted">O contador soma só apoios confirmados pelo Mercado Pago. A taxa do Pix é descontada no recebimento. Nome só aparece para quem autorizou.</p>`
+    <p class="small muted">O contador soma só apoios confirmados pelo Mercado Pago (Pix avulso e cada cobrança mensal paga da assinatura, sem duplicar). As taxas do Mercado Pago são descontadas no recebimento. Nome só aparece para quem autorizou.</p>`
 }
 
-async function loadSupportSummary(modal) {
-  const box = modal.querySelector('#support-summary')
-  if (!box) return
+// Seção de apoiadores praticamente no início da Dashboard: frame premium
+// dourado sempre (mesmo sem nenhum apoio ainda), lista e botão Apoiar
+// dentro da própria seção.
+function supportersSectionHTML() {
+  return `<section class="dash-sec supporters-sec"><h2 class="olivia-head">${mascotAnim('lupi-cofrinho-economia', 'olivia-head-anim')} 👑 Apoiadores em destaque</h2>
+    <div class="support-home gold-frame">
+      <div id="support-summary-home">${supportSummaryHTML(null)}</div>
+      <div class="support-home-actions">
+        <button class="btn narrow support-btn" data-community="support">${icon('coracao')} Apoiar o projeto</button>
+        <span class="small muted">Pix avulso ou assinatura mensal no cartão, a partir de R$ 1 — cancele quando quiser.</span>
+      </div>
+    </div>
+  </section>`
+}
+async function loadSupportInto(box) {
+  if (!box || box.dataset.loaded) return
+  box.dataset.loaded = '1'
   try {
     const r = await fetch('/api/support-summary')
     const data = await r.json().catch(() => null)
@@ -684,6 +908,87 @@ async function loadSupportSummary(modal) {
   } catch {
     box.innerHTML = '<div class="notice">Não consegui carregar o contador agora — ele volta em instantes.</div>'
   }
+}
+const loadSupportSummary = (modal) => loadSupportInto(modal.querySelector('#support-summary'))
+
+// ---------- assinatura mensal de apoio (Mercado Pago) ----------
+async function supportAuthHeaders() {
+  const headers = { 'Content-Type': 'application/json' }
+  if (sb && currentUser) {
+    const { data } = await sb.auth.getSession()
+    if (data.session?.access_token) headers.Authorization = `Bearer ${data.session.access_token}`
+  }
+  return headers
+}
+const SUBSCRIPTION_STATUS_LABEL = {
+  pending: '⏳ Aguardando concluir no Mercado Pago',
+  authorized: '💛 Ativa — obrigado!',
+  paused: '⏸️ Pausada no Mercado Pago',
+  cancelled: 'Cancelada',
+}
+function mySubscriptionHTML(sub) {
+  if (!sub) return `<p class="small muted">Você ainda não tem apoio mensal. Assine pelo botão
+    <b>Apoiar o projeto</b>: qualquer valor a partir de R$ 1/mês, no cartão pelo Mercado Pago,
+    e cancele a qualquer hora aqui mesmo, sem multa nem fidelidade.</p>`
+  const failed = sub.status === 'authorized'
+    && ['rejected', 'cancelled', 'charged_back'].includes(sub.lastPaymentStatus)
+  return `<div class="support-subscription">
+    <p><b>${money(sub.amount)}/mês</b> · ${esc(SUBSCRIPTION_STATUS_LABEL[sub.status] || sub.status)}
+      ${sub.status === 'authorized' && sub.nextPaymentDate
+        ? `<br><small class="muted">Próxima cobrança: ${fmtDate(sub.nextPaymentDate.slice(0, 10))}</small>` : ''}
+      ${failed ? `<br><small class="muted">A última cobrança não foi aprovada pelo cartão — o Mercado Pago tenta de novo automaticamente. Confira o cartão na sua conta do Mercado Pago.</small>` : ''}
+    </p>
+    <div class="row" style="flex-wrap:wrap">
+      ${sub.status === 'pending' && sub.checkoutUrl
+        ? `<a class="btn narrow support-btn" href="${esc(sub.checkoutUrl)}">Continuar no Mercado Pago</a>` : ''}
+      ${sub.status !== 'cancelled'
+        ? `<button type="button" class="btn ghost narrow" data-cancel-subscription="${esc(sub.id)}">Cancelar assinatura</button>` : ''}
+      <button type="button" class="linkbtn" data-refresh-subscription>Atualizar status</button>
+    </div>
+    ${sub.status !== 'cancelled'
+      ? '<p class="small muted">Cancelar para as próximas cobranças na hora, sem multa. O que já foi cobrado não é estornado automaticamente.</p>' : ''}
+  </div>`
+}
+async function loadMySubscriptionInto(box, { refresh = false } = {}) {
+  if (!box) return
+  if (!currentUser) {
+    box.innerHTML = '<p class="small muted">Entre na sua conta para assinar o apoio mensal e gerenciar/cancelar quando quiser.</p>'
+    return
+  }
+  box.innerHTML = '<p class="small muted">Consultando sua assinatura…</p>'
+  try {
+    const r = await fetch(`/api/support-subscription${refresh ? '?refresh=1' : ''}`,
+      { headers: await supportAuthHeaders() })
+    const out = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(out.error || 'subscription')
+    const subs = Array.isArray(out.subscriptions) ? out.subscriptions : []
+    const current = subs.find((x) => x.status !== 'cancelled') || subs[0] || null
+    box.innerHTML = mySubscriptionHTML(current)
+  } catch {
+    box.innerHTML = '<p class="small muted">Não consegui consultar sua assinatura agora — tente de novo em instantes.</p>'
+  }
+  box.querySelector('[data-refresh-subscription]')?.addEventListener('click',
+    () => loadMySubscriptionInto(box, { refresh: true }))
+  box.querySelector('[data-cancel-subscription]')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget
+    if (!confirm('Cancelar seu apoio mensal? As próximas cobranças param na hora, sem multa. Você pode assinar de novo quando quiser.')) return
+    btn.disabled = true; btn.textContent = 'Cancelando…'
+    try {
+      const r = await fetch('/api/support-subscription', {
+        method: 'POST', headers: await supportAuthHeaders(),
+        body: JSON.stringify({ action: 'cancel', id: btn.dataset.cancelSubscription }),
+      })
+      const out = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(out.error || 'cancel')
+      toast('Assinatura cancelada. Obrigado pelo tempo que apoiou! 💛')
+      box.innerHTML = mySubscriptionHTML(out.subscription)
+      box.querySelector('[data-refresh-subscription]')?.addEventListener('click',
+        () => loadMySubscriptionInto(box, { refresh: true }))
+    } catch (err) {
+      toast(err.message || 'Não consegui cancelar agora. Tente de novo em instantes.')
+      btn.disabled = false; btn.textContent = 'Cancelar assinatura'
+    }
+  })
 }
 
 function openSupportModal() {
@@ -697,10 +1002,21 @@ function openSupportModal() {
     </details>` : ''
   const { modal } = openCommunityModal(`
     ${communityHead('Apoiar o PriceLens.AI', 'Feito em São Gotardo, para a região pagar menos.')}
-    <p>Comparar preços e ver as ofertas segue acessível para todo mundo. Mas o PriceLens.AI tem custos reais: a <b>IA que lê os folhetos (Gemini)</b>, o servidor e o tempo de evolução do sistema. É o apoio da comunidade que mantém o projeto no ar e melhorando.</p>
+    <div class="notice ok"><b>Qualquer valor é bem-vindo</b> — a partir de R$ 1, via <b>Pix avulso</b>
+      ou <b>assinatura mensal no cartão</b> pelo Mercado Pago. A assinatura você
+      <b>cancela a qualquer hora</b> aqui ou em Minha conta, sem multa nem fidelidade.</div>
+    <p>Comparar preços e ver as ofertas segue acessível para todo mundo. Mas o PriceLens.AI tem custos reais: as <b>ferramentas de IA</b> que leem os folhetos e ajudam a evoluir o sistema, o banco de dados e a hospedagem. É o apoio da comunidade que mantém o projeto no ar e melhorando — veja abaixo para onde cada real vai, com link para a página de preços de cada serviço.</p>
     <div id="support-summary">${supportSummaryHTML(null)}</div>
+    ${currentUser ? `<div class="support-my-subscription"><h3>Meu apoio mensal</h3>
+      <div id="my-subscription"><p class="small muted">Consultando sua assinatura…</p></div></div>` : ''}
     <div id="support-flow">
-      <label>Quanto você quer apoiar?</label>
+      <label>Como você quer apoiar?</label>
+      <div class="support-amounts" role="group" aria-label="Forma de apoio">
+        <button type="button" class="chip support-mode active" data-mode="pix">Pix avulso</button>
+        <button type="button" class="chip support-mode" data-mode="subscription">💳 Assinatura mensal</button>
+      </div>
+      <p class="small muted" id="support-mode-hint">Pix único, gerado nesta tela. Para assinar todo mês no cartão, toque em Assinatura mensal.</p>
+      <label id="support-amount-label">Quanto você quer apoiar?</label>
       <div class="support-amounts" role="group" aria-label="Valor do apoio">
         ${[5, 10, 20, 50].map((v) => `<button type="button" class="chip support-amount${v === 10 ? ' active' : ''}" data-amount="${v}">${money(v)}</button>`).join('')}
       </div>
@@ -714,19 +1030,46 @@ function openSupportModal() {
       </div>
       <label>Mensagem (opcional)</label>
       <input id="support-message" maxlength="280" placeholder="Uma palavra de incentivo para o projeto">
-      <label class="support-public"><input type="checkbox" id="support-public">
-        Pode mostrar meu primeiro nome e o valor no ranking de apoiadores (sem marcar, você aparece com um apelido carinhoso de anônimo)</label>
+      <fieldset class="support-display">
+        <legend>Como você quer aparecer no ranking de apoiadores?</legend>
+        <label><input type="radio" name="support-display" value="anon" checked>
+          <span><b>Anônimo</b> — apelido carinhoso, sem meu nome (padrão)</span></label>
+        <label><input type="radio" name="support-display" value="first">
+          <span><b>Só meu primeiro nome</b> e o valor apoiado</span></label>
+        <label><input type="radio" name="support-display" value="full">
+          <span><b>Meu nome completo</b> e o valor apoiado</span></label>
+        <p class="small muted">E-mail nunca aparece. A escolha mais recente é a que vale no ranking.</p>
+      </fieldset>
       <input id="support-website" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"
         style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
       <div id="support-msg"></div>
       <button class="btn support-btn" id="support-generate" style="width:100%">Gerar Pix de apoio</button>
-      <p class="small muted">Pagamento via Mercado Pago, direto nesta tela. No seu banco, o recebedor aparece com o nome do responsável pelo projeto — confira antes de confirmar. Apoiar é voluntário e não muda o preço de nada nos mercados.</p>
+      <p class="small muted" id="support-payment-note">Pagamento via Mercado Pago, direto nesta tela. No seu banco, o recebedor aparece com o nome do responsável pelo projeto — confira antes de confirmar. Apoiar é voluntário e não muda o preço de nada nos mercados.</p>
     </div>
     ${fallbackChannel}
     <p class="small">Outra forma de apoiar que não custa nada: <button class="linkbtn" id="support-share">indicar o PriceLens.AI para um amigo</button> ou <button class="linkbtn" id="support-suggest">sugerir uma funcionalidade</button>.</p>`)
 
   loadSupportSummary(modal)
+  loadMySubscriptionInto(modal.querySelector('#my-subscription'))
   let selectedAmount = 10
+  let supportMode = 'pix'
+  modal.querySelectorAll('.support-mode').forEach((b) => {
+    b.onclick = () => {
+      supportMode = b.dataset.mode
+      modal.querySelectorAll('.support-mode').forEach((x) => x.classList.toggle('active', x === b))
+      const sub = supportMode === 'subscription'
+      modal.querySelector('#support-amount-label').textContent = sub
+        ? 'Quanto você quer apoiar por mês?' : 'Quanto você quer apoiar?'
+      modal.querySelector('#support-mode-hint').textContent = sub
+        ? 'Cobrança mensal no cartão, feita pelo Mercado Pago. Você cadastra o cartão na página segura dele e cancela a qualquer hora aqui ou em Minha conta. Use o mesmo e-mail da sua conta do Mercado Pago.'
+        : 'Pix único, gerado nesta tela. Para assinar todo mês no cartão, toque em Assinatura mensal.'
+      modal.querySelector('#support-generate').textContent = sub
+        ? 'Assinar apoio mensal' : 'Gerar Pix de apoio'
+      modal.querySelector('#support-payment-note').textContent = sub
+        ? 'Assinatura via Mercado Pago: o cartão é cadastrado na página dele e nunca passa pelo PriceLens.AI. Na fatura pode aparecer o nome do responsável pelo projeto. Cancelar é aqui mesmo, sem multa. Apoiar é voluntário e não muda o preço de nada nos mercados.'
+        : 'Pagamento via Mercado Pago, direto nesta tela. No seu banco, o recebedor aparece com o nome do responsável pelo projeto — confira antes de confirmar. Apoiar é voluntário e não muda o preço de nada nos mercados.'
+    }
+  })
   const msg = (text, ok = false) => {
     const el = modal.querySelector('#support-msg')
     if (el) el.innerHTML = text ? `<div class="notice ${ok ? 'ok' : 'err'}">${esc(text)}</div>` : ''
@@ -756,19 +1099,55 @@ function openSupportModal() {
     if (!Number.isFinite(amount) || amount < 1 || amount > 500) { msg('Escolha um valor entre R$ 1,00 e R$ 500,00.'); return }
     if (name.length < 2) { msg('Informe seu nome para apoiar.'); modal.querySelector('#support-name').focus(); return }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msg('Informe um e-mail válido — o Mercado Pago pede para gerar o Pix.'); modal.querySelector('#support-email').focus(); return }
-    btn.disabled = true; btn.textContent = 'Gerando Pix…'; msg('')
+    if (supportMode === 'subscription' && !currentUser) {
+      msg('Para assinar, entre ou crie sua conta grátis primeiro — é a conta que permite cancelar quando quiser.')
+      return
+    }
+    btn.disabled = true
+    btn.textContent = supportMode === 'subscription' ? 'Criando assinatura…' : 'Gerando Pix…'
+    msg('')
     try {
-      const headers = { 'Content-Type': 'application/json' }
-      if (sb && currentUser) {
-        const { data } = await sb.auth.getSession()
-        if (data.session?.access_token) headers.Authorization = `Bearer ${data.session.access_token}`
+      const headers = await supportAuthHeaders()
+      if (supportMode === 'subscription') {
+        const r = await fetch('/api/support-subscription', {
+          method: 'POST', headers,
+          body: JSON.stringify({
+            amount, name, email,
+            message: modal.querySelector('#support-message').value.trim(),
+            displayMode: modal.querySelector('input[name="support-display"]:checked')?.value || 'anon',
+            website: modal.querySelector('#support-website').value,
+          }),
+        })
+        const out = await r.json().catch(() => ({}))
+        if (!r.ok) {
+          msg(out.code === 'support_not_configured'
+            ? 'O canal de apoio está quase pronto — estamos ligando o recebimento. Volte em breve.'
+            : (out.error || 'Não consegui criar a assinatura agora. Tente de novo em instantes.'))
+          if (out.subscription) loadMySubscriptionInto(modal.querySelector('#my-subscription'))
+          btn.disabled = false; btn.textContent = 'Assinar apoio mensal'
+          return
+        }
+        const flow = modal.querySelector('#support-flow')
+        flow.innerHTML = `
+          <div class="support-qr">
+            <b>Assinatura de ${money(amount)}/mês criada 💛</b>
+            <p class="small">Falta só cadastrar o cartão na página segura do Mercado Pago.
+              Use o <b>mesmo e-mail</b> informado aqui (${esc(email)}), senão a cobrança é recusada.
+              Depois você volta para cá e pode cancelar a qualquer hora, sem multa.</p>
+            <a class="btn support-btn" style="text-align:center;text-decoration:none"
+              href="${esc(out.initPoint)}">Continuar no Mercado Pago</a>
+            <button class="linkbtn" id="support-again">Voltar</button>
+          </div>`
+        flow.querySelector('#support-again').onclick = () => { stopPolling(); openSupportModal() }
+        loadMySubscriptionInto(modal.querySelector('#my-subscription'))
+        return
       }
       const r = await fetch('/api/support-pix', {
         method: 'POST', headers,
         body: JSON.stringify({
           amount, name, email,
           message: modal.querySelector('#support-message').value.trim(),
-          publicDisplay: modal.querySelector('#support-public').checked,
+          displayMode: modal.querySelector('input[name="support-display"]:checked')?.value || 'anon',
           website: modal.querySelector('#support-website').value,
         }),
       })
@@ -820,8 +1199,11 @@ function openSupportModal() {
       pollTimer = setInterval(check, 5000)
       setTimeout(check, 4000)
     } catch {
-      msg('Não consegui gerar o Pix agora. Confira a conexão e tente de novo.')
-      btn.disabled = false; btn.textContent = 'Gerar Pix de apoio'
+      msg(supportMode === 'subscription'
+        ? 'Não consegui criar a assinatura agora. Confira a conexão e tente de novo.'
+        : 'Não consegui gerar o Pix agora. Confira a conexão e tente de novo.')
+      btn.disabled = false
+      btn.textContent = supportMode === 'subscription' ? 'Assinar apoio mensal' : 'Gerar Pix de apoio'
     }
   }
 
@@ -951,6 +1333,7 @@ function profileMenu() {
       <div class="profile-head">${userAvatar('avatar big')}<div><b>${esc(userName())}</b>
         <small>${esc(currentUser.email || '')}</small><small>${role}</small></div></div>
       <button data-go="conta" role="menuitem">Minha conta${adminAlertsBadge()}</button>
+      <button data-news-open role="menuitem">Novidades ✨${newsDot()}</button>
       ${isAdmin() ? '<button data-go="estudio" role="menuitem">Estúdio Instagram</button>' : ''}
       <button data-go="lista" role="menuitem">Minha lista</button>
       <button data-community="suggest" role="menuitem">Sugerir funcionalidade</button>
@@ -983,7 +1366,7 @@ function sidebar() {
     <nav class="side-nav">${visibleNav().map(([v, ic, label]) =>
       `<button data-go="${v}" class="${view === v ? 'on' : ''} ${v === 'novo' ? 'plus' : ''}">
         <span class="ic">${icon(ic)}</span>${label === 'Merc.' ? 'Mercados' : label === 'Melhores' ? 'Melhores ofertas' : label === 'Insta' ? 'Estúdio Instagram' : label}</button>`).join('')}
-      <button data-go="conta" class="${view === 'conta' ? 'on' : ''}"><span class="ic">${icon('usuario')}</span>Minha conta${adminAlertsBadge()}</button>
+      <button data-go="conta" class="${view === 'conta' ? 'on' : ''}"><span class="ic">${icon('usuario')}</span>${isVisitor() ? 'Entrar / Criar conta' : 'Minha conta'}${adminAlertsBadge()}</button>
     </nav>
     <div class="side-community">
       <button data-community="suggest"><span class="ic">${icon('ideia')}</span>Sugerir funcionalidade</button>
@@ -994,9 +1377,12 @@ function sidebar() {
   </aside>`
 }
 function nav() {
+  const extra = isVisitor()
+    ? `<button data-go="conta" aria-current="${view === 'conta' ? 'page' : 'false'}" class="${view === 'conta' ? 'on' : ''}">
+      <span class="ic">${icon('usuario')}</span>Entrar</button>` : ''
   return `<nav class="bottom" aria-label="Navegação principal">${visibleNav().map(([v, ic, label]) =>
     `<button data-go="${v}" aria-current="${view === v ? 'page' : 'false'}" class="${view === v ? 'on' : ''} ${v === 'novo' ? 'plus' : ''}">
-      <span class="ic">${icon(ic)}</span>${label}</button>`).join('')}</nav>`
+      <span class="ic">${icon(ic)}</span>${label}</button>`).join('')}${extra}</nav>`
 }
 // Barra inferior mobile rolável: traz o item ativo para o centro da barrinha
 // (sem rolar a página) quando ele estiver fora da área visível dela.
@@ -1011,11 +1397,232 @@ function centerActiveNav() {
 }
 function emptyBox(title, text, btnLabel, target, mascot) {
   const showBtn = btnLabel && (target !== 'novo' || isAdmin())
-  return `<div class="card empty">${mascot ? `<img class="empty-mascot" src="${mascot}" alt="">` : ''}<h3>${title}</h3><p class="muted">${text}</p>
+  return `<div class="card empty">${mascot ? (mascot.startsWith('anim:') ? mascotAnim(mascot.slice(5), 'empty-mascot') : `<img class="empty-mascot" src="${mascot}" alt="">`) : ''}<h3>${title}</h3><p class="muted">${text}</p>
     ${showBtn ? `<button class="btn" style="max-width:340px;margin:14px auto 0" data-go="${target}">${btnLabel}</button>` : ''}</div>`
 }
 
+
+// ---------- landing page (primeira tela de quem não está logado) ----------
+function vLanding() {
+  const valid = S.offers.filter(isValid).length
+  const anim = (name) => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ? `<img src="/anim/${name}.jpg" alt="">`
+    : `<video src="/anim/${name}.mp4" poster="/anim/${name}.jpg" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>`
+  return `<div class="landing">
+    <div class="landing-hero">
+      <img class="landing-logo" src="/logo.webp" alt="PriceLens.AI">
+      <h1>Onde está <span class="grad">mais barato</span> em São Gotardo?</h1>
+      <p>O PriceLens.AI compara os folhetos dos mercados da cidade, mostra o ranking de economia
+      e a Olívia confere no histórico se a oferta é de verdade ou só de fachada.
+      ${valid ? `Agora são <b>${valid} ofertas vigentes</b> em ${S.markets.length} mercado(s).` : ''}</p>
+      <div class="landing-ctas">
+        <button class="btn" data-go="conta" data-auth-tab="google">Criar conta grátis</button>
+        <button class="btn ghost" data-go="conta" data-auth-tab="email">Entrar com e-mail</button>
+      </div>
+    </div>
+    <div class="landing-mascots" aria-hidden="true">${anim('lupi-etiqueta-brilhando')}${anim('faro-prateleira-achado')}${anim('olivia-grafico-queda')}</div>
+    <div class="landing-grid">
+      <div class="landing-card"><h3>🦊 Faro fareja ofertas</h3><p>Todos os folhetos num lugar só, com recorte, preço, mercado e validade — sem precisar abrir o Instagram de cada mercado.</p></div>
+      <div class="landing-card"><h3>🦉 Olívia, a analista</h3><p>Histórico de preços e veredito em cada oferta: menor preço já visto, desconto real ou preço antigo possivelmente inflado.</p></div>
+      <div class="landing-card"><h3>🔎 Lupi compara por você</h3><p>Ranking de economia entre mercados, lista de compras no menor preço e desejos com aviso quando o preço cair.</p></div>
+    </div>
+    <div class="landing-ctas">
+      <button class="btn" data-go="conta" data-auth-tab="google">Começar agora — é grátis</button>
+    </div>
+    <p class="landing-visitor">Só quer espiar? <button class="linkbtn" data-visitor-enter>Acessar como visitante</button>
+    <br><small>Visitante vê só as principais ofertas, de forma bem limitada.</small></p>
+  </div>`
+}
+
 // ---------- Dashboard ----------
+function visitorGateHTML() {
+  return `<section class="card visitor-gate">
+    <img class="visitor-mascot" src="/lupi-ofertas.png" alt="">
+    <div>
+      <h2>Você está vendo só uma prévia 👀</h2>
+      <p>Como visitante, você vê as principais ofertas. Com a <b>conta grátis</b> você libera tudo:
+      todas as ofertas de todos os mercados, ranking de economia, histórico com o veredito da Olívia,
+      folhetos completos, lista de compras e desejos com aviso de preço.</p>
+      <div class="row">
+        <button class="btn narrow" data-go="conta">Criar conta grátis</button>
+        <button class="btn ghost narrow" data-go="conta">Já tenho conta</button>
+      </div>
+    </div>
+  </section>`
+}
+
+// ---------- gráficos da Dashboard (SVG próprio, dados reais) ----------
+// Barras, rosca, linha/área e barras horizontais calculados só do que está
+// cadastrado. Sem dado suficiente, o card diz isso em vez de inventar número.
+const CHART_COLORS = ['#ffd21f', '#ff7a1a', '#3ddc84', '#7cc7ff', '#ff6b9d', '#c792ff', '#ffd54d', '#4dd0e1']
+const shortLabel = (t, n = 14) => { const x = String(t || ''); return x.length > n ? x.slice(0, n - 1) + '…' : x }
+function chartCard(title, sub, body, foot = '') {
+  return `<section class="dash-sec chart-sec"><h2>${title}</h2>
+    <div class="card chart-card"><p class="small muted chart-sub">${sub}</p>${body}
+    ${foot ? `<p class="small muted chart-foot">${foot}</p>` : ''}</div></section>`
+}
+const chartEmpty = (msg) => `<p class="muted chart-empty">${msg}</p>`
+// Barras verticais com valor em cima e rótulo embaixo (sem sobrepor).
+function chartBars(data, fmt = (v) => v) {
+  const max = Math.max(1, ...data.map((d) => d.value))
+  const W = 360, H = 190, base = 150, top = 26
+  const slot = W / data.length, bw = Math.min(44, slot * 0.58)
+  const bars = data.map((d, i) => {
+    const h = Math.max(3, (d.value / max) * (base - top))
+    const x = slot * i + (slot - bw) / 2, y = base - h
+    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="6" fill="${CHART_COLORS[i % CHART_COLORS.length]}">
+      <title>${esc(d.label)}: ${esc(fmt(d.value))}</title></rect>
+      <text x="${(x + bw / 2).toFixed(1)}" y="${(y - 6).toFixed(1)}" class="chart-val">${esc(fmt(d.value))}</text>
+      <text x="${(x + bw / 2).toFixed(1)}" y="${base + 18}" class="chart-lbl">${esc(shortLabel(d.label, 12))}</text>`
+  }).join('')
+  return `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico de barras">
+    <line x1="6" y1="${base}" x2="${W - 6}" y2="${base}" class="chart-axis"/>${bars}</svg>`
+}
+// Barras horizontais (economia por categoria / placar).
+function chartHBars(data, fmt = (v) => v) {
+  const max = Math.max(1, ...data.map((d) => d.value))
+  return `<div class="chart-hbars">${data.map((d, i) => `
+    <div class="chart-hrow"><span class="chart-hlabel">${esc(d.label)}</span>
+      <span class="chart-htrack"><span class="chart-hfill" style="width:${Math.max(3, (d.value / max) * 100)}%;background:${CHART_COLORS[i % CHART_COLORS.length]}"></span></span>
+      <b class="chart-hval">${esc(fmt(d.value))}</b></div>`).join('')}</div>`
+}
+// Rosca de participação (ofertas por categoria) + legenda com %.
+function chartDonut(data) {
+  const total = data.reduce((a, d) => a + d.value, 0)
+  if (!total) return chartEmpty('Sem ofertas vigentes para montar a rosca ainda.')
+  const R = 62, C = 2 * Math.PI * R
+  let acc = 0
+  const segs = data.map((d, i) => {
+    const frac = d.value / total
+    const seg = `<circle cx="90" cy="90" r="${R}" fill="none" stroke="${CHART_COLORS[i % CHART_COLORS.length]}"
+      stroke-width="30" stroke-dasharray="${(frac * C).toFixed(1)} ${C.toFixed(1)}"
+      stroke-dashoffset="${(-acc * C).toFixed(1)}" transform="rotate(-90 90 90)">
+      <title>${esc(d.label)}: ${d.value} (${(frac * 100).toFixed(0)}%)</title></circle>`
+    acc += frac; return seg
+  }).join('')
+  return `<div class="chart-donut-wrap">
+    <svg class="chart-donut" viewBox="0 0 180 180" role="img" aria-label="Gráfico de rosca">${segs}
+      <text x="90" y="86" class="chart-donut-num">${total}</text>
+      <text x="90" y="106" class="chart-donut-lbl">ofertas</text></svg>
+    <ul class="chart-legend">${data.map((d, i) => `<li>
+      <span class="legend-dot" style="background:${CHART_COLORS[i % CHART_COLORS.length]}"></span>
+      ${esc(d.label)} <b>${d.value}</b> <span class="muted">(${(d.value / total * 100).toFixed(0)}%)</span></li>`).join('')}
+    </ul></div>`
+}
+// Linha + área (evolução no tempo). Precisa de pelo menos 2 pontos.
+function chartLine(points, fmt = (v) => v) {
+  if (points.length < 2) return chartEmpty('Histórico ainda curto para desenhar a evolução — cada folheto novo alimenta este gráfico.')
+  const W = 360, H = 190, base = 152, top = 30, left = 34, right = W - 14
+  const vals = points.map((d) => d.value)
+  const min = Math.min(...vals), max = Math.max(...vals)
+  const span = Math.max(1, max - min)
+  const x = (i) => left + (i / (points.length - 1)) * (right - left)
+  const y = (v) => base - ((v - min) / span) * (base - top)
+  const line = points.map((d, i) => `${x(i).toFixed(1)},${y(d.value).toFixed(1)}`).join(' ')
+  const area = `${left},${base} ${line} ${right},${base}`
+  const dots = points.map((d, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(d.value).toFixed(1)}" r="4" fill="#ffd21f">
+      <title>${esc(d.label)}: ${esc(fmt(d.value))}</title></circle>
+    ${(i === 0 || i === points.length - 1 || d.value === max)
+      ? `<text x="${x(i).toFixed(1)}" y="${(y(d.value) - 10).toFixed(1)}" class="chart-val">${esc(fmt(d.value))}</text>` : ''}`).join('')
+  return `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico de linha">
+    <polygon points="${area}" fill="rgba(255,210,31,.16)"/>
+    <polyline points="${line}" fill="none" stroke="#ffd21f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    <line x1="${left}" y1="${base}" x2="${right}" y2="${base}" class="chart-axis"/>${dots}
+    <text x="${left}" y="${base + 20}" class="chart-lbl chart-lbl-start">${esc(points[0].label)}</text>
+    <text x="${right}" y="${base + 20}" class="chart-lbl chart-lbl-end">${esc(points[points.length - 1].label)}</text></svg>`
+}
+function dashboardChartsHTML(valid, comp, wins, catSaving, byCat) {
+  // Ofertas vigentes por mercado (barras)
+  const byMarket = S.markets.map((m) => ({ label: m.name, value: valid.filter((o) => o.marketId === m.id).length }))
+    .filter((d) => d.value > 0).sort((a, b) => b.value - a.value)
+  // Vencendo nos próximos 7 dias, por dia (barras de urgência)
+  const expDays = Array.from({ length: 8 }, (_, i) => {
+    const d = addDays(i)
+    return { label: i === 0 ? 'hoje' : fmtDate(d).slice(0, 5),
+      value: valid.filter((o) => normalizeValidity(o.validUntil, o.createdAt) === d).length }
+  })
+  const expTotal = expDays.reduce((a, d) => a + d.value, 0)
+  // Desconto médio anunciado por dia, do histórico (linha/área)
+  const byDay = {}
+  for (const h of historyRecords()) {
+    if (!(h.oldPrice > h.price)) continue
+    const d = dateOnly(h.recordedAt); if (!d) continue
+    ;(byDay[d] = byDay[d] || []).push(((h.oldPrice - h.price) / h.oldPrice) * 100)
+  }
+  const discountTrend = Object.entries(byDay).sort().slice(-14)
+    .map(([d, vals]) => ({ label: fmtDate(d).slice(0, 5), value: vals.reduce((a, b) => a + b, 0) / vals.length }))
+  const catData = Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 8)
+    .map(([label, value]) => ({ label, value }))
+  const savingData = Object.entries(catSaving).sort((a, b) => b[1] - a[1]).slice(0, 6)
+    .map(([label, value]) => ({ label, value }))
+  const winsData = S.markets.map((m) => ({ label: m.name, value: wins[m.id] || 0 }))
+    .filter((d) => d.value > 0).sort((a, b) => b.value - a.value)
+  return `<div class="dash-charts">
+    ${chartCard('📊 Ofertas vigentes por mercado', 'Onde há mais folheto ativo agora — mercado com pouca oferta pode estar sem folheto novo cadastrado.',
+      byMarket.length ? chartBars(byMarket) : chartEmpty('Nenhuma oferta vigente ainda.'))}
+    ${chartCard('🍩 Ofertas por categoria', 'Participação de cada categoria nas ofertas vigentes.',
+      catData.length ? chartDonut(catData) : chartEmpty('Sem ofertas vigentes para montar a rosca ainda.'))}
+    ${chartCard('📈 Desconto médio anunciado por dia', 'Média do “de → por” dos folhetos registrados. Desconto anunciado alto não é garantia: a Olívia confere contra o histórico.',
+      chartLine(discountTrend, (v) => v.toFixed(0) + '%'),
+      discountTrend.length >= 2 ? `Último dia registrado: ${discountTrend[discountTrend.length - 1].value.toFixed(0)}% de desconto médio anunciado.` : '')}
+    ${chartCard('⏰ Vencendo nos próximos 7 dias', 'Quantas ofertas vencem em cada dia — planeje a compra antes de perder o preço.',
+      expTotal ? chartBars(expDays) : chartEmpty('Nenhuma oferta vencendo nos próximos 7 dias. 🎉'),
+      expTotal ? `${expTotal} oferta(s) vencem nesta janela.` : '')}
+    ${chartCard('💰 Economia por categoria', 'Quanto você economiza somando a melhor escolha em cada produto comparado, por categoria.',
+      savingData.length ? chartHBars(savingData, (v) => money(v))
+        : chartEmpty('Quando o mesmo produto existir em dois mercados, a economia por categoria aparece aqui.'))}
+    ${chartCard('🏆 Placar: mais barato em quantos produtos', 'Em quantos produtos comparados cada mercado tem o menor preço.',
+      winsData.length ? chartHBars(winsData, (v) => `${v} produto(s)`)
+        : chartEmpty('Ainda não há produto comparado entre dois mercados para montar o placar.'))}
+  </div>`
+}
+
+function vInicioVisitante() {
+  const valid = S.offers.filter(isValid)
+  const comp = comparedGroups()
+  const gmap = new Map(groups(true).map((g) => [groupKey(g.best), g]))
+  const featured = dedupeOffers([...valid].sort((a, b) => {
+    const ga = gmap.get(groupKey(a)), gb = gmap.get(groupKey(b))
+    const sa = Math.max(ga && ga.markets >= 2 ? ga.savingPct : 0, realDiscountPct(a))
+    const sb2 = Math.max(gb && gb.markets >= 2 ? gb.savingPct : 0, realDiscountPct(b))
+    return sb2 - sa || a.price - b.price
+  })).slice(0, VISITOR_FEATURED)
+  const avgPct = comp.length ? comp.reduce((a, g) => a + g.savingPct, 0) / comp.length : 0
+  return `
+  <h1>Dashboard</h1>
+  <p class="muted">PriceLens.AI · onde está mais barato em São Gotardo hoje — ${valid.length} oferta(s) vigente(s) em ${S.markets.length} mercado(s)${comp.length ? `, economia média de ${avgPct.toFixed(0)}% nos produtos comparados` : ''}.</p>
+  ${visitorGateHTML()}
+  ${supportersSectionHTML()}
+  <div class="grid kpis">
+    <div class="card hot kpi"><span class="lbl">Ofertas vigentes agora</span>
+      <span class="num">${valid.length}</span>
+      <span class="lbl">em ${S.markets.length} mercado(s) da cidade</span></div>
+    <div class="card kpi"><span class="lbl">Maior economia</span>
+      <span class="num">${comp.length ? comp[0].savingPct.toFixed(0) + '%' : '—'}</span>
+      <span class="lbl">${comp.length ? `${esc(comp[0].product)} ${comp[0].qty}${esc(comp[0].unit)} no ${esc(marketName(comp[0].best.marketId))}` : 'sem comparação ainda'}</span></div>
+    <div class="card kpi"><span class="lbl">Economia potencial</span>
+      <span class="num">${comp.length ? money(potentialSaving()) : '—'}</span>
+      <span class="lbl">comprando cada produto no mercado mais barato</span></div>
+  </div>
+  <section class="dash-sec"><h2>Principais ofertas de hoje</h2>
+  ${aiDisclaimerHTML()}
+  ${featured.length ? `<div class="offergrid">${featured.map((o) => offerCard(o, gmap)).join('')}</div>`
+    : emptyBox('Nenhuma oferta vigente ainda', 'Assim que um folheto for cadastrado, as ofertas aparecem aqui com recorte e preço.', 'Criar conta grátis', 'conta')}
+  </section>
+  <section class="dash-sec"><h2>🔒 Com conta grátis você também vê</h2>
+    <div class="card visitor-locked">
+      <ul>
+        <li>🏆 Ranking completo de economia entre os mercados</li>
+        <li>🦉 Histórico de preços e o veredito da Olívia (oferta de verdade ou de fachada?)</li>
+        <li>🗞️ Folhetos completos, página por página, com zoom no recorte</li>
+        <li>🛒 Lista de compras e desejos com aviso quando o preço cair</li>
+        <li>📲 Aplicativo instalável e notificações no celular</li>
+      </ul>
+      <button class="btn narrow" data-go="conta">Liberar tudo — é grátis</button>
+    </div>
+  </section>
+  <footer>PriceLens.AI · preços dos mercados de São Gotardo, MG — confira sempre a validade da oferta.</footer>`
+}
 function insights() {
   const out = []
   const comp = comparedGroups()
@@ -1065,11 +1672,11 @@ function insightsSummary() {
       ofertasVigentes: valid.filter((o) => o.marketId === m.id).length })),
     economiaPorCategoria: Object.entries(catSaving).map(([categoria, economia]) =>
       ({ categoria, economia: Number(economia.toFixed(2)) })),
-    vencendoEm7Dias: valid.filter((o) => { const d = normalizeValidity(o.validUntil, o.createdAt)
-      return d && d <= addDays(7) }).slice(0, 20).map((o) => ({
+    vencendoEm7Dias: dedupeOffers(valid.filter((o) => { const d = normalizeValidity(o.validUntil, o.createdAt)
+      return d && d <= addDays(7) }).sort((a, b) => a.price - b.price)).slice(0, 20).map((o) => ({
       produto: `${o.product} ${o.qty}${o.unit}`, mercado: marketName(o.marketId),
       preco: o.price, vence: normalizeValidity(o.validUntil, o.createdAt) })),
-    maisBaratas: [...valid].sort((a, b) => a.price - b.price).slice(0, 15).map((o) => ({
+    maisBaratas: dedupeOffers([...valid].sort((a, b) => a.price - b.price)).slice(0, 15).map((o) => ({
       produto: `${o.product} ${o.qty}${o.unit}`, mercado: marketName(o.marketId), preco: o.price })),
   }
 }
@@ -1114,6 +1721,7 @@ async function loadAiInsights() {
 }
 
 function vInicio() {
+  if (isVisitor()) return vInicioVisitante()
   const valid = S.offers.filter(isValid)
   const comp = comparedGroups()
   const wins = marketWins()
@@ -1121,19 +1729,19 @@ function vInicio() {
   const byCat = {}
   valid.forEach((o) => { const c = categoryOf(o.product); byCat[c] = (byCat[c] || 0) + 1 })
   const expiringAll = valid.filter((o) => o.validUntil && o.validUntil <= addDays(7))
-    .sort((a, b) => a.validUntil.localeCompare(b.validUntil))
-  const expiring = expiringAll.slice(0, 6)
+    .sort((a, b) => a.validUntil.localeCompare(b.validUntil) || a.price - b.price)
+  const expiring = dedupeOffers(expiringAll).slice(0, 6)
   const expiringCount = expiringAll.length
   const leader = Object.entries(wins).sort((a, b) => b[1] - a[1])[0]
   const catSaving = {}
   comp.forEach((g) => { const c = categoryOf(g.product); catSaving[c] = (catSaving[c] || 0) + g.saving })
   const gmap = new Map(groups(true).map((g) => [groupKey(g.best), g]))
-  const featured = [...valid].sort((a, b) => {
+  const featured = dedupeOffers([...valid].sort((a, b) => {
     const ga = gmap.get(groupKey(a)), gb = gmap.get(groupKey(b))
     const sa = Math.max(ga && ga.markets >= 2 ? ga.savingPct : 0, realDiscountPct(a))
     const sb2 = Math.max(gb && gb.markets >= 2 ? gb.savingPct : 0, realDiscountPct(b))
     return sb2 - sa || a.price - b.price
-  }).slice(0, 12)
+  })).slice(0, 12)
   const avgPct = comp.length ? comp.reduce((a, g) => a + g.savingPct, 0) / comp.length : 0
   return `
   <h1>Dashboard</h1>
@@ -1143,8 +1751,10 @@ function vInicio() {
     <button class="linkbtn" data-go="conta">Ver no painel ›</button></div>` : ''}
   ${isAdmin() && reportsState.newCount > 0 ? `<div class="notice">⚠ <b>${reportsState.newCount} oferta(s) reportada(s)</b> como divergente(s) aguardando revisão.
     <button class="linkbtn" data-go="conta">Revisar no painel ›</button></div>` : ''}
+  ${isAdmin() && queueState.newCount > 0 ? `<div class="notice">🗞️ <b>${queueState.newCount} folheto(s) novo(s)</b> da vigia automática aguardando sua revisão — nada foi publicado ainda.
+    <button class="linkbtn" data-go="novo">Revisar folhetos ›</button></div>` : ''}
   <div class="grid kpis">
-    <button class="card hot kpi" data-kpi="melhores"><span class="lbl">Economia potencial somada</span>
+    <button class="card hot kpi" data-kpi="melhores"><span class="lbl">Economia potencial</span>
       <span class="num">${comp.length ? money(potentialSaving()) : '—'}</span>
       <span class="lbl">${comp.length} produto(s) comparado(s) entre mercados</span>
       <span class="kpi-link">Ver melhores ofertas ›</span></button>
@@ -1156,7 +1766,7 @@ function vInicio() {
       <span class="num">${comp.length ? comp[0].savingPct.toFixed(0) + '%' : '—'}</span>
       <span class="lbl">${comp.length ? `${esc(comp[0].product)} ${comp[0].qty}${esc(comp[0].unit)} no ${esc(marketName(comp[0].best.marketId))}` : 'nenhum produto comparado'}</span>
       <span class="kpi-link">Ver o ranking ›</span></button>
-    <button class="card kpi" data-kpi="vencendo"><span class="lbl">Vencendo em até 7 dias</span>
+    <button class="card kpi" data-kpi="vencendo"><span class="lbl">Vencendo em 7 dias</span>
       <span class="num">${expiringCount}</span>
       <span class="lbl">oferta(s) para aproveitar já</span>
       <span class="kpi-link">Ver ofertas ›</span></button>
@@ -1169,14 +1779,15 @@ function vInicio() {
       <span class="lbl">${S.offers.filter((o) => o.flyerId).length} ofertas vindas de folheto</span>
       <span class="kpi-link">Ver folhetos ›</span></button>
   </div>
-  <div class="row" style="margin-top:12px">
-    ${isAdmin() ? '<button class="btn narrow" data-go="novo">Enviar folheto</button>' : ''}
-    ${isAdmin() ? `<button class="btn ghost narrow" data-go="estudio">${icon('instagram')} Post do dia (Instagram)</button>` : ''}
-    <button class="btn ghost narrow" data-go="melhores">Melhores ofertas</button>
-    <button class="btn ghost narrow" data-go="lista">Lista de desejos</button>
-    <button class="btn ghost narrow" data-community="suggest">${icon('ideia')} Sugerir ideia</button>
-    <button class="btn narrow support-btn" data-community="support">${icon('coracao')} Apoiar o projeto</button>
-    <button class="btn ghost narrow" data-community="share">${icon('compartilhar')} Indicar amigo</button>
+  ${isAdmin() ? `<div class="dash-actions">
+    <button class="btn narrow" data-go="novo">Enviar folheto</button>
+    <button class="btn ghost narrow" data-go="estudio">${icon('instagram')} Estúdio: prompt do dia</button>
+  </div>` : ''}
+
+  <div class="dash-top">
+    ${supportersSectionHTML()}
+    <section class="dash-sec"><h2 class="olivia-head">${mascotAnim('olivia-grafico-queda', 'olivia-head-anim')} Insights da Olívia, a analista</h2>
+    ${aiInsightsHTML()}</section>
   </div>
 
   <section class="dash-sec"><h2>Ofertas em destaque agora</h2>
@@ -1188,8 +1799,11 @@ function vInicio() {
   </section>
 
 
-  ${(() => { const deals = valid.filter((o) => discountPct(o) >= 1 || realDiscountPct(o) >= 5)
-      .sort((a, b) => realDiscountPct(b) - realDiscountPct(a)).slice(0, 8)
+  ${dashboardChartsHTML(valid, comp, wins, catSaving, byCat)}
+
+  <div class="dash-grid">
+  ${(() => { const deals = dedupeOffers(valid.filter((o) => discountPct(o) >= 1 || realDiscountPct(o) >= 5)
+      .sort((a, b) => realDiscountPct(b) - realDiscountPct(a) || a.price - b.price)).slice(0, 8)
     return deals.length ? `<section class="dash-sec"><h2>Maiores descontos reais</h2>
     <div class="card">${deals.map((o) => { const v = priceVerdict(o); return `
       <button class="dash-row" data-history="${o.id}"><div class="row">
@@ -1199,9 +1813,6 @@ function vInicio() {
         <span class="narrow" style="color:var(--green);font-weight:800">−${realDiscountPct(o).toFixed(0)}%${v.count >= 3 ? ' vs histórico' : ' anunciado'}</span>
       </div></button>` }).join('')}
       <p class="small muted">Toque num produto para ver o gráfico do histórico e conferir se a oferta é de verdade.</p></div></section>` : '' })()}
-  <div class="dash-grid">
-  <section class="dash-sec"><h2>Insights de economia com IA</h2>
-  ${aiInsightsHTML()}</section>
 
   <section class="dash-sec"><h2>Maiores economias por produto</h2>
   ${comp.length ? `<div class="card">${comp.slice(0, 8).map((g) => `
@@ -1209,24 +1820,24 @@ function vInicio() {
       <span class="muted small">melhor: ${esc(marketName(g.best.marketId))} ${money(g.best.price)}</span></span>
       <span class="narrow" style="color:var(--green);font-weight:800">−${money(g.saving)} (${g.savingPct.toFixed(0)}%)</span></div>
     <div class="barwrap"><div class="bar" style="width:${Math.max(4, (g.saving / maxSave) * 100)}%"></div></div></button>`).join('')}</div>`
-  : emptyBox('Nenhum produto comparado ainda', 'Quando o mesmo produto, na mesma quantidade, existir em dois mercados, a economia aparece aqui.', 'Cadastrar ofertas', 'novo')}
+  : emptyBox('Nenhum produto comparado ainda', 'Quando o mesmo produto, na mesma quantidade, existir em dois mercados, a economia aparece aqui.', 'Cadastrar ofertas', 'novo', 'anim:olivia-balanca-precos')}
 
   </section>
   <section class="dash-sec"><h2>Placar dos mercados</h2>
-  ${S.markets.length ? `<div class="card" style="overflow-x:auto"><table>
+  ${S.markets.length ? `<div class="card"><table class="resp-table">
     <tr><th>Mercado</th><th>Ofertas vigentes</th><th>Mais barato em</th><th>Folhetos</th></tr>
-    ${S.markets.map((m) => `<tr><td><b>${esc(m.name)}</b></td>
-      <td>${valid.filter((o) => o.marketId === m.id).length}</td>
-      <td>${wins[m.id] || 0} produto(s)</td>
-      <td>${S.flyers.filter((f) => f.marketId === m.id).length}</td></tr>`).join('')}
+    ${S.markets.map((m) => `<tr><td class="wide" data-label="Mercado"><b>${esc(m.name)}</b></td>
+      <td data-label="Ofertas vigentes">${valid.filter((o) => o.marketId === m.id).length}</td>
+      <td data-label="Mais barato em">${wins[m.id] || 0} produto(s)</td>
+      <td data-label="Folhetos">${S.flyers.filter((f) => f.marketId === m.id).length}</td></tr>`).join('')}
     </table></div>`
   : emptyBox('Nenhum mercado cadastrado', 'Envie o folheto de um mercado que eu leio nome e endereço dele, ou cadastre na mão.', 'Enviar folheto', 'novo')}
 
   </section>
-  ${expiring.length ? `<section class="dash-sec"><h2>Vencendo em breve</h2><div class="card"><table>
+  ${expiring.length ? `<section class="dash-sec"><h2>Vencendo em breve</h2><div class="card"><table class="resp-table">
     <tr><th>Produto</th><th>Mercado</th><th>Preço</th><th>Vence</th></tr>
-    ${expiring.map((o) => `<tr><td>${esc(o.product)} ${o.qty}${esc(o.unit)}</td><td>${esc(marketName(o.marketId))}</td>
-      <td>${money(o.price)}</td><td><span class="badge warn">${fmtDate(o.validUntil)}</span></td></tr>`).join('')}
+    ${expiring.map((o) => `<tr><td class="wide" data-label="Produto">${esc(o.product)} ${o.qty}${esc(o.unit)}</td><td data-label="Mercado">${esc(marketName(o.marketId))}</td>
+      <td data-label="Preço">${money(o.price)}</td><td data-label="Vence"><span class="badge warn">${fmtDate(o.validUntil)}</span></td></tr>`).join('')}
     </table></div></section>` : ''}
 
   ${Object.keys(catSaving).length ? `<section class="dash-sec"><h2>Economia por categoria</h2>
@@ -1301,7 +1912,7 @@ function vMelhores() {
         `<option value="${v}" ${ui.bestCount === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
   ${ui.bestCount > 0 && totalComp > comp.length ? `<p class="small muted">Mostrando os ${comp.length} primeiros de ${totalComp} pelo critério escolhido.</p>` : ''}
   <div class="cardlist" style="margin-top:14px">
-  ${comp.length ? comp.map((g, gi) => `
+  ${comp.length ? comp.slice(0, ui.bestLimit).map((g, gi) => `
     <div class="card" style="margin-bottom:12px">
       <div class="row"><span><span class="badge info">#${gi + 1}</span> <b>${esc(g.product)}</b> ${g.qty}${esc(g.unit)}
         <span class="badge info">${esc(categoryOf(g.product))}</span>
@@ -1323,22 +1934,23 @@ function vMelhores() {
       </div>
       ${g.best.crop ? `<button class="preview" style="margin-top:10px" data-view-offer="${g.best.id}" title="Ver no folheto">
         <img class="crop" loading="lazy" decoding="async" src="${g.best.crop}" alt="Recorte do folheto"></button>` : ''}
-      <table style="margin-top:8px"><tr><th>Mercado</th><th>Marca</th><th>Preço</th><th>Desconto</th><th>Por ${esc(g.unit)}</th><th>Dif. p/ menor</th><th>Validade</th><th></th></tr>
+      <table class="resp-table" style="margin-top:8px"><tr><th>Mercado</th><th>Marca</th><th>Preço</th><th>Desconto</th><th>Por ${esc(g.unit)}</th><th>Dif. p/ menor</th><th>Validade</th><th></th></tr>
       ${g.offers.map((o, i) => `<tr>
-        <td><b>${esc(marketName(o.marketId))}</b>${i === 0 ? ' <span class="badge ok">menor</span>' : ''}</td><td>${esc(o.brand || '—')}</td>
-        <td class="${i === 0 ? 'price' : ''}" style="${i === 0 ? 'font-size:1.1rem' : ''}">${oldPriceHTML(o)}${money(o.price)}</td>
-        <td>${discountPct(o) >= 1 ? `<span class="badge discount">−${discountPct(o).toFixed(0)}%</span>` : '—'} ${verdictBadge(o)}</td>
-        <td>${money(unitPrice(o))}${unitLabel(o)}</td>
-        <td>${o.price > g.best.price ? '+' + money(o.price - g.best.price) : '—'}</td>
-        <td>${fmtDate(normalizeValidity(o.validUntil, o.createdAt))}</td>
-        <td><button class="chip" data-add-list="${o.id}">+ Lista</button>
-            <button class="chip" data-history="${o.id}">Histórico</button> ${reportButton(o)}</td></tr>`).join('')}
+        <td class="wide" data-label="Mercado"><b>${esc(marketName(o.marketId))}</b>${i === 0 ? ' <span class="badge ok">menor</span>' : ''}</td><td data-label="Marca">${esc(o.brand || '—')}</td>
+        <td data-label="Preço" class="${i === 0 ? 'price' : ''}" style="${i === 0 ? 'font-size:1.1rem' : ''}">${oldPriceHTML(o)}${money(o.price)}</td>
+        <td data-label="Desconto">${discountPct(o) >= 1 ? `<span class="badge discount">−${discountPct(o).toFixed(0)}%</span>` : '—'} ${verdictBadge(o)}</td>
+        <td data-label="Por ${esc(g.unit)}">${money(unitPrice(o))}${unitLabel(o)}</td>
+        <td data-label="Dif. p/ menor">${o.price > g.best.price ? '+' + money(o.price - g.best.price) : '—'}</td>
+        <td data-label="Validade">${fmtDate(normalizeValidity(o.validUntil, o.createdAt))}</td>
+        <td class="wide"><div class="table-actions"><button class="chip" data-add-list="${o.id}">+ Lista</button>
+            <button class="chip" data-history="${o.id}">Histórico</button> ${reportButton(o)}</div></td></tr>`).join('')}
       </table>
     </div>`).join('')
   : emptyBox('🦊 Faro farejou tudo e não achei...',
       'Nenhum produto com esse filtro. Limpe a busca ou troque categoria/mercado. Quando o mesmo produto, na mesma quantidade, existir em dois mercados, ele entra aqui com a diferença de preço, independente da marca.',
-      'Cadastrar ofertas', 'novo', '/faro-loading.png')}
-  </div>`
+      'Cadastrar ofertas', 'novo', 'anim:faro-compara-etiquetas')}
+  </div>
+  ${infiniteFooter('best', Math.min(ui.bestLimit, comp.length), comp.length)}`
 }
 
 // ---------- Ofertas ----------
@@ -1361,7 +1973,7 @@ function offerCard(o, gmap) {
       ${cheaper ? `<span class="badge warn">há mais barato: ${money(cheaper.price)} no ${esc(marketName(cheaper.marketId))}</span>` : ''}
       ${verdictBadge(o)}
       <span class="badge info">${esc(categoryOf(o.product))}</span></div>
-    <div class="row"><button class="chip" data-add-list="${o.id}">+ Lista</button>
+    <div class="offer-actions"><button class="chip" data-add-list="${o.id}">+ Lista</button>
     <button class="chip" data-history="${o.id}">Histórico</button>
     ${reportButton(o)}
     ${isAdmin() ? `<button class="chip" data-edit-offer="${o.id}">Editar</button><button class="chip" data-del-offer="${o.id}">Excluir</button>` : ''}</div>
@@ -1410,22 +2022,23 @@ function vOfertas() {
   <div style="margin-top:14px">
   ${!list.length ? emptyBox('🦊 Faro farejou tudo e não achei...',
       'Nenhuma oferta com esse filtro. Limpe a busca, troque o mercado ou desmarque “Só vigentes”. Se ainda não cadastrou nada, envie um folheto.',
-      'Cadastrar ofertas', 'novo', '/faro-loading.png')
+      'Cadastrar ofertas', 'novo', 'anim:faro-rastro-moedas')
     : ui.offersMode === 'grade'
-      ? `<div class="offergrid">${list.map((o) => offerCard(o, gmap)).join('')}</div>`
-      : `<div class="card" style="overflow-x:auto"><table>
+      ? `<div class="offergrid">${list.slice(0, ui.offersLimit).map((o) => offerCard(o, gmap)).join('')}</div>`
+      : `<div class="card"><table class="resp-table">
         <tr><th></th><th>Produto</th><th>Mercado</th><th>Preço</th><th>Desconto</th><th>Por unidade</th><th>Economia</th><th>Validade</th><th></th></tr>
-        ${list.map((o) => `<tr><td>${o.crop ? `<button class="preview mini" data-view-offer="${o.id}"><img class="crop" loading="lazy" decoding="async" src="${o.crop}" alt="Recorte"></button>` : ''}</td>
-          <td><b>${esc(o.product)}</b> ${o.qty}${esc(o.unit)} ${o.brand ? `<span class="muted">${esc(o.brand)}</span>` : ''}</td>
-          <td>${esc(marketName(o.marketId))}</td><td>${oldPriceHTML(o)}${money(o.price)}</td>
-          <td>${discountPct(o) >= 1 ? `<span class="badge discount">−${discountPct(o).toFixed(0)}%</span>` : '—'} ${verdictBadge(o)}</td>
-          <td>${money(unitPrice(o))}${unitLabel(o)}</td>
-          <td>${savingOf(o) > 0 ? money(savingOf(o)) : '—'}</td>
-          <td>${isValid(o) ? fmtDate(o.validUntil) : '<span class="badge exp">vencida</span>'}</td>
-          <td><button class="chip" data-add-list="${o.id}">+ Lista</button>
+        ${list.slice(0, ui.offersLimit).map((o) => `<tr><td class="wide">${o.crop ? `<button class="preview mini" data-view-offer="${o.id}"><img class="crop" loading="lazy" decoding="async" src="${o.crop}" alt="Recorte"></button>` : ''}</td>
+          <td class="wide" data-label="Produto"><b>${esc(o.product)}</b> ${o.qty}${esc(o.unit)} ${o.brand ? `<span class="muted">${esc(o.brand)}</span>` : ''}</td>
+          <td data-label="Mercado">${esc(marketName(o.marketId))}</td><td data-label="Preço">${oldPriceHTML(o)}${money(o.price)}</td>
+          <td data-label="Desconto">${discountPct(o) >= 1 ? `<span class="badge discount">−${discountPct(o).toFixed(0)}%</span>` : '—'} ${verdictBadge(o)}</td>
+          <td data-label="Por unidade">${money(unitPrice(o))}${unitLabel(o)}</td>
+          <td data-label="Economia">${savingOf(o) > 0 ? money(savingOf(o)) : '—'}</td>
+          <td data-label="Validade">${isValid(o) ? fmtDate(o.validUntil) : '<span class="badge exp">vencida</span>'}</td>
+          <td class="wide"><div class="table-actions"><button class="chip" data-add-list="${o.id}">+ Lista</button>
               <button class="chip" data-history="${o.id}">Histórico</button> ${reportButton(o)}
-              ${isAdmin() ? `<button class="chip" data-del-offer="${o.id}">Excluir</button>` : ''}</td></tr>`).join('')}
+              ${isAdmin() ? `<button class="chip" data-del-offer="${o.id}">Excluir</button>` : ''}</div></td></tr>`).join('')}
         </table></div>`}
+  ${infiniteFooter('offers', Math.min(ui.offersLimit, list.length), list.length)}
   </div>`
 }
 
@@ -1479,6 +2092,160 @@ function flyerAuditReport() {
   lines.push(`👻 Base "oferta fantasma" (interno, sem denúncia pública): ${ghosts.length} oferta(s) com histórico suficiente para análise futura.`)
   return lines
 }
+
+// ---------- detecção de folheto/ofertas duplicadas ----------
+// Comparação local com o que já está carregado (banco já sincronizado):
+// não consome IA nem rede extra. IA só entra se o admin mandar reler.
+const cents = (v) => Math.round(Number(v || 0) * 100)
+const offerDupKey = (o, marketId, validUntil) =>
+  `${groupKey(o)}|${marketId}|${cents(o.price)}|${o.oldPrice ? cents(o.oldPrice) : ''}|${normalizeValidity(validUntil, todayISO())}`
+function analyzeDuplicates(rows, marketId, validUntil) {
+  const empty = { exact: [], exactIdx: new Set(), near: 0, bestFlyer: null, bestOverlap: 0, internal: 0 }
+  if (!marketId || !rows?.length) return empty
+  const existing = S.offers.filter((o) => o.marketId === marketId)
+  const byKey = new Map(existing.map((o) => [offerDupKey(o, o.marketId, o.validUntil), o]))
+  const byProductPrice = new Set(existing.map((o) => `${groupKey(o)}|${cents(o.price)}`))
+  const exact = [], exactIdx = new Set(); let near = 0
+  const seenInternal = new Set(); let internal = 0
+  rows.forEach((r, i) => {
+    const k = offerDupKey(r, marketId, validUntil)
+    if (seenInternal.has(k)) internal++; else seenInternal.add(k)
+    const hit = byKey.get(k)
+    if (hit) { exact.push(hit); exactIdx.add(i) }
+    else if (byProductPrice.has(`${groupKey(r)}|${cents(r.price)}`)) near++
+  })
+  // folheto existente com maior sobreposição de ofertas exatas
+  const perFlyer = new Map()
+  for (const o of exact) if (o.flyerId) perFlyer.set(o.flyerId, (perFlyer.get(o.flyerId) || 0) + 1)
+  let bestFlyer = null, bestOverlap = 0
+  for (const [fid, n] of perFlyer) if (n > bestOverlap) { bestOverlap = n; bestFlyer = S.flyers.find((f) => f.id === fid) || null }
+  return { exact, exactIdx, near, bestFlyer, bestOverlap, internal }
+}
+// Hash da página (SHA-256 do arquivo já reduzido): reconhece o MESMO
+// arquivo enviado de novo, antes mesmo de gastar leitura com IA.
+const _pageHashCache = new Map()
+async function hashString(str) {
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str))
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
+  } catch { // contexto sem crypto.subtle: FNV-1a (suficiente p/ duplicado)
+    let h = 0x811c9dc5
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) }
+    return 'fnv' + (h >>> 0).toString(16) + '-' + str.length
+  }
+}
+let pendingHashDup = null // {flyer, matched, total}
+async function findHashDuplicate() {
+  if (!pendingPages.length) { pendingHashDup = null; return null }
+  for (const pg of pendingPages) if (!pg.hash && pg.image) pg.hash = await hashString(pg.image)
+  const pending = new Set(pendingPages.map((pg) => pg.hash).filter(Boolean))
+  let best = null
+  for (const f of S.flyers) {
+    let matched = 0
+    for (const pg of f.pages || []) {
+      let h = pg.hash || ''
+      if (!h && pg.image?.startsWith('data:')) {
+        const ck = pg.id + ':' + pg.image.length
+        if (!_pageHashCache.has(ck)) _pageHashCache.set(ck, await hashString(pg.image))
+        h = _pageHashCache.get(ck)
+      }
+      if (h && pending.has(h)) matched++
+    }
+    if (matched && (!best || matched > best.matched)) best = { flyer: f, matched, total: pendingPages.length }
+  }
+  pendingHashDup = best
+  return best
+}
+function dupBannerHTML(rows) {
+  const selVal = $('#rev-market')?.value
+  const guessName = $('#rev-market-name')?.value?.trim() || review?.marketGuess || ''
+  const marketId = selVal && selVal !== '__new__' ? selVal
+    : (S.markets.find((m) => norm(m.name) === norm(guessName))?.id || '')
+  const validUntil = $('#rev-valid')?.value || review?.validGuess || ''
+  const a = analyzeDuplicates(rows, marketId, validUntil)
+  const parts = []
+  if (pendingHashDup) parts.push(`📄 Este arquivo é idêntico a página(s) do folheto já enviado de <b>${esc(marketName(pendingHashDup.flyer.marketId))}</b> (${esc(pendingHashDup.flyer.title || 'Folheto')}, validade ${fmtDate(pendingHashDup.flyer.validFrom)} a ${fmtDate(pendingHashDup.flyer.validUntil)}).`)
+  if (a.exact.length) parts.push(`⚠️ <b>${a.exact.length} de ${rows.length} oferta(s) já existem</b> neste mercado com mesmo produto, quantidade, preço, preço anterior e validade${a.bestFlyer ? ` (principalmente no folheto de ${fmtDate(a.bestFlyer.validFrom)} a ${fmtDate(a.bestFlyer.validUntil)})` : ''}. Ao salvar, você escolhe: só as novas, substituir o folheto anterior ou salvar mesmo assim. Nada é apagado sozinho.`)
+  if (a.internal) parts.push(`⚠️ ${a.internal} linha(s) repetida(s) dentro desta própria leitura.`)
+  return parts.length ? `<div class="notice err" style="text-align:left">${parts.join('<br>')}</div>` : ''
+}
+function openDuplicateModal(analysis, hashDup, totalRows) {
+  return new Promise((resolve) => {
+    const target = hashDup?.flyer || analysis.bestFlyer
+    const { modal, close } = openCommunityModal(`
+      ${communityHead('⚠️ Folheto/ofertas já incluídos?', 'A conferência automática encontrou duplicidade. Nada foi salvo nem apagado ainda — você decide.')}
+      ${hashDup ? `<p class="small">📄 O arquivo enviado é <b>idêntico</b> a ${hashDup.matched} página(s) do folheto de <b>${esc(marketName(hashDup.flyer.marketId))}</b> (${esc(hashDup.flyer.title || 'Folheto')}, ${fmtDate(hashDup.flyer.validFrom)} a ${fmtDate(hashDup.flyer.validUntil)}).</p>` : ''}
+      ${analysis.exact.length ? `<p class="small">⚠️ <b>${analysis.exact.length} de ${totalRows} oferta(s)</b> já existem neste mercado com mesmo produto + quantidade, preço atual, preço anterior e validade.</p>
+      <p class="small muted">${analysis.exact.slice(0, 6).map((o) => `${esc(o.product)} ${o.qty}${esc(o.unit)} · ${money(o.price)}`).join('<br>')}${analysis.exact.length > 6 ? `<br>… e mais ${analysis.exact.length - 6}` : ''}</p>` : ''}
+      <div style="display:grid;gap:8px;margin-top:14px">
+        ${analysis.exact.length && analysis.exact.length < totalRows ? '<button class="btn" data-dup-choice="new">Salvar só as ofertas novas</button>' : ''}
+        ${target ? `<button class="btn ghost" data-dup-choice="replace">Substituir o folheto anterior (${esc(marketName(target.marketId))} · ${fmtDate(target.validFrom)} a ${fmtDate(target.validUntil)})</button>` : ''}
+        <button class="btn ghost" data-dup-choice="all">Salvar mesmo assim (tudo)</button>
+        <button class="btn ghost" data-dup-choice="cancel">Cancelar e voltar à revisão</button>
+      </div>`)
+    modal.style.zIndex = '10001' // acima do loading central que aguarda a decisão
+    modal.querySelectorAll('[data-dup-choice]').forEach((b) => {
+      b.onclick = () => { const v = b.dataset.dupChoice; close(); resolve(v) }
+    })
+    const obs = new MutationObserver(() => {
+      if (!document.body.contains(modal)) { obs.disconnect(); resolve('cancel') }
+    })
+    obs.observe(document.body, { childList: true })
+  })
+}
+// Reconferência de um folheto já salvo (somente leitura, sem IA):
+// cruza ofertas salvas com páginas/caixas/recortes e aponta divergências.
+async function recheckFlyerReport(f) {
+  const offers = S.offers.filter((o) => o.flyerId === f.id)
+  const lines = []
+  const issues = []
+  const pageIds = new Set((f.pages || []).map((pg) => pg.id))
+  const boxOf = (o) => normalizeBox((f.pages || []).find((pg) => pg.boxes?.[o.id])?.boxes?.[o.id] || o.box)
+  const exactSeen = new Map()
+  for (const o of S.offers.filter((x) => x.marketId === f.marketId)) {
+    const k = offerDupKey(o, o.marketId, o.validUntil)
+    if (!exactSeen.has(k)) exactSeen.set(k, [])
+    exactSeen.get(k).push(o)
+  }
+  for (const o of offers) {
+    const tag = `${o.product} ${o.qty}${o.unit} · ${money(o.price)}`
+    if (!(o.price > 0)) issues.push(`${tag}: preço inválido`)
+    if (o.oldPrice && o.oldPrice <= o.price) issues.push(`${tag}: preço anterior (${money(o.oldPrice)}) não é maior que o atual`)
+    if (!o.crop) issues.push(`${tag}: sem recorte de imagem`)
+    const box = boxOf(o)
+    if (!box) issues.push(`${tag}: sem caixa de recorte válida (reler a página resolve)`)
+    else if (box.w < 5 || box.h < 4 || box.w > 60 || box.h > 45) issues.push(`${tag}: caixa de recorte suspeita (${Math.round(box.w)}%×${Math.round(box.h)}% da página)`)
+    if (!o.pageId || !pageIds.has(o.pageId)) issues.push(`${tag}: sem página de origem vinculada`)
+    if (f.validUntil && normalizeValidity(o.validUntil, o.createdAt) !== normalizeValidity(f.validUntil, f.createdAt))
+      issues.push(`${tag}: validade da oferta (${fmtDate(o.validUntil)}) difere da do folheto (${fmtDate(f.validUntil)})`)
+    const dups = (exactSeen.get(offerDupKey(o, o.marketId, o.validUntil)) || []).filter((x) => x.id !== o.id)
+    if (dups.length) issues.push(`${tag}: duplicada exata (${dups.length} outra(s) igual(is) neste mercado)`)
+  }
+  // mesmo arquivo em outro folheto (hash gravado ou página em base64)
+  const myHashes = new Set()
+  for (const pg of f.pages || []) {
+    if (pg.hash) myHashes.add(pg.hash)
+    else if (pg.image?.startsWith('data:')) myHashes.add(await hashString(pg.image))
+  }
+  for (const other of S.flyers) {
+    if (other.id === f.id) continue
+    for (const pg of other.pages || []) {
+      let h = pg.hash || ''
+      if (!h && pg.image?.startsWith('data:')) h = await hashString(pg.image)
+      if (h && myHashes.has(h)) { lines.push(`⚠️ Página idêntica à do folheto de ${marketName(other.marketId)} (${other.title || 'Folheto'}, ${fmtDate(other.validFrom)} a ${fmtDate(other.validUntil)}).`); break }
+    }
+  }
+  lines.unshift(`${offers.length} oferta(s) · ${offers.filter((o) => o.crop).length} com recorte · ${offers.filter((o) => boxOf(o)).length} com caixa válida · ${(f.pages || []).length} página(s) · validade ${fmtDate(f.validFrom)} a ${fmtDate(f.validUntil)}`)
+  if (!offers.length) lines.push('⚠️ Folheto com ZERO ofertas: candidato a releitura.')
+  if (issues.length) {
+    lines.push(`⚠️ ${issues.length} divergência(s) para conferir (nada foi corrigido automaticamente):`)
+    lines.push(...issues.slice(0, 12).map((i) => '• ' + i))
+    if (issues.length > 12) lines.push(`… e mais ${issues.length - 12} (veja a lista de ofertas do folheto)`)
+  } else if (offers.length) lines.push('✅ Nenhuma divergência estrutural: preços, validades, páginas, caixas e recortes consistentes.')
+  lines.push('Conferência local, sem IA e sem custo: ela valida a estrutura salva. Para conferir o preço impresso de novo, releia o folheto (aí sim consome leitura com IA).')
+  return lines
+}
+
 function vFolhetos() {
   const chk = flyerChecks()
   let flyers = [...S.flyers].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
@@ -1528,9 +2295,9 @@ function vFolhetos() {
         <div class="grid c3">${f.pages.map((p, pi) =>
           `<img class="thumb" style="height:110px" loading="lazy" decoding="async" src="${p.image}" alt="Página ${pi + 1}" data-zoom>`).join('')}</div>` : ''}
         <details><summary>Ofertas deste folheto (${offers.length})</summary>
-          ${offers.length ? `<table><tr><th>Produto</th><th>Preço</th><th>Validade</th><th></th></tr>
-            ${offers.map((o) => `<tr><td>${esc(o.product)} ${o.qty}${esc(o.unit)}</td><td>${money(o.price)}</td>
-              <td>${isValid(o) ? fmtDate(o.validUntil) : '<span class="badge exp">vencida</span>'}</td>
+          ${offers.length ? `<table class="resp-table"><tr><th>Produto</th><th>Preço</th><th>Validade</th><th></th></tr>
+            ${offers.map((o) => `<tr><td class="wide" data-label="Produto">${esc(o.product)} ${o.qty}${esc(o.unit)}</td><td data-label="Preço">${money(o.price)}</td>
+              <td data-label="Validade">${isValid(o) ? fmtDate(o.validUntil) : '<span class="badge exp">vencida</span>'}</td>
               <td><button class="chip" data-add-list="${o.id}">+ Lista</button></td></tr>`).join('')}</table>`
             : '<p class="muted small">Nenhuma oferta salva desta leitura ainda.</p>'}
         </details>
@@ -1539,8 +2306,10 @@ function vFolhetos() {
           <button class="btn ghost small narrow" data-go="mercados">Mercado</button>
           <button class="btn ghost small narrow" data-go="lista">Minha lista aqui</button>
           ${isAdmin() ? `<button class="btn ghost small narrow" data-recrop-flyer="${f.id}">✂️ Re-recortar ofertas</button>` : ''}
+          ${isAdmin() ? `<button class="btn ghost small narrow" data-recheck-flyer="${f.id}">🔎 Reconferir leitura</button>` : ''}
           ${isAdmin() ? `<button class="btn danger small narrow" data-del-flyer="${f.id}">Excluir folheto</button>` : ''}
-        </div></div>`
+        </div>
+        <div id="recheck-${f.id}"></div></div>`
     }).join('')}
   </div>`
 }
@@ -1580,7 +2349,7 @@ function vMercados() {
   </div>
   <div class="cardlist" style="margin-top:14px">
   ${!S.markets.length ? emptyBox('Nenhum mercado cadastrado ainda.',
-      isAdmin() ? 'Envie um folheto que eu leio nome e endereço do mercado, ou cadastre na mão.' : 'Os mercados de São Gotardo aparecem aqui assim que forem cadastrados.', 'Enviar folheto', 'novo')
+      isAdmin() ? 'Envie um folheto que eu leio nome e endereço do mercado, ou cadastre na mão.' : 'Os mercados de São Gotardo aparecem aqui assim que forem cadastrados.', 'Enviar folheto', 'novo', 'anim:lupi-mapa-mercados')
     : S.markets.map((m) => {
       const mOffers = valid.filter((o) => o.marketId === m.id)
       const mFlyers = S.flyers.filter((f) => f.marketId === m.id)
@@ -1703,7 +2472,7 @@ function vLista() {
 
   <h2>Sua lista</h2>
   ${!A.items.length ? emptyBox('Sua lista está vazia',
-      'Selecione abaixo, das ofertas vigentes, o que você pretende comprar. Para cada item eu mostro o preço em cada mercado e quanto você economiza trocando.', '', '')
+      'Selecione abaixo, das ofertas vigentes, o que você pretende comprar. Para cada item eu mostro o preço em cada mercado e quanto você economiza trocando.', '', '', 'anim:lupi-aviso-preco')
   : `<div class="card">
     ${A.items.map(({ item, offer, best, saving }) => `
       <div class="radio-card">
@@ -1783,12 +2552,12 @@ function recipeCard(r, people) {
   const noPrice = missing.filter((x) => !x.offer).length
   return `<div class="card" style="margin-bottom:12px">
     <h3 style="margin-top:0">${esc(r.name)} <span class="muted small">para ${people} pessoa(s)</span></h3>
-    <table><tr><th>Ingrediente</th><th>Quantidade</th><th>Melhor oferta vigente</th><th>Custo aprox.</th><th></th></tr>
-    ${rows.map((x) => `<tr><td>${esc(x.term)}${x.have ? ' <span class="badge ok">você tem</span>' : ''}</td>
-      <td>${x.qtyKg >= 1 ? x.qtyKg.toFixed(2) + ' kg' : Math.round(x.qtyKg * 1000) + ' g'}</td>
-      <td>${x.offer ? `${money(x.offer.price)} · ${esc(marketName(x.offer.marketId))} (${esc(x.offer.product)} ${x.offer.qty}${esc(x.offer.unit)})`
+    <table class="resp-table"><tr><th>Ingrediente</th><th>Quantidade</th><th>Melhor oferta vigente</th><th>Custo aprox.</th><th></th></tr>
+    ${rows.map((x) => `<tr><td class="wide" data-label="Ingrediente">${esc(x.term)}${x.have ? ' <span class="badge ok">você tem</span>' : ''}</td>
+      <td data-label="Quantidade">${x.qtyKg >= 1 ? x.qtyKg.toFixed(2) + ' kg' : Math.round(x.qtyKg * 1000) + ' g'}</td>
+      <td data-label="Melhor oferta vigente">${x.offer ? `${money(x.offer.price)} · ${esc(marketName(x.offer.marketId))} (${esc(x.offer.product)} ${x.offer.qty}${esc(x.offer.unit)})`
                      : '<span class="badge warn">sem oferta vigente</span>'}</td>
-      <td>${x.have ? '—' : x.cost !== null ? money(x.cost) : '—'}</td>
+      <td data-label="Custo aprox.">${x.have ? '—' : x.cost !== null ? money(x.cost) : '—'}</td>
       <td>${!x.have && x.offer ? `<button class="chip" data-add-list="${x.offer.id}">+ Lista</button>` : ''}
           ${!x.have && !x.offer ? `<button class="chip" data-wish-term="${esc(x.term)}">Desejo</button>` : ''}</td></tr>`).join('')}
     </table>
@@ -1890,9 +2659,47 @@ let pendingPages = []      // {id, image, name}
 let review = null          // {rows:[{product,brand,qty,unit,price,crop,pageId,validUntil}], marketGuess, addressGuess, validGuess}
 let ocrBusy = false
 
+function queueHTML() {
+  if (!isAdmin()) return ''
+  if (queueState.status === 'idle') { loadQueue(); return '' }
+  if (queueState.status === 'loading') return '<div class="card"><p class="small muted">Carregando folhetos da vigia…</p></div>'
+  if (queueState.status === 'error' || !queueState.items.length) return ''
+  return `<div class="card" style="border-color:var(--orange)">
+    <h3 style="margin-top:0">🗞️ Folhetos novos da vigia — aguardando sua revisão</h3>
+    <p class="small muted">A vigia baixou e leu estes folhetos automaticamente. <b>Nada foi publicado</b>: toque em Revisar, confira cada oferta e salve só o que estiver certo.</p>
+    ${queueState.items.map((q) => `<div class="row" style="align-items:center;margin-top:10px">
+      <span><b>${esc(q.market_name || 'Mercado não identificado')}</b><br>
+      <span class="small muted">${(q.offers || []).length} oferta(s) extraída(s)${q.valid_until ? ' · válido até ' + fmtDate(q.valid_until) : ' · sem validade lida'} · ${(q.pages || []).length} página(s)</span><br>
+      <a class="small" href="${esc(q.source_url)}" target="_blank" rel="noopener">Ver post original ›</a></span>
+      <span class="narrow" style="display:flex;gap:6px">
+        <button class="btn small" data-queue-review="${q.id}">Revisar</button>
+        <button class="btn ghost small" data-queue-discard="${q.id}">Descartar</button>
+      </span></div>`).join('')}
+  </div>`
+}
+async function openQueueReview(id) {
+  const q = queueState.items.find((x) => x.id === id)
+  if (!q) return
+  pendingPages = (q.pages || []).map((pg, i) => ({ id: pg.id || ('qp' + i), image: pg.image, name: pg.name || ('Página ' + (i + 1)), hash: pg.hash || '' }))
+  const rows = []
+  for (const o of q.offers || []) {
+    const page = pendingPages[o.pageIndex ?? 0] || pendingPages[0]
+    const crop = page && o.box ? await cropBox(page.image, o.box) : ''
+    rows.push({ ...normalizeOffer(o), crop, box: normalizeBox(o.box),
+      boxInvalid: !!o.box && !normalizeBox(o.box), pageId: page?.id || '', validUntil: '' })
+  }
+  review = { rows, marketGuess: q.market_name || '', addressGuess: q.address || '',
+    validGuess: q.valid_until || '', validFrom: q.valid_from || '', source: 'folheto', queueId: q.id }
+  ui.newTab = 'foto'
+  render()
+  if (q.market_id) { const sel = $('#rev-market'); if (sel) sel.value = q.market_id }
+  $('#review-out')?.scrollIntoView({ behavior: 'smooth' })
+  toast(`${rows.length} oferta(s) do folheto de ${q.market_name || 'mercado'} prontas para revisão. Nada salvo ainda.`)
+}
 function vNovo() {
   return `
   <h1>Cadastrar ofertas</h1>
+  ${queueHTML()}
   <p class="muted">Do folheto, da sua voz ou na mão... o PriceLens.AI faz o resto.</p>
   <div class="tabs">
     <button class="${ui.newTab === 'foto' ? 'on' : ''}" data-new-tab="foto">${icon('foto')} Foto / PDF</button>
@@ -1996,10 +2803,13 @@ async function addFiles(files) {
       }
     } else if (file.type.startsWith('image/')) {
       const url = await shrinkImage(await fileToDataURL(file))
-      pendingPages.push({ id: uid(), image: url, name: file.name || 'foto do folheto' })
+      pendingPages.push({ id: uid(), image: url, name: file.name || 'foto do folheto', hash: await hashString(url) })
     }
   }
   render()
+  const dup = await findHashDuplicate()
+  if (dup) toast(`Este arquivo já foi enviado: é idêntico a página(s) do folheto de ${marketName(dup.flyer.marketId)} (${dup.flyer.title || 'Folheto'}, validade ${fmtDate(dup.flyer.validFrom)} a ${fmtDate(dup.flyer.validUntil)}). Se salvar, o sistema pergunta antes de duplicar.`,
+    { title: '📄 Folheto já incluído?', duration: 15000 })
 }
 async function pdfToPages(file) {
   const pdfjs = await import('pdfjs-dist')
@@ -2014,8 +2824,8 @@ async function pdfToPages(file) {
     const canvas = document.createElement('canvas')
     canvas.width = viewport.width; canvas.height = viewport.height
     await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise
-    pages.push({ id: uid(), image: await shrinkImage(canvas.toDataURL('image/jpeg', 0.9), 2200),
-      name: `${file.name} · página ${n}` })
+    const image = await shrinkImage(canvas.toDataURL('image/jpeg', 0.9), 2200)
+    pages.push({ id: uid(), image, name: `${file.name} · página ${n}`, hash: await hashString(image) })
   }
   return pages
 }
@@ -2325,6 +3135,7 @@ function reviewHTML() {
     <h3 style="margin-top:0">Revisar antes de salvar</h3>
     <p class="small muted">Corrija produto, quantidade, unidade e preço. Linha sem preço fica sinalizada e não é salva até preencher — nada de preço inventado. Oferta sem recorte de imagem não tem problema: o importante é o valor (e o valor anterior, quando o folheto mostra, com o desconto calculado).</p>
     <div id="rev-stats">${reviewStatsHTML(r.rows)}</div>
+    <div id="rev-dup">${dupBannerHTML(r.rows)}</div>
     ${r.failedPages?.length ? `<div class="notice err">⚠️ ${r.failedPages.length} página(s) ainda não foram lidas pela IA. As ofertas abaixo são das páginas já lidas.
       <button class="btn small" id="rev-retry-pages" type="button">Ler as páginas que faltam</button></div>` : ''}
     <label>Mercado</label>
@@ -2338,19 +3149,19 @@ function reviewHTML() {
     <input id="rev-address" value="${esc(r.addressGuess || '')}" placeholder="Rua, número, bairro">
     <label>Validade das ofertas</label>
     <input id="rev-valid" type="date" value="${esc(r.validGuess || '')}">
-    <div class="review-row small muted" style="margin-top:14px">
+    <div class="review-row review-head small muted" style="margin-top:14px">
       <span>Produto (tipo, sem marca)</span><span>Marca</span><span>Qtd</span><span>Un.</span><span>Preço antigo</span><span>Preço atual</span><span></span></div>
     <div id="rev-rows">
     ${r.rows.map((row, i) => `<div class="review-row" data-row="${i}">
-      <input data-f="product" value="${esc(row.product)}" placeholder="Produto">
-      <input data-f="brand" value="${esc(row.brand || '')}" placeholder="Marca">
-      <input data-f="qty" type="number" step="any" value="${row.qty}">
-      <select data-f="unit">${['kg', 'g', 'L', 'ml', 'un'].map((u) =>
-        `<option ${row.unit === u ? 'selected' : ''}>${u}</option>`).join('')}</select>
-      <input data-f="oldPrice" type="number" step="0.01" value="${row.oldPrice || ''}" placeholder="de (opcional)">
-      <input data-f="price" type="number" step="0.01" value="${row.price || ''}"
-        placeholder="sem preço" style="${row.price ? '' : 'border-color:var(--red)'}">
-      <button class="chip" data-rev-del="${i}">✕</button>
+      <label class="review-field rf-product"><span>Produto (tipo, sem marca)</span><input data-f="product" value="${esc(row.product)}" placeholder="Produto"></label>
+      <label class="review-field"><span>Marca</span><input data-f="brand" value="${esc(row.brand || '')}" placeholder="Marca"></label>
+      <label class="review-field"><span>Quantidade</span><input data-f="qty" type="number" step="any" value="${row.qty}"></label>
+      <label class="review-field"><span>Unidade</span><select data-f="unit">${['kg', 'g', 'L', 'ml', 'un'].map((u) =>
+        `<option ${row.unit === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
+      <label class="review-field"><span>Preço antigo</span><input data-f="oldPrice" type="number" step="0.01" value="${row.oldPrice || ''}" placeholder="de (opcional)"></label>
+      <label class="review-field"><span>Preço atual</span><input data-f="price" type="number" step="0.01" value="${row.price || ''}"
+        placeholder="sem preço" style="${row.price ? '' : 'border-color:var(--red)'}"></label>
+      <button class="chip review-del" data-rev-del="${i}" aria-label="Excluir linha">✕</button>
       <div class="small muted" style="grid-column:1/-1" data-rev-meta>${reviewRowMeta(row)}</div>
       ${row.crop ? `<img class="crop" style="grid-column:1/-1;height:70px" src="${row.crop}" alt="Recorte" data-zoom>` : ''}
     </div>`).join('')}
@@ -2380,6 +3191,7 @@ function bindReview() {
   const refreshStats = () => {
     const rows = collectReview()
     const box = $('#rev-stats'); if (box) box.innerHTML = reviewStatsHTML(rows)
+    const dupBox = $('#rev-dup'); if (dupBox) dupBox.innerHTML = dupBannerHTML(rows)
     document.querySelectorAll('#rev-rows .review-row').forEach((el, i) => {
       const meta = el.querySelector('[data-rev-meta]')
       if (meta && rows[i]) meta.innerHTML = reviewRowMeta(rows[i])
@@ -2388,7 +3200,10 @@ function bindReview() {
   document.querySelectorAll('#rev-rows input, #rev-rows select').forEach((el) => {
     el.addEventListener('input', refreshStats); el.addEventListener('change', refreshStats)
   })
-  $('#rev-discard').onclick = () => { review = null; render() }
+  ;['#rev-market', '#rev-valid', '#rev-market-name'].forEach((sel) => {
+    const el = $(sel); if (el) { el.addEventListener('input', refreshStats); el.addEventListener('change', refreshStats) }
+  })
+  $('#rev-discard').onclick = () => { review = null; pendingHashDup = null; render() }
   const retryBtn = $('#rev-retry-pages')
   if (retryBtn) retryBtn.onclick = async () => {
     if (ocrBusy) return
@@ -2409,25 +3224,46 @@ function bindReview() {
   document.querySelectorAll('[data-rev-del]').forEach((b) => {
     b.onclick = () => { review.rows = collectReview(); review.rows.splice(Number(b.dataset.revDel), 1); render() }
   })
-  saveBtn.onclick = () => {
-    const rows = collectReview().filter((r) => r.product && r.price > 0)
+  saveBtn.onclick = async () => {
+    const allRows = collectReview()
+    let rows = allRows.filter((r) => r.product && r.price > 0)
     if (!rows.length) { toast('Preencha ao menos uma oferta com preço'); return }
-    let marketId = $('#rev-market').value
     const address = $('#rev-address').value.trim()
-    if (marketId === '__new__') {
-      const name = $('#rev-market-name').value.trim()
-      if (!name) { toast('Informe o nome do mercado'); return }
-      const existing = S.markets.find((m) => norm(m.name) === norm(name))
-      if (existing) { marketId = existing.id; if (address && !existing.address) existing.address = address }
-      else {
-        const m = { id: uid(), name, address, lat: null, lng: null }
-        S.markets.push(m); marketId = m.id
-      }
-    } else if (address) {
-      const m = S.markets.find((x) => x.id === marketId)
-      if (m && !m.address) m.address = address
-    }
     const validUntil = $('#rev-valid').value || ''
+    // Resolve o mercado sem criar nada ainda: duplicidade se confere antes.
+    const selVal = $('#rev-market').value
+    const newName = selVal === '__new__' ? $('#rev-market-name').value.trim() : ''
+    if (selVal === '__new__' && !newName) { toast('Informe o nome do mercado'); return }
+    const existingMarket = selVal !== '__new__'
+      ? S.markets.find((m) => m.id === selVal)
+      : S.markets.find((m) => norm(m.name) === norm(newName))
+    const analysis = existingMarket
+      ? analyzeDuplicates(rows, existingMarket.id, validUntil)
+      : { exact: [], exactIdx: new Set(), bestFlyer: null }
+    const hashDup = review.source === 'folheto' ? await findHashDuplicate() : null
+    let mode = 'all'
+    if (analysis.exact.length || hashDup) {
+      mode = await openDuplicateModal(analysis, hashDup, rows.length)
+      if (mode === 'cancel') { toast('Nada foi salvo. A revisão continua aberta para você ajustar.'); return }
+      if (mode === 'new') {
+        rows = rows.filter((r, i) => !analysis.exactIdx.has(i))
+        if (!rows.length) { toast('Todas as ofertas já estavam incluídas — nada novo para salvar.'); return }
+      }
+    }
+    let marketId = existingMarket?.id || ''
+    if (!marketId) {
+      const m = { id: uid(), name: newName, address, lat: null, lng: null }
+      S.markets.push(m); marketId = m.id
+    } else if (address && !existingMarket.address) existingMarket.address = address
+    if (mode === 'replace') {
+      const target = hashDup?.flyer || analysis.bestFlyer
+      if (target) {
+        const goneOffers = new Set(S.offers.filter((o) => o.flyerId === target.id).map((o) => o.id))
+        S.offers = S.offers.filter((o) => o.flyerId !== target.id)
+        S.list = S.list.filter((i) => !goneOffers.has(i.offerId))
+        S.flyers = S.flyers.filter((f) => f.id !== target.id)
+      }
+    }
     let flyerId = ''
     const newOffers = rows.map((r) => ({ id: uid(), ...r, marketId, validUntil,
       createdAt: new Date().toISOString() }))
@@ -2435,16 +3271,25 @@ function bindReview() {
       flyerId = uid()
       S.flyers.unshift({ id: flyerId, marketId, title: pendingPages[0].name,
         validFrom: review.validFrom || todayISO(), validUntil, addressRead: address,
-        pages: pendingPages.map((p) => ({ id: p.id, image: p.image, name: p.name,
+        pages: pendingPages.map((p) => ({ id: p.id, image: p.image, name: p.name, hash: p.hash || '',
           boxes: Object.fromEntries(newOffers
             .filter((o) => o.pageId === p.id && o.box).map((o) => [o.id, o.box])) })),
         createdAt: new Date().toISOString() })
     }
     for (const o of newOffers) S.offers.push({ ...o, flyerId })
-    const skipped = collectReview().length - rows.length
-    review = null; pendingPages = []
+    const skipped = allRows.length - allRows.filter((r) => r.product && r.price > 0).length
+    const dupSkipped = mode === 'new' ? analysis.exact.length : 0
+    const queueId = review.queueId || null
+    review = null; pendingPages = []; pendingHashDup = null
+    if (queueId && sb) {
+      sb.from('flyer_review_queue')
+        .update({ status: 'approved', reviewed_at: new Date().toISOString() })
+        .eq('id', queueId).then(() => loadQueueCount())
+      queueState.items = queueState.items.filter((x) => x.id !== queueId)
+      queueState.newCount = queueState.items.length
+    }
     const savedStats = reviewStats(rows)
-    save(); toast(`${rows.length} oferta(s) salva(s) · ${savedStats.withOld} com desconto · ${savedStats.withCrop} com recorte${skipped ? ` · ${skipped} sem preço ficou de fora` : ''}`,
+    save(); toast(`${rows.length} oferta(s) salva(s) · ${savedStats.withOld} com desconto · ${savedStats.withCrop} com recorte${dupSkipped ? ` · ${dupSkipped} duplicada(s) ficou de fora` : ''}${mode === 'replace' ? ' · folheto anterior substituído' : ''}${skipped ? ` · ${skipped} sem preço ficou de fora` : ''}`,
       { title: 'Folheto cadastrado ✓', duration: 10000 })
     go('ofertas')
   }
@@ -2674,8 +3519,10 @@ function openPriceHistory(offerId) {
       <button class="vbtn narrow" data-close-history>← Voltar</button></div>
     <p class="muted">Histórico do mesmo produto + quantidade, qualquer marca. Atual: ${oldPriceHTML(o)}
       <b class="price">${money(o.price)}</b> ${discountBadge(o)} no ${esc(marketName(o.marketId))}.</p>
-    <div class="notice ${v.cls === 'ok' ? 'ok' : v.cls === 'exp' ? 'err' : ''}">
-      <b>${esc(v.label)}</b> — ${esc(v.text)}<br><span class="small">${esc(v.evidence)}</span></div>
+    <div class="notice verdict-olivia ${v.cls === 'ok' ? 'ok' : v.cls === 'exp' ? 'err' : ''}">
+      ${mascotAnim('olivia-veredito-real', 'verdict-anim')}
+      <div><b>🦉 Olívia, a analista — ${esc(v.label)}</b><br>${esc(v.text)}<br>
+      <span class="small">Olho vivo no histórico: ${esc(v.evidence)}</span></div></div>
     <div class="grid cards">
       <div class="card"><div class="lbl">Registros</div><div class="num">${records.length}</div>
         <div class="lbl">${new Set(records.map((h) => h.marketId || h.marketName)).size} mercado(s)</div></div>
@@ -2686,17 +3533,17 @@ function openPriceHistory(offerId) {
       <div class="card"><div class="lbl">Mediana</div><div class="num" style="font-size:1.45rem">${prices.length ? money(medianOf(prices)) : '—'}</div>
         <div class="lbl">preço típico histórico</div></div>
     </div>
-    <h3>Evolução do preço por mercado</h3>
+    <h3 class="olivia-head">${mascotAnim('olivia-calendario-historico', 'olivia-head-anim')} Evolução do preço por mercado</h3>
     ${historyChart(records)}
     <h3>Registros</h3>
-    <div style="overflow-x:auto"><table>
+    <div><table class="resp-table">
       <tr><th>Data</th><th>Mercado</th><th>Marca</th><th>Preço antigo</th><th>Preço</th><th>Desconto</th><th>Validade</th></tr>
       ${[...records].reverse().map((h) => `<tr>
-        <td>${fmtDate(h.recordedAt)}</td><td><b>${esc(h.marketName || marketName(h.marketId))}</b></td>
-        <td>${esc(h.brand || '—')}</td><td>${h.oldPrice ? money(h.oldPrice) : '—'}</td>
-        <td class="price" style="font-size:1rem">${money(h.price)}</td>
-        <td>${discountPct(h) >= 1 ? `<span class="badge discount">−${discountPct(h).toFixed(0)}%</span>` : '—'}</td>
-        <td>${fmtDate(h.validUntil)}</td></tr>`).join('')}
+        <td data-label="Data">${fmtDate(h.recordedAt)}</td><td data-label="Mercado"><b>${esc(h.marketName || marketName(h.marketId))}</b></td>
+        <td data-label="Marca">${esc(h.brand || '—')}</td><td data-label="Preço antigo">${h.oldPrice ? money(h.oldPrice) : '—'}</td>
+        <td data-label="Preço" class="price" style="font-size:1rem">${money(h.price)}</td>
+        <td data-label="Desconto">${discountPct(h) >= 1 ? `<span class="badge discount">−${discountPct(h).toFixed(0)}%</span>` : '—'}</td>
+        <td data-label="Validade">${fmtDate(h.validUntil)}</td></tr>`).join('')}
     </table></div>
     <p class="small muted">O histórico fica guardado mesmo depois que a oferta vence — é ele que mostra se uma promoção futura é de verdade.</p>
   </div>`
@@ -2715,7 +3562,7 @@ const supaConfigured = Boolean(SUPA_URL && SUPA_KEY)
 const googleAuthEnabled = import.meta.env.VITE_GOOGLE_AUTH_ENABLED === 'true'
 let sb = null, currentUser = null, currentRole = null, supaError = '', authReady = false
 // PWA instalável + push + avisos (permissão só ao tocar em ativar).
-const pwa = createPwa({ getSb: () => sb, getUser: () => currentUser, toast, render: () => render(), esc })
+const pwa = createPwa({ getSb: () => sb, getUser: () => currentUser, getView: () => view, toast, render: () => render(), esc })
 // Dispara o motor de avisos no servidor (dedupe lá evita spam).
 async function triggerNotify(scope) {
   if (!sb || !currentUser) return
@@ -2732,6 +3579,16 @@ async function triggerNotify(scope) {
 }
 const isAdmin = () => supaConfigured && currentRole === 'admin'
 const isLogged = () => Boolean(currentUser)
+// Tela de novidades ao logar (registro em src/changelog.js; item de admin
+// não aparece para usuário comum — ver src/news.js).
+let newsUnseen = 0
+const news = createNews({ getSb: () => sb, getUser: () => currentUser, isAdmin, esc, userName,
+  onSeen: () => { newsUnseen = 0; render() } })
+async function refreshNewsDot() {
+  const n = await news.unseenCount()
+  if (n !== newsUnseen) { newsUnseen = n; render() }
+}
+const newsDot = () => (newsUnseen > 0 ? '<span class="news-dot" aria-label="novidades não vistas"></span>' : '')
 function requireAdmin() {
   if (isAdmin()) return true
   toast('Esta área é só do administrador do PriceLens.AI.')
@@ -2744,22 +3601,30 @@ function requireLogin() {
   return false
 }
 async function initSupabase() {
-  if (!supaConfigured) return
+  if (!supaConfigured) { authReady = true; return }
   try {
     const { createClient } = await import('@supabase/supabase-js')
     sb = createClient(SUPA_URL, SUPA_KEY)
     const { data } = await sb.auth.getSession()
     currentUser = data.session?.user || null
+    // Sessão conferida: já pode sair da tela de abertura. Logado vai direto
+    // ao Dashboard e só quem realmente não tem sessão vê a landing — sem
+    // esperar perfil/dados remotos (era isso que causava o flash da landing).
+    authReady = true
+    render()
     sb.auth.onAuthStateChange(async (_e, session) => {
       currentUser = session?.user || null
-      await loadProfile(); await loadRemote(); await pwa.refresh(); render(); loadAdminCounts()
+      authReady = true
+      render()
+      await loadProfile(); await loadRemote(); await pwa.refresh(); render(); loadAdminCounts(); news.checkOnLogin(); refreshNewsDot()
     })
     await loadProfile()
-    authReady = true
+    render()
     await loadRemote()
     loadAdminCounts()
   } catch (e) {
     console.error(e); supaError = 'Não consegui atualizar os preços agora. Mostrando o que já estava carregado.'
+    authReady = true
   }
 }
 async function loadProfile() {
@@ -2969,7 +3834,30 @@ async function loadReportCount() {
     render()
   }
 }
-const loadAdminCounts = () => { loadSuggestionCount(); loadReportCount() }
+// Fila de revisão de folhetos da vigia automática (só admin): a vigia
+// baixa o folheto novo, extrai com IA e deixa aqui. Nada é publicado
+// sem o admin revisar e salvar na tela Novo.
+let queueState = { status: 'idle', items: [], newCount: 0 }
+async function loadQueueCount() {
+  if (!sb || !isAdmin()) { queueState.newCount = 0; return }
+  const { count, error } = await sb.from('flyer_review_queue')
+    .select('id', { count: 'exact', head: true }).eq('status', 'pending')
+  if (!error && typeof count === 'number' && count !== queueState.newCount) {
+    queueState.newCount = count
+    render()
+  }
+}
+async function loadQueue() {
+  if (!sb || !isAdmin() || queueState.status === 'loading') return
+  queueState = { ...queueState, status: 'loading' }
+  const { data, error } = await sb.from('flyer_review_queue').select('*')
+    .eq('status', 'pending').order('created_at', { ascending: false })
+  queueState = error
+    ? { status: 'error', items: [], newCount: queueState.newCount }
+    : { status: 'ready', items: data || [], newCount: (data || []).length }
+  render()
+}
+const loadAdminCounts = () => { loadSuggestionCount(); loadReportCount(); loadQueueCount() }
 function adminReportsHTML() {
   if (reportsState.status === 'loading') return '<p class="small muted">Carregando reportes…</p>'
   if (reportsState.status === 'error') return '<p class="small muted">Não consegui carregar os reportes agora.</p>'
@@ -3033,6 +3921,7 @@ function vConta() {
         <b style="font-size:1.15rem">${esc(userName())}</b>
         <small>${esc(currentUser.email || '')}</small>
         <small>${currentRole === 'admin' ? 'Administrador' : 'Usuário'} · entrou com ${provider}${since ? ` · desde ${since}` : ''}</small>
+        <span id="my-supporter-badge"></span>
       </div></div>
       <p class="small muted">${currentRole === 'admin'
         ? 'Você administra o PriceLens.AI: cadastra, edita e exclui mercados, folhetos e ofertas, e tudo aparece para todo mundo.'
@@ -3046,6 +3935,8 @@ function vConta() {
       <h3>Comunidade ${betaBadge()}</h3>
       <p class="small muted">O PriceLens.AI está em construção com a comunidade de São Gotardo e região.${referralCode() ? ` Seu código de indicação é <b>${esc(referralCode())}</b> e já vai no link ao indicar um amigo.` : ''}</p>
       ${communityActionsHTML()}
+      <h3>Meu apoio mensal 💳</h3>
+      <div id="my-subscription-account"><p class="small muted">Consultando sua assinatura…</p></div>
       ${currentRole === 'admin' ? `<h3>Estúdio Instagram</h3>
       <p class="small muted">Relatório do dia, arte do post (Feed/Story) com preços exatos, legenda e hashtags prontas para o @pricelens.ai.</p>
       <button class="btn narrow" data-go="estudio">${icon('instagram')} Abrir Estúdio Instagram</button>
@@ -3056,37 +3947,90 @@ function vConta() {
       <h3>Sugestões recebidas${newSuggestionsBadge()}</h3>
       ${suggestionsState.newCount > 0 ? `<div class="notice">Você tem <b>${suggestionsState.newCount} sugestão(ões) nova(s)</b> aguardando leitura. Mude o status abaixo para marcar como lida/analisada.</div>` : ''}
       <div id="admin-suggestions">${adminSuggestionsHTML()}</div>` : ''}
+      <h3>Novidades ✨${newsDot()}</h3>
+      <p class="small muted">O que entrou de novo no PriceLens.AI, com data e explicação de como funciona. Quando houver novidade desde o seu último acesso, ela aparece sozinha ao logar.</p>
+      <button class="btn narrow" data-news-open>Ver novidades</button>
       ${pwa.settingsHTML()}
       <h3>Configurações</h3>
       <p class="small muted">Em breve mais preferências aqui, como localização.</p>
       <button class="btn ghost sign-out-btn" style="max-width:320px">Sair</button>
     </div>`
   }
+  const tab = ui.authTab === 'email' ? 'email' : 'google'
+  const mode = ui.authMode === 'criar' ? 'criar' : 'entrar'
+  const googleSVG = '<svg class="google-g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>'
   return `<h1>Entrar no PriceLens.AI</h1>
-  <div class="card auth-card">
-    <button class="btn" id="google-login" style="background:#fff;color:#222">Entrar com Google</button>
-    <p class="small muted" style="text-align:center">ou com seu e-mail e senha</p>
-    <label>E-mail</label><input id="auth-email" type="email" autocomplete="email" placeholder="voce@email.com">
-    <label>Senha</label><input id="auth-password" type="password" autocomplete="current-password" placeholder="Sua senha">
-    <div id="auth-msg"></div>
-    <button class="btn" id="email-login">Entrar</button>
-    <button class="linkbtn" id="reset-password">Esqueci minha senha</button>
-  </div>
-  <div class="card auth-card" style="margin-top:14px">
-    <h3 style="margin-top:0">Criar conta grátis</h3>
-    <p class="small muted">Só e-mail e senha. Com a conta você monta sua lista de compras e monitora desejos.</p>
-    <label>E-mail</label><input id="signup-email" type="email" autocomplete="email" placeholder="voce@email.com">
-    <label>Senha</label><input id="signup-password" type="password" autocomplete="new-password" placeholder="Mínimo de 8 caracteres">
-    <label>Confirmar senha</label><input id="signup-password2" type="password" autocomplete="new-password" placeholder="Repita a senha">
-    <div id="signup-msg"></div>
-    <button class="btn" id="email-signup">Criar minha conta</button>
-    <p class="small muted">Enviamos um link de confirmação para o seu e-mail antes do primeiro acesso.</p>
-  </div>
-  <div class="card auth-card" style="margin-top:14px">
-    <h3 style="margin-top:0">Comunidade ${betaBadge()}</h3>
-    <p class="small muted">Sem conta você já pode sugerir uma funcionalidade, apoiar o projeto ou indicar para um amigo.</p>
-    ${communityActionsHTML()}
+  <p class="muted">Conta grátis, sem cartão: todas as ofertas, ranking de economia, histórico da Olívia, lista de compras e desejos com aviso de preço.</p>
+  <div class="auth-layout">
+    <section class="card auth-card">
+      <div class="auth-tabs" role="tablist" aria-label="Forma de entrar">
+        <button type="button" role="tab" aria-selected="${tab === 'google'}" class="auth-tab ${tab === 'google' ? 'on' : ''}" data-auth-tab-btn="google">Conta Google</button>
+        <button type="button" role="tab" aria-selected="${tab === 'email'}" class="auth-tab ${tab === 'email' ? 'on' : ''}" data-auth-tab-btn="email">E-mail e senha</button>
+      </div>
+      ${tab === 'google' ? `
+      <p class="small muted">Um toque e pronto: usamos só seu nome, foto e e-mail do Google para criar sua conta.</p>
+      <button type="button" class="btn google-btn" id="google-login">${googleSVG} Entrar com Google</button>
+      <div id="auth-msg"></div>
+      <p class="small muted">Prefere sem Google? Toque na aba <b>E-mail e senha</b> aqui em cima.</p>` : `
+      <div class="auth-mode">
+        <button type="button" class="btn ${mode === 'entrar' ? '' : 'ghost'} narrow" data-auth-mode-btn="entrar">Já tenho conta</button>
+        <button type="button" class="btn ${mode === 'criar' ? '' : 'ghost'} narrow" data-auth-mode-btn="criar">Criar conta grátis ✨</button>
+      </div>
+      ${mode === 'entrar' ? `
+      <form id="login-form" autocomplete="on" method="post" action="#">
+        <label for="auth-email">E-mail</label>
+        <input id="auth-email" name="username" type="email" autocomplete="username email" inputmode="email" placeholder="voce@email.com" required>
+        <label for="auth-password">Senha</label>
+        <input id="auth-password" name="password" type="password" autocomplete="current-password" placeholder="Sua senha" required>
+        <div id="auth-msg"></div>
+        <button type="submit" class="btn" id="email-login">Entrar</button>
+        <button type="button" class="linkbtn" id="reset-password">Esqueci minha senha</button>
+      </form>` : `
+      <p class="small muted">Leva menos de um minuto. Com a conta você monta sua lista de compras, monitora desejos e recebe aviso quando o preço cair.</p>
+      <form id="signup-form" autocomplete="on" method="post" action="#">
+        <label for="signup-name">Seu nome</label>
+        <input id="signup-name" name="name" autocomplete="name" maxlength="80" placeholder="Como podemos te chamar?">
+        <label for="signup-email">E-mail</label>
+        <input id="signup-email" name="username" type="email" autocomplete="username email" inputmode="email" placeholder="voce@email.com" required>
+        <label for="signup-password">Senha</label>
+        <input id="signup-password" name="new-password" type="password" autocomplete="new-password" placeholder="Mínimo de 8 caracteres" required>
+        <label for="signup-password2">Confirmar senha</label>
+        <input id="signup-password2" name="new-password-confirm" type="password" autocomplete="new-password" placeholder="Repita a senha" required>
+        <div id="signup-msg"></div>
+        <button type="submit" class="btn" id="email-signup">Criar minha conta</button>
+        <p class="small muted">Enviamos um e-mail de confirmação: é só tocar no link dele para confirmar e já entrar logado. Sem spam.</p>
+      </form>`}`}
+    </section>
+    <aside class="card auth-card auth-benefits">
+      <img class="auth-mascot" src="/lupi-ofertas.png" alt="">
+      <h3>Por que criar conta?</h3>
+      <ul>
+        <li>🏆 Todas as ofertas e o ranking de economia entre mercados</li>
+        <li>🦉 Histórico e veredito da Olívia em cada oferta</li>
+        <li>🛒 Lista de compras com os menores preços</li>
+        <li>🔔 Desejos monitorados com aviso push de queda de preço</li>
+        <li>📲 Aplicativo instalável na tela inicial do celular</li>
+      </ul>
+      <h3>Comunidade ${betaBadge()}</h3>
+      <p class="small muted">Mesmo sem conta você já pode sugerir uma funcionalidade, apoiar o projeto ou indicar para um amigo.</p>
+      ${communityActionsHTML()}
+    </aside>
   </div>`
+}
+// Selo de apoiador no perfil (só agregados do próprio usuário, via RPC).
+async function loadMySupporterBadge() {
+  const box = $('#my-supporter-badge')
+  if (!box || !sb || !currentUser || box.dataset.loaded) return
+  box.dataset.loaded = '1'
+  try {
+    const { data, error } = await sb.rpc('my_supporter_status')
+    if (error || !data?.is_supporter) return
+    const n = Number(data.contributions || 0)
+    const monthly = Number(data.monthly_amount || 0)
+    box.innerHTML = `<span class="supporter-badge gold">${n >= 3 || data.active_subscription ? '💛 Apoiador fiel' : '💛 Apoiador'} do PriceLens.AI</span>
+      <small class="muted">${n} apoio(s) confirmado(s)${data.active_subscription
+        ? ` · assinatura mensal ativa de ${money(monthly)}/mês` : ''} · obrigado!</small>`
+  } catch { /* selo é enfeite: silêncio se falhar */ }
 }
 function authMsg(text, ok = false, target = '#auth-msg') {
   const el = $(target)
@@ -3094,15 +4038,53 @@ function authMsg(text, ok = false, target = '#auth-msg') {
 }
 
 // ---------- render + eventos ----------
-const VIEWS = { inicio: vInicio, melhores: vMelhores, ofertas: vOfertas, folhetos: vFolhetos,
+const VIEWS = { landing: vLanding, inicio: vInicio, melhores: vMelhores, ofertas: vOfertas, folhetos: vFolhetos,
   mercados: vMercados, lista: vLista, ceia: vCeia, estudio: () => studio.viewHTML(), novo: vNovo, conta: vConta }
 function render() {
-  document.body.classList.toggle('readonly', !isAdmin())
-  if ((view === 'novo' || view === 'estudio') && authReady && !isAdmin()) view = 'inicio'
-  $('#app').innerHTML = `<div class="layout">${sidebar()}<main class="wrap">${header()}${authBanner()}
-    ${(VIEWS[view] || vInicio)()}</main></div>${nav()}`
-  bind()
-  requestAnimationFrame(centerActiveNav)
+  try {
+    // Enquanto a sessão está sendo conferida, nunca mostrar a landing (nem
+    // outra tela): só a abertura com o mascote. A landing aparece apenas
+    // depois de confirmar que não há sessão; logado vai direto ao painel.
+    if (supaConfigured && !authReady) {
+      $('#app').innerHTML = `<div class="boot-splash" role="status" aria-label="Carregando o PriceLens.AI">
+        <img src="/lupi-loading.png" alt="">
+        <b>PriceLens.AI</b>
+        <p>Lupi está ampliando os preços na lupa pra você…</p>
+      </div>`
+      return
+    }
+    document.body.classList.toggle('readonly', !isAdmin())
+    if ((view === 'novo' || view === 'estudio') && authReady && !isAdmin()) view = 'inicio'
+    if (isVisitor() && !VISITOR_VIEWS.includes(view)) view = 'inicio'
+    if (currentUser && view === 'landing') view = 'inicio'
+    if (view === 'landing' && !currentUser) {
+      $('#app').innerHTML = vLanding()
+    } else {
+      $('#app').innerHTML = `<div class="layout">${sidebar()}<main class="wrap">${header()}${authBanner()}${pwa.inviteHTML({ view, visitor: isVisitor() })}
+      ${(VIEWS[view] || vInicio)()}</main></div>${nav()}`
+    }
+    window.__pricelensBooted = true
+    bind()
+    setupInfinite()
+    requestAnimationFrame(centerActiveNav)
+  } catch (e) {
+    // Nunca tela preta: se algo quebrar ao montar a tela, mostra recuperação.
+    console.error('render falhou', e)
+    window.__pricelensBooted = true
+    const app = $('#app')
+    if (app && !app.querySelector('.boot-fallback')) {
+      app.innerHTML = `<main class="wrap"><div class="card empty boot-fallback">
+        <img class="empty-mascot" src="/lupi-loading.png" alt="">
+        <h2>Ops, algo travou por aqui</h2>
+        <p class="muted">Não é você: foi uma falha ao montar a tela. Recarregar costuma resolver; se voltar, limpe o cache do aplicativo.</p>
+        <div class="row" style="justify-content:center">
+          <button class="btn narrow" onclick="location.reload()">Recarregar</button>
+          <button class="btn ghost narrow" id="boot-clear-cache">Limpar cache e recarregar</button>
+        </div></div></main>`
+      const btn = document.getElementById('boot-clear-cache')
+      if (btn) btn.onclick = () => window.__pricelensClearCache?.()
+    }
+  }
 }
 function addToList(offerId) {
   if (supaConfigured && !requireLogin()) return
@@ -3114,8 +4096,10 @@ function addToList(offerId) {
 }
 function bind() {
   document.querySelectorAll('[data-go]').forEach((b) => {
-    b.onclick = (e) => { e.preventDefault(); ui.profileOpen = false; go(b.dataset.go) }
+    b.onclick = (e) => { e.preventDefault(); ui.profileOpen = false; if (b.dataset.authTab) ui.authTab = b.dataset.authTab; go(b.dataset.go) }
   })
+  document.querySelectorAll('[data-visitor-enter]').forEach((b) => {
+    b.onclick = () => { try { sessionStorage.setItem('pricelens-visitor', '1') } catch {} go('inicio') } })
   document.querySelectorAll('[data-community]').forEach((b) => {
     b.onclick = (e) => {
       e.preventDefault(); ui.profileOpen = false
@@ -3124,12 +4108,16 @@ function bind() {
       else if (b.dataset.community === 'share') openShareModal()
     }
   })
+  document.querySelectorAll('[data-news-open]').forEach((b) => {
+    b.onclick = (e) => { e.preventDefault(); ui.profileOpen = false; news.openAll() }
+  })
   const betaDismiss = $('#beta-dismiss')
   if (betaDismiss) betaDismiss.onclick = () => {
     try { localStorage.setItem('pricelens-beta-dismissed', '1') } catch { /* ok */ }
     $('#beta-card')?.remove()
   }
-  if (view === 'conta') pwa.bind()
+  pwa.bind() // convite de instalação (Dashboard) + aplicativo/avisos (conta)
+  if (view === 'conta') { loadMySupporterBadge(); loadMySubscriptionInto($('#my-subscription-account')) }
   if (view === 'conta' && isAdmin()) { bindSuggestionAdmin(); loadSuggestions(); bindReportAdmin(); if (reportsState.status === 'idle') loadReports() }
   if (view === 'estudio' && isAdmin()) studio.bind()
   document.querySelectorAll('[data-kpi]').forEach((b) => {
@@ -3151,18 +4139,25 @@ function bind() {
     b.onclick = async () => {
       ui.profileOpen = false
       if (sb) await sb.auth.signOut()
-      currentUser = null; currentRole = null; S.list = []; S.wishes = []
+      currentUser = null; currentRole = null; S.list = []; S.wishes = []; news.resetSession(); newsUnseen = 0
       go('inicio'); toast('Você saiu. Até logo!')
     }
   })
   const gq = $('#global-q')
-  if (gq) gq.oninput = () => { ui.q = gq.value; ui.offersQ = gq.value; if (view !== 'ofertas') { view = 'ofertas'; render(); const n = $('#offers-q'); n?.focus(); n?.setSelectionRange(n.value.length, n.value.length) } }
+  if (gq) gq.oninput = () => {
+    if (isVisitor()) { toast('Crie sua conta grátis para buscar em todas as ofertas.'); go('conta'); return }
+    ui.q = gq.value; ui.offersQ = gq.value; ui.offersLimit = OFFERS_BATCH; if (view !== 'ofertas') { view = 'ofertas'; render(); const n = $('#offers-q'); n?.focus(); n?.setSelectionRange(n.value.length, n.value.length) } }
   document.querySelectorAll('[data-add-list]').forEach((b) => { b.onclick = () => addToList(b.dataset.addList) })
   document.querySelectorAll('[data-view-offer]').forEach((b) => {
-    b.onclick = () => openFlyerViewer(b.dataset.viewOffer)
+    b.onclick = () => {
+      if (isVisitor()) { toast('Crie sua conta grátis para ver o folheto inteiro e conferir cada oferta.'); go('conta'); return }
+      openFlyerViewer(b.dataset.viewOffer)
+    }
   })
   document.querySelectorAll('[data-history]').forEach((b) => {
-    b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); openPriceHistory(b.dataset.history) }
+    b.onclick = (e) => { e.preventDefault(); e.stopPropagation()
+      if (isVisitor()) { toast('Crie sua conta grátis para ver o histórico e o veredito da Olívia.'); go('conta'); return }
+      openPriceHistory(b.dataset.history) }
   })
   document.querySelectorAll('[data-report-offer]').forEach((b) => {
     b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); openReportOfferModal(b.dataset.reportOffer) }
@@ -3197,25 +4192,25 @@ function bind() {
       $('#man-save').textContent = 'Salvar alterações da oferta' }
   })
   // dashboard
-  if (view === 'inicio') loadAiInsights()
+  if (view === 'inicio') { loadAiInsights(); loadSupportInto($('#support-summary-home')) }
   const clear = $('#clear-all')
   if (clear) clear.onclick = () => { if (!requireAdmin()) return
     if (!confirm('Apagar TODOS os dados (mercados, ofertas, folhetos, lista e desejos)?')) return
     S = emptyState(); pendingPages = []; review = null
     syncPublic(); syncMine(); render(); toast('Base limpa') }
   // melhores
-  const bq = $('#best-q'); if (bq) bq.oninput = () => { ui.bestQ = bq.value; render(); const n = $('#best-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length) }
-  const bc = $('#best-cat'); if (bc) bc.onchange = () => { ui.bestCat = bc.value; render() }
-  const bs = $('#best-sort'); if (bs) bs.onchange = () => { ui.bestSort = bs.value; render() }
-  const bm = $('#best-market'); if (bm) bm.onchange = () => { ui.bestMarket = bm.value; render() }
-  const bn = $('#best-count'); if (bn) bn.onchange = () => { ui.bestCount = Number(bn.value); render() }
+  const bq = $('#best-q'); if (bq) bq.oninput = () => { ui.bestQ = bq.value; ui.bestLimit = BEST_BATCH; render(); const n = $('#best-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length) }
+  const bc = $('#best-cat'); if (bc) bc.onchange = () => { ui.bestCat = bc.value; ui.bestLimit = BEST_BATCH; render() }
+  const bs = $('#best-sort'); if (bs) bs.onchange = () => { ui.bestSort = bs.value; ui.bestLimit = BEST_BATCH; render() }
+  const bm = $('#best-market'); if (bm) bm.onchange = () => { ui.bestMarket = bm.value; ui.bestLimit = BEST_BATCH; render() }
+  const bn = $('#best-count'); if (bn) bn.onchange = () => { ui.bestCount = Number(bn.value); ui.bestLimit = BEST_BATCH; render() }
   // ofertas
-  const oq = $('#offers-q'); if (oq) oq.oninput = () => { ui.offersQ = oq.value; render(); const n = $('#offers-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length) }
-  const om = $('#offers-market'); if (om) om.onchange = () => { ui.offersMarket = om.value; render() }
-  const os = $('#offers-sort'); if (os) os.onchange = () => { ui.offersSort = os.value; render() }
-  const ov = $('#only-valid'); if (ov) ov.onchange = () => { ui.onlyValid = ov.checked; render() }
-  const od = $('#only-discount'); if (od) od.onchange = () => { ui.onlyDiscount = od.checked; render() }
-  document.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { ui.offersMode = b.dataset.mode; render() } })
+  const oq = $('#offers-q'); if (oq) oq.oninput = () => { ui.offersQ = oq.value; ui.offersLimit = OFFERS_BATCH; render(); const n = $('#offers-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length) }
+  const om = $('#offers-market'); if (om) om.onchange = () => { ui.offersMarket = om.value; ui.offersLimit = OFFERS_BATCH; render() }
+  const os = $('#offers-sort'); if (os) os.onchange = () => { ui.offersSort = os.value; ui.offersLimit = OFFERS_BATCH; render() }
+  const ov = $('#only-valid'); if (ov) ov.onchange = () => { ui.onlyValid = ov.checked; ui.offersLimit = OFFERS_BATCH; render() }
+  const od = $('#only-discount'); if (od) od.onchange = () => { ui.onlyDiscount = od.checked; ui.offersLimit = OFFERS_BATCH; render() }
+  document.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { ui.offersMode = b.dataset.mode; ui.offersLimit = OFFERS_BATCH; render() } })
   document.querySelectorAll('[data-stat]').forEach((b) => { b.onclick = () => {
     ui.onlyValid = b.dataset.stat !== 'todas' && b.dataset.stat !== 'vencidas'
     if (b.dataset.stat === 'grade') go('melhores'); else render() } })
@@ -3247,6 +4242,18 @@ function bind() {
       toast(`${ok} recorte(s) refeito(s)${suspect ? ` · ${suspect} caixa(s) suspeita(s) — confira e, se estiver errada, releia a página` : ''}${noBox ? ` · ${noBox} sem caixa (precisa reler o folheto)` : ''}`,
         { title: '✂️ Re-recorte concluído', duration: 15000 })
     } finally { hideLoading() }
+  } })
+  document.querySelectorAll('[data-recheck-flyer]').forEach((b) => { b.onclick = async () => {
+    if (!requireAdmin()) return
+    const f = S.flyers.find((x) => x.id === b.dataset.recheckFlyer)
+    if (!f) return
+    b.disabled = true; b.textContent = 'Reconferindo...'
+    try {
+      const lines = await recheckFlyerReport(f)
+      const box = document.getElementById('recheck-' + f.id)
+      if (box) box.innerHTML = `<div class="notice" style="text-align:left"><b>🔎 Reconferência — ${esc(marketName(f.marketId))}</b> (só leitura, nada foi alterado)<br>` +
+        lines.map((l) => esc(l)).join('<br>') + '</div>'
+    } finally { b.disabled = false; b.textContent = '🔎 Reconferir leitura' }
   } })
   document.querySelectorAll('[data-flyer-offers]').forEach((b) => { b.onclick = () => {
     const f = S.flyers.find((x) => x.id === b.dataset.flyerOffers)
@@ -3386,8 +4393,11 @@ function bind() {
     syncMine(); render(); toast('Trocado para o menor preço') } })
   const opt = $('#optimize-list')
   if (opt) opt.onclick = () => {
-    for (const x of listAnalysis().items) x.item.offerId = x.best.id
-    syncMine(); render(); toast('Lista otimizada para os menores preços') }
+    const before = listAnalysis()
+    for (const x of before.items) x.item.offerId = x.best.id
+    syncMine(); render(); toast('Lista otimizada para os menores preços')
+    if (before.saving > 0) mascotPeek({ anim: 'lupi-comemorando',
+      msg: `🔎 Lupi comemorou: sua lista ficou ${money(before.saving)} mais barata!` }) }
   const cp = $('#copy-list')
   if (cp) cp.onclick = async () => {
     const A = listAnalysis()
@@ -3411,6 +4421,17 @@ function bind() {
   bindNovo()
   bindReview()
   // conta / auth
+  document.querySelectorAll('[data-auth-tab-btn]').forEach((b) => {
+    b.onclick = () => { ui.authTab = b.dataset.authTabBtn; render() } })
+  document.querySelectorAll('[data-auth-mode-btn]').forEach((b) => {
+    b.onclick = () => { ui.authMode = b.dataset.authModeBtn; render() } })
+  const offerSavePassword = async (id, password, name) => {
+    try {
+      if (window.PasswordCredential && navigator.credentials?.store) {
+        await navigator.credentials.store(new window.PasswordCredential({ id, password, name: name || id }))
+      }
+    } catch { /* navegador decide; formulario ja sinaliza pro Android */ }
+  }
   const gl = $('#google-login')
   if (gl) gl.onclick = async () => {
     if (!googleAuthEnabled) {
@@ -3426,13 +4447,20 @@ function bind() {
       authMsg(friendlyAuthError(e))
     } }
   const el = $('#email-login')
-  if (el) el.onclick = async () => {
+  const doLogin = async () => {
+    const email = $('#auth-email').value.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { authMsg('Informe um e-mail válido.'); $('#auth-email').focus(); return }
+    if (!$('#auth-password').value) { authMsg('Informe sua senha.'); $('#auth-password').focus(); return }
+    el.disabled = true; el.textContent = 'Entrando…'
     const { error } = await sb.auth.signInWithPassword({
-      email: $('#auth-email').value.trim(), password: $('#auth-password').value })
+      email, password: $('#auth-password').value })
+    el.disabled = false; el.textContent = 'Entrar'
     if (error) authMsg(friendlyAuthError(error))
-    else { toast('Bem-vindo ao PriceLens.AI!'); go('inicio') } }
+    else { offerSavePassword(email, $('#auth-password').value); toast('Bem-vindo ao PriceLens.AI!'); go('inicio') } }
+  const loginForm = $('#login-form')
+  if (loginForm) loginForm.onsubmit = (e) => { e.preventDefault(); doLogin() }
   const es = $('#email-signup')
-  if (es) es.onclick = async () => {
+  const doSignup = async () => {
     const email = $('#signup-email').value.trim()
     const pw = $('#signup-password').value
     const pw2 = $('#signup-password2').value
@@ -3440,15 +4468,20 @@ function bind() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msg('Informe um e-mail válido.'); return }
     if (pw.length < 8) { msg('A senha precisa ter pelo menos 8 caracteres.'); return }
     if (pw !== pw2) { msg('As senhas não conferem. Confira a confirmação.'); return }
+    const fullName = $('#signup-name')?.value.trim() || ''
     const { data, error } = await sb.auth.signUp({ email, password: pw,
-      options: { emailRedirectTo: window.location.origin } })
+      options: { emailRedirectTo: window.location.origin,
+        data: fullName ? { full_name: fullName } : undefined } })
     if (error) msg(friendlyAuthError(error))
-    else if (!data.session) msg('Conta criada! Confirme pelo link enviado ao seu e-mail e depois entre.', true)
-    else { toast('Conta criada! Bem-vindo ao PriceLens.AI.'); go('inicio') } }
+    else if (!data.session) { offerSavePassword(email, pw, fullName); msg('Conta criada! Toque no link do e-mail de confirmação que enviamos para confirmar e já entrar logado.', true) }
+    else { offerSavePassword(email, pw, fullName); toast('Conta criada! Bem-vindo ao PriceLens.AI.'); go('inicio') } }
+  const signupForm = $('#signup-form')
+  if (signupForm) signupForm.onsubmit = (e) => { e.preventDefault(); doSignup() }
   const rp = $('#reset-password')
   if (rp) rp.onclick = async () => {
     const email = $('#auth-email').value.trim()
-    if (!email) { authMsg('Informe seu e-mail acima para recuperar a senha.'); return }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      authMsg('Informe seu e-mail válido acima para recuperar a senha.'); $('#auth-email').focus(); return }
     const { error } = await sb.auth.resetPasswordForEmail(email,
       { redirectTo: window.location.origin })
     authMsg(error ? friendlyAuthError(error) : 'Enviamos o link de recuperação para seu e-mail.', !error) }
@@ -3479,6 +4512,22 @@ function bindMarketForm() {
   }
 }
 function bindNovo() {
+  document.querySelectorAll('[data-queue-review]').forEach((b) => {
+    b.onclick = () => { if (requireAdmin()) openQueueReview(b.dataset.queueReview) }
+  })
+  document.querySelectorAll('[data-queue-discard]').forEach((b) => {
+    b.onclick = async () => {
+      if (!requireAdmin() || !sb) return
+      const { error } = await sb.from('flyer_review_queue')
+        .update({ status: 'discarded', reviewed_at: new Date().toISOString() })
+        .eq('id', b.dataset.queueDiscard)
+      if (error) { toast('Não consegui descartar agora'); return }
+      queueState.items = queueState.items.filter((x) => x.id !== b.dataset.queueDiscard)
+      queueState.newCount = queueState.items.length
+      toast('Folheto descartado da fila. Nada foi publicado.')
+      render()
+    }
+  })
   const drop = $('#drop'), input = $('#file-input')
   if (drop && input) {
     $('#pick-file').onclick = (e) => { e.preventDefault(); input.click() }
@@ -3489,7 +4538,7 @@ function bindNovo() {
     drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles([...e.dataTransfer.files]) }
   }
   const cp = $('#clear-pages')
-  if (cp) cp.onclick = () => { pendingPages = []; review = null; render() }
+  if (cp) cp.onclick = () => { pendingPages = []; review = null; pendingHashDup = null; render() }
   const rf = $('#read-flyer')
   if (rf) rf.onclick = () => {
     if (!requireAdmin()) return
@@ -3559,19 +4608,35 @@ bindReview = function () {
   _bindReview()
   const b = $('#rev-save')
   if (b) { const orig = b.onclick; b.onclick = async () => {
-    showLoading('Salvando folheto e ofertas...')
-    try { orig(); await syncPublic() } finally { hideLoading() }
+    showLoading('Conferindo duplicidades...')
+    try { await orig(); await syncPublic() } finally { hideLoading() }
   } }
 }
 
 ;(async () => {
-  // Deep link das notificações push (/?view=lista, /?view=folhetos).
-  const wanted = new URLSearchParams(location.search).get('view')
-  if (wanted && VIEWS[wanted]) view = wanted
-  pwa.registerSW()
-  await load()
-  render()
-  await initSupabase()
-  await pwa.refresh()
-  render()
+  try {
+    // Deep link das notificações push (/?view=lista, /?view=folhetos).
+    const wanted = new URLSearchParams(location.search).get('view')
+    if (wanted && VIEWS[wanted]) view = wanted
+    else { try { if (sessionStorage.getItem('pricelens-visitor')) view = 'inicio' } catch {} }
+    pwa.registerSW()
+    await load()
+    render()
+    await initSupabase()
+    await pwa.refresh()
+    render()
+    // Volta do checkout da assinatura no Mercado Pago (?apoio=assinatura):
+    // abre o apoio já reconciliando o status com o Mercado Pago.
+    if (new URLSearchParams(location.search).get('apoio') === 'assinatura') {
+      history.replaceState(null, '', location.pathname)
+      openSupportModal()
+      setTimeout(() => loadMySubscriptionInto(
+        document.querySelector('#my-subscription'), { refresh: true }), 600)
+      toast('Voltou do Mercado Pago: conferindo sua assinatura…')
+    }
+    news.checkOnLogin(); refreshNewsDot()
+  } catch (e) {
+    console.error('boot falhou', e)
+    if (!window.__pricelensBooted) render()
+  }
 })()

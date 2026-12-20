@@ -65,6 +65,43 @@ export async function getContribution(reference) {
   return Array.isArray(rows) ? rows[0] || null : null
 }
 
+export async function getContributionByProviderPaymentId(providerPaymentId) {
+  const rows = await supaFetch(
+    `support_contributions?provider_payment_id=eq.${encodeURIComponent(providerPaymentId)}&select=*&limit=1`)
+  return Array.isArray(rows) ? rows[0] || null : null
+}
+
+// ---------- assinaturas mensais (preapproval sem plano) ----------
+export async function insertSubscription(row) {
+  const rows = await supaFetch('support_subscriptions', {
+    method: 'POST', body: row, prefer: 'return=representation',
+  })
+  return Array.isArray(rows) ? rows[0] : rows
+}
+
+export async function updateSubscription(id, patch) {
+  const rows = await supaFetch(
+    `support_subscriptions?id=eq.${encodeURIComponent(id)}`,
+    { method: 'PATCH', body: patch, prefer: 'return=representation' })
+  return Array.isArray(rows) ? rows[0] : rows
+}
+
+async function getSubscriptionBy(column, value) {
+  if (!value) return null
+  const rows = await supaFetch(
+    `support_subscriptions?${column}=eq.${encodeURIComponent(value)}&select=*&limit=1`)
+  return Array.isArray(rows) ? rows[0] || null : null
+}
+export const getSubscriptionById = (id) => getSubscriptionBy('id', id)
+export const getSubscriptionByReference = (ref) => getSubscriptionBy('external_reference', ref)
+export const getSubscriptionByProviderId = (id) => getSubscriptionBy('provider_subscription_id', id)
+
+export async function listUserSubscriptions(userId) {
+  const rows = await supaFetch(
+    `support_subscriptions?user_id=eq.${encodeURIComponent(userId)}&select=*&order=created_at.desc&limit=10`)
+  return Array.isArray(rows) ? rows : []
+}
+
 export async function mpFetch(path, { method = 'GET', body, idempotencyKey } = {}) {
   const c = supportConfig()
   const headers = {
@@ -187,6 +224,17 @@ export async function fetchAndSyncOrder(orderId) {
 // sobrescreve o ID da order (ORD...) já guardado.
 export async function syncPayment(payment) {
   const reference = String(payment?.external_reference || '')
+  // Pagamento de assinatura: a external_reference é a da assinatura e se
+  // repete todo mês — nunca pode cair no fluxo Pix (sobrescreveria a
+  // mesma linha). Cada cobrança vira uma contribuição própria.
+  const byProvider = payment?.id
+    ? await getContributionByProviderPaymentId(String(payment.id)).catch(() => null) : null
+  if (byProvider?.kind === 'subscription') {
+    return applyPaymentToContribution(byProvider, payment)
+  }
+  const subscription = reference
+    ? await getSubscriptionByReference(reference).catch(() => null) : null
+  if (subscription) return syncSubscriptionPayment(subscription, payment)
   if (!reference) return null
   const gross = money(payment.transaction_amount)
   const { net, fee } = extractNetFee(payment, gross)
@@ -244,7 +292,7 @@ export function validWebhookSignature(req, dataId) {
 
 // Se a pessoa está logada no PriceLens.AI, vincula o apoio à conta dela.
 // Token inválido/expirado não bloqueia: o apoio segue anônimo.
-export async function optionalUserId(req) {
+export async function authenticatedUser(req) {
   const c = supportConfig()
   const auth = req.headers.authorization || ''
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : ''
@@ -256,8 +304,45 @@ export async function optionalUserId(req) {
     })
     if (!r.ok) return null
     const user = await r.json()
-    return user?.id || null
+    return user?.id ? { id: user.id, email: user.email || '' } : null
   } catch { return null }
+}
+
+export async function optionalUserId(req) {
+  return (await authenticatedUser(req))?.id || null
+}
+
+// Resumo sanitizado de erro do Mercado Pago (só códigos/mensagens do
+// provedor, sem segredos nem dados pessoais) para log/diagnóstico.
+export function mpErrorSummary(data) {
+  const clean = (v) => String(v ?? '')
+    .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '[email]')
+    .replace(/\b\d{6,}\b/g, '[num]')
+    .slice(0, 160)
+  const parts = []
+  const push = (code, message) => {
+    const text = [clean(code), clean(message)].filter(Boolean).join(': ')
+    if (text && !parts.includes(text)) parts.push(text)
+  }
+  if (Array.isArray(data?.errors)) {
+    for (const e of data.errors.slice(0, 5)) {
+      if (typeof e === 'string') push('', e)
+      else {
+        push(e?.code || e?.error || e?.type, e?.message || e?.description)
+        const details = Array.isArray(e?.details) ? e.details : [e?.details, e?.property, e?.path]
+        for (const d of details) if (d) push('', typeof d === 'string' ? d : JSON.stringify(d))
+      }
+    }
+  }
+  if (Array.isArray(data?.cause)) {
+    for (const c of data.cause.slice(0, 5)) {
+      if (typeof c === 'string') push('', c)
+      else push(c?.code, c?.description || c?.message)
+    }
+  }
+  push(data?.error, data?.message)
+  push('', data?.status_detail)
+  return parts.join(' | ').slice(0, 400)
 }
 
 export const publicContribution = (row) => row && ({
@@ -267,4 +352,218 @@ export const publicContribution = (row) => row && ({
   netAmount: row.net_amount === null || row.net_amount === undefined ? null : Number(row.net_amount),
   approvedAt: row.approved_at || null,
   expiresAt: row.expires_at || null,
+})
+
+// ---------- sincronização de assinatura/cobrança recorrente ----------
+// Fonte da verdade é sempre a API do Mercado Pago (GET /preapproval/{id},
+// GET /authorized_payments/{id}, GET /v1/payments/{id}); o webhook só
+// avisa que algo mudou. Cada cobrança mensal vira UMA contribuição
+// (kind='subscription') com external_reference determinística, então
+// webhook repetido, reconciliação e evento payment nunca duplicam no
+// contador/barrinhas/ranking/selos.
+
+const SUBSCRIPTION_STATUS_MAP = {
+  pending: 'pending', authorized: 'authorized', paused: 'paused',
+  cancelled: 'cancelled', canceled: 'cancelled',
+}
+
+export async function syncPreapproval(preapproval, { reconcileCharges = true } = {}) {
+  if (!preapproval?.id) return null
+  let subscription = await getSubscriptionByProviderId(String(preapproval.id)).catch(() => null)
+  if (!subscription && preapproval.external_reference) {
+    subscription = await getSubscriptionByReference(String(preapproval.external_reference)).catch(() => null)
+  }
+  if (!subscription) return null
+  const status = SUBSCRIPTION_STATUS_MAP[preapproval.status] || subscription.status
+  const amount = money(preapproval.auto_recurring?.transaction_amount)
+  const patch = {
+    provider_subscription_id: String(preapproval.id),
+    provider_status: String(preapproval.status || ''),
+    status,
+    last_synced_at: new Date().toISOString(),
+  }
+  if (amount && amount >= 1 && amount <= 500) patch.amount = amount
+  if (preapproval.next_payment_date) patch.next_payment_date = preapproval.next_payment_date
+  if (preapproval.init_point) patch.checkout_url = String(preapproval.init_point)
+  if (status === 'cancelled' && !subscription.cancelled_at) {
+    patch.cancelled_at = preapproval.last_modified || new Date().toISOString()
+  }
+  subscription = await updateSubscription(subscription.id, patch).catch(() => subscription) || subscription
+  if (reconcileCharges && status !== 'pending') {
+    const { ok, data } = await mpFetch(
+      `/authorized_payments/search?preapproval_id=${encodeURIComponent(preapproval.id)}&limit=50`)
+      .catch(() => ({ ok: false, data: null }))
+    const charges = ok && Array.isArray(data?.results) ? data.results : []
+    for (const charge of charges) {
+      await syncAuthorizedPayment(charge).catch(() => null)
+    }
+    subscription = await getSubscriptionById(subscription.id).catch(() => subscription) || subscription
+  }
+  return subscription
+}
+
+export async function fetchAndSyncPreapproval(preapprovalId) {
+  const { ok, status, data } = await mpFetch(`/preapproval/${encodeURIComponent(preapprovalId)}`)
+  if (!ok || !data) {
+    console.error('support mp get preapproval error', status)
+    return null
+  }
+  return syncPreapproval(data)
+}
+
+async function applyPaymentToContribution(row, payment) {
+  const gross = money(payment.transaction_amount)
+  const { net, fee } = extractNetFee(payment, gross)
+  const patch = {
+    provider_status: String(payment.status || ''),
+    provider_status_detail: String(payment.status_detail || ''),
+    status: LEGACY_STATUS_MAP[payment.status] || 'pending',
+  }
+  if (payment.id) patch.provider_payment_id = String(payment.id)
+  if (gross) patch.amount = gross
+  if (net !== undefined && net !== null) patch.net_amount = net
+  if (fee !== undefined && fee !== null) patch.fee_amount = fee
+  if (patch.status === 'approved') {
+    patch.approved_at = payment.date_approved || row.approved_at || new Date().toISOString()
+  }
+  return applySync(row.external_reference, patch)
+}
+
+async function upsertSubscriptionContribution(subscription, reference, fields) {
+  const existing = await getContribution(reference).catch(() => null)
+  if (existing) {
+    const patch = { ...fields }
+    if (patch.net_amount === undefined && existing.net_amount != null) delete patch.net_amount
+    if (patch.fee_amount === undefined && existing.fee_amount != null) delete patch.fee_amount
+    if (patch.status === 'approved' && existing.approved_at) patch.approved_at = existing.approved_at
+    return updateContribution(reference, patch)
+  }
+  try {
+    return await insertContribution({
+      user_id: subscription.user_id,
+      supporter_name: subscription.supporter_name,
+      supporter_email: subscription.supporter_email,
+      message: subscription.message || '',
+      public_display: subscription.display_mode !== 'anon',
+      display_mode: subscription.display_mode || 'anon',
+      kind: 'subscription',
+      subscription_id: subscription.id,
+      external_reference: reference,
+      ...fields,
+    })
+  } catch {
+    // Corrida entre webhook e reconciliação: a linha já nasceu, atualiza.
+    const raced = await getContribution(reference).catch(() => null)
+    if (raced) return updateContribution(reference, fields)
+    throw new Error('subscription_contribution_failed')
+  }
+}
+
+// Cobrança recorrente (authorized_payment/fatura da assinatura).
+export async function syncAuthorizedPayment(charge, knownPayment = null) {
+  if (!charge?.id || !charge?.preapproval_id) return null
+  let subscription = await getSubscriptionByProviderId(String(charge.preapproval_id)).catch(() => null)
+  if (!subscription) {
+    const { ok, data } = await mpFetch(`/preapproval/${encodeURIComponent(charge.preapproval_id)}`)
+      .catch(() => ({ ok: false, data: null }))
+    if (ok && data) subscription = await syncPreapproval(data, { reconcileCharges: false }).catch(() => null)
+  }
+  if (!subscription) return null
+
+  const summary = charge.payment || {}
+  let payment = knownPayment
+  if (!payment && summary.id) {
+    const got = await mpFetch(`/v1/payments/${encodeURIComponent(summary.id)}`)
+      .catch(() => ({ ok: false, data: null }))
+    if (got.ok && got.data) payment = got.data
+  }
+  const paymentStatus = String(payment?.status || summary.status || '')
+  const gross = money(payment?.transaction_amount ?? charge.transaction_amount) || Number(subscription.amount)
+  const { net, fee } = payment ? extractNetFee(payment, gross) : {}
+  const status = paymentStatus
+    ? (LEGACY_STATUS_MAP[paymentStatus] || 'pending')
+    : 'pending' // scheduled/recycling: ainda vai cobrar/repetir
+  const fields = {
+    amount: gross,
+    status,
+    provider_authorized_payment_id: String(charge.id),
+    provider_status: paymentStatus || String(charge.status || ''),
+    provider_status_detail: String(payment?.status_detail || summary.status_detail
+      || charge.rejection_code || ''),
+  }
+  const paymentId = payment?.id || summary.id
+  if (paymentId) fields.provider_payment_id = String(paymentId)
+  if (net !== undefined && net !== null) fields.net_amount = net
+  if (fee !== undefined && fee !== null) fields.fee_amount = fee
+  if (status === 'approved') {
+    fields.approved_at = payment?.date_approved || charge.debit_date || new Date().toISOString()
+  }
+  const row = await upsertSubscriptionContribution(
+    subscription, `subscription:${subscription.id}:${charge.id}`, fields)
+
+  await updateSubscription(subscription.id, {
+    last_payment_status: fields.provider_status,
+    last_payment_status_detail: fields.provider_status_detail,
+    last_payment_at: fields.approved_at || charge.debit_date || charge.last_modified || null,
+    last_synced_at: new Date().toISOString(),
+  }).catch(() => null)
+  return row
+}
+
+export async function fetchAndSyncAuthorizedPayment(chargeId) {
+  const { ok, status, data } = await mpFetch(`/authorized_payments/${encodeURIComponent(chargeId)}`)
+  if (!ok || !data) {
+    console.error('support mp get authorized payment error', status)
+    return null
+  }
+  return syncAuthorizedPayment(data)
+}
+
+// Evento payment de uma cobrança recorrente (sem passar pela fatura):
+// tenta achar a fatura pelo payment_id; sem fatura, registra a cobrança
+// direto, também com referência determinística.
+export async function syncSubscriptionPayment(subscription, payment) {
+  if (!subscription || !payment?.id) return null
+  const { ok, data } = await mpFetch(
+    `/authorized_payments/search?payment_id=${encodeURIComponent(payment.id)}&limit=5`)
+    .catch(() => ({ ok: false, data: null }))
+  const charge = ok && Array.isArray(data?.results) ? data.results[0] : null
+  if (charge) return syncAuthorizedPayment(charge, payment)
+  const gross = money(payment.transaction_amount) || Number(subscription.amount)
+  const { net, fee } = extractNetFee(payment, gross)
+  const status = LEGACY_STATUS_MAP[payment.status] || 'pending'
+  const fields = {
+    amount: gross,
+    status,
+    provider_payment_id: String(payment.id),
+    provider_status: String(payment.status || ''),
+    provider_status_detail: String(payment.status_detail || ''),
+  }
+  if (net !== undefined && net !== null) fields.net_amount = net
+  if (fee !== undefined && fee !== null) fields.fee_amount = fee
+  if (status === 'approved') fields.approved_at = payment.date_approved || new Date().toISOString()
+  const row = await upsertSubscriptionContribution(
+    subscription, `subscription:${subscription.id}:payment:${payment.id}`, fields)
+  await updateSubscription(subscription.id, {
+    last_payment_status: fields.provider_status,
+    last_payment_status_detail: fields.provider_status_detail,
+    last_payment_at: fields.approved_at || payment.date_created || null,
+    last_synced_at: new Date().toISOString(),
+  }).catch(() => null)
+  return row
+}
+
+export const publicSubscription = (row) => row && ({
+  id: row.id,
+  reference: row.external_reference,
+  status: row.status,
+  amount: Number(row.amount),
+  displayMode: row.display_mode || 'anon',
+  checkoutUrl: row.status === 'pending' ? (row.checkout_url || '') : '',
+  nextPaymentDate: row.next_payment_date || null,
+  lastPaymentStatus: row.last_payment_status || '',
+  lastPaymentStatusDetail: row.last_payment_status_detail || '',
+  lastPaymentAt: row.last_payment_at || null,
+  cancelledAt: row.cancelled_at || null,
+  createdAt: row.created_at || null,
 })

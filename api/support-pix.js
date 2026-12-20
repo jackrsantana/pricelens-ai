@@ -66,7 +66,10 @@ export default async function handler(req, res) {
   const name = String(body.name || '').trim().slice(0, 80)
   const email = String(body.email || '').trim().toLowerCase().slice(0, 120)
   const message = String(body.message || '').trim().slice(0, 280)
-  const publicDisplay = body.publicDisplay === true
+  // Como o apoiador quer aparecer no ranking: 'anon' (padrão seguro),
+  // 'first' (só primeiro nome) ou 'full' (nome completo, opt-in explícito).
+  const displayMode = ['anon', 'first', 'full'].includes(body.displayMode)
+    ? body.displayMode : (body.publicDisplay === true ? 'first' : 'anon')
 
   if (!Number.isFinite(amount) || amount < 1 || amount > 500) {
     return res.status(400).json({ error: 'Escolha um valor entre R$ 1,00 e R$ 500,00.' })
@@ -92,7 +95,8 @@ export default async function handler(req, res) {
       supporter_name: name,
       supporter_email: email,
       message,
-      public_display: publicDisplay,
+      public_display: displayMode !== 'anon',
+      display_mode: displayMode,
       amount,
       status: 'pending',
       external_reference: reference,
