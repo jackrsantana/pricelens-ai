@@ -12,7 +12,12 @@ uma da outra. A única ponte confiável entre elas é este repositório.
    `jackrsantana/pricelens-ai` e compare com o código local. Se a outra
    conta subiu algo, baixe e atualize o local primeiro (o equivalente ao
    pull), reconciliando qualquer diferença antes de editar. Nunca edite
-   por cima de uma base desatualizada.
+   por cima de uma base desatualizada. O critério é o commit (SHA) e a
+   comparação de conteúdo, nunca só o horário do commit: horário diz
+   quando algo foi enviado, não sobre qual versão o trabalho foi feito,
+   e um envio mais recente pode carregar código mais antigo por cima de
+   um conserto novo. Horário serve como alarme de atividade recente,
+   não como prova de quem está na frente.
 3. **Uma conta por vez** na mesma área do código. Se houver sinal de
    trabalho recente da outra conta nos mesmos arquivos, pare e avise o
    Jackson em vez de sobrescrever.
