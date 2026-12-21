@@ -723,8 +723,15 @@ export function createInstagramStudio(ctx) {
           <textarea id="studio-gemini-prompt" rows="18">${esc(st.geminiPrompt)}</textarea>
           <div class="community-actions" style="margin-top:10px">
             <button class="btn narrow" id="studio-copy-prompt">Copiar prompt para o Gemini</button>
+            <button class="btn ghost narrow" id="studio-download-kit">⬇️ Baixar kit de referências</button>
             <button class="btn ghost narrow" id="studio-regen-prompt">Regerar prompt</button>
           </div>
+          <p class="small muted">O kit baixa as duas imagens já nomeadas na ordem de anexar:
+            <b>1-layout-aprovado.jpg</b> e <b>2-mascote-${esc((MASCOT_NAME[st.mascot] || 'Lupi').toLowerCase())}.jpg</b>.
+            <b>Atalho permanente:</b> crie um <b>Gem</b> no Gemini com as instruções fixas do prompt
+            (molde travado + identidade do mascote) e as duas referências anexadas uma única vez;
+            depois é só colar o prompt do dia. Mesmo no Gem, se a arte divergir, reanexe as
+            referências na conversa — memória de conversa não garante fidelidade.</p>
         </div>
         <div class="card" style="margin-top:14px">
           <h3 style="margin-top:0">Itens deste Top (${items.length})</h3>
@@ -902,6 +909,32 @@ export function createInstagramStudio(ctx) {
     if (newBanner) newBanner.onchange = () => { st.promptNewBanner = newBanner.checked; st.promptDirty = false; rerender() }
     const promptTa = document.querySelector('#studio-gemini-prompt')
     if (promptTa) promptTa.oninput = () => { st.geminiPrompt = promptTa.value; st.promptDirty = true }
+    const kitBtn = document.querySelector('#studio-download-kit')
+    if (kitBtn) kitBtn.onclick = async () => {
+      const files = [
+        ['/studio-ref-layout.jpg', '1-layout-aprovado.jpg'],
+        [`/studio-mascote-${st.mascot}.jpg`, `2-mascote-${(MASCOT_NAME[st.mascot] || 'Lupi').toLowerCase()}.jpg`],
+      ]
+      kitBtn.disabled = true
+      try {
+        for (const [url, name] of files) {
+          const res = await fetch(url)
+          if (!res.ok) throw new Error(url)
+          const blob = await res.blob()
+          const a = document.createElement('a')
+          a.href = URL.createObjectURL(blob)
+          a.download = name
+          document.body.appendChild(a)
+          a.click()
+          a.remove()
+          setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+          await new Promise((r) => setTimeout(r, 600))
+        }
+        toast('Kit baixado: anexe 1-layout e 2-mascote no Gemini, nessa ordem ✨')
+      } catch {
+        toast('Não consegui baixar o kit agora — tente de novo em instantes')
+      } finally { kitBtn.disabled = false }
+    }
     const regenPrompt = document.querySelector('#studio-regen-prompt')
     if (regenPrompt) regenPrompt.onclick = () => { st.promptDirty = false; rerender(); toast('Prompt regerado com os dados atuais do Top') }
     const copyPrompt = document.querySelector('#studio-copy-prompt')

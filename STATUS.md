@@ -19,10 +19,13 @@ Quem subir código atualiza este arquivo no mesmo push.
   mascote, texto entre aspas verbatim, padrão único de card com/sem
   desconto, selo IA sempre no canto superior direito da imagem, frase
   repetida fora dos cards e checklist final de conferência dentro do
-  prompt. Tela do Estúdio instrui anexar as duas imagens nesta ordem.
+  prompt. Tela do Estúdio instrui anexar as duas imagens nesta ordem,
+  com botão "Baixar kit de referências" (public/studio-ref-layout.jpg +
+  public/studio-mascote-{lupi,faro,olivia}.jpg, assets/*.b64) e atalho
+  de Gem com referências fixas (reanexar se divergir).
   Novidade audiência admin.
 - **Arquivos tocados:** `src/instagram-studio.js`, `src/changelog.js`,
-  `STATUS.md`
+  `STATUS.md`, `assets/studio-*.b64.part*`
 - **Teste pendente de Jackson:** gerar o próximo Top no Gemini com os
   dois anexos e conferir horário, mascote sem acessório novo e cards
   no padrão. Validação aqui: prompt gerado em teste local + build;
