@@ -156,8 +156,13 @@ export function createInstagramStudio(ctx) {
     const lastPub = new Map()
     for (const r of published) if (!lastPub.has(r.key) || r.at > lastPub.get(r.key).at) lastPub.set(r.key, r)
     return ctx.getOffers()
-      .map((o) => ({ o, disc: discountPct(o), valid: normalizeValidity(o.validUntil, o.createdAt) }))
-      .filter((r) => !r.valid || r.valid >= base)
+      .map((o) => ({ o, disc: discountPct(o), valid: normalizeValidity(o.validUntil, o.createdAt),
+        condition: String(o.condition ?? o.condicao ?? '').trim(),
+        alert: String(o.alert ?? o.alerta ?? '').trim() }))
+      // Peso/quantidade não especificado: fora do Top (quantidade sem sentido).
+      // Preço com condição: só entra com a condição escrita no card/prompt,
+      // nunca como avulso e sem economia de comparação (groups já exclui).
+      .filter((r) => !r.alert && (!r.valid || r.valid >= base))
       .map((r) => {
         const g = groupByOffer.get(r.o.id)
         const verdict = priceVerdict(r.o)
@@ -581,6 +586,7 @@ export function createInstagramStudio(ctx) {
       ]
       if (r.o.oldPrice > r.o.price) bits.push(`de ${money(r.o.oldPrice)} por ${money(r.o.price)} (-${Math.round(r.disc)}%)`)
       else bits.push(`preço: ${money(r.o.price)} (sem preço anterior no folheto, não inventar)`)
+      if (r.condition) bits.push(`CONDIÇÃO OBRIGATÓRIA NO CARD, em destaque junto do preço: "${r.condition}" — este preço NÃO é avulso; nunca apresentar sem a condição`)
       if (r.badge) bits.push(`selo do card: "${r.badge}"`)
       if (r.why) bits.push(`linha extra do critério: "${r.why}"`)
       bits.push('imagem do produto ilustrativa gerada, com selo "IA" no canto do card')
@@ -600,6 +606,7 @@ export function createInstagramStudio(ctx) {
       '- Marca e quantidade menores, padronizadas, abaixo do nome do produto; números centralizados nos selos e medalhas.',
       '- Selo "IA" pequeno só nas imagens ilustrativas de produto.',
       ...(items.some((r) => !r.valid) ? ['- Há item(ns) cujo folheto NÃO especifica data de vigência/validade: nesses cards escreva "validade não especificada no folheto" no lugar da data — nunca inventar validade.'] : []),
+      ...(items.some((r) => r.condition) ? ['- Há item(ns) com PREÇO CONDICIONADO (pack/clube): a condição indicada em cada item tem que aparecer no card, junto do preço, sem exceção — preço condicionado nunca pode parecer preço avulso.'] : []),
       '- Mascote inteiro, sem nenhum corte, com margem das bordas.',
       '',
       'CONTEÚDO DESTA EDIÇÃO:',
@@ -671,7 +678,7 @@ export function createInstagramStudio(ctx) {
         <div class="card" style="margin-top:14px">
           <h3 style="margin-top:0">Itens deste Top (${items.length})</h3>
           ${items.length ? items.map((r, i) => `<p style="margin:.45em 0"><b>${i + 1}. ${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
-            — ${money(r.o.price)} <span class="muted small">${esc(marketName(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · ⚠️ validade não especificada no folheto'} · ${esc(r.why || '')} · score ${r.opp?.total ?? ''}/100</span></p>`).join('')
+            — ${money(r.o.price)}${r.condition ? ` <span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''} <span class="muted small">${esc(marketName(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · ⚠️ validade não especificada no folheto'} · ${esc(r.why || '')} · score ${r.opp?.total ?? ''}/100</span></p>`).join('')
           : '<p class="small muted">Nenhum item elegível nessa modalidade hoje — troque o critério ou cadastre folhetos novos.</p>'}
         </div>
         <div class="card" style="margin-top:14px">

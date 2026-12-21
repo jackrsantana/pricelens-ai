@@ -21,6 +21,8 @@ Responda SOMENTE com JSON válido, neste formato exato:
       "unit": "kg|g|L|ml|un",
       "price": 8.99,
       "oldPrice": 11.99,
+      "condicao": "condição impressa do preço ou \"\"",
+      "alerta": "incerteza de peso/quantidade ou \"\"",
       "box_2d": [0, 0, 0, 0]
     }
   ]
@@ -33,6 +35,8 @@ Regras:
 - qty e unit são da embalagem anunciada (500g = qty 500 unit g; 2 litros = qty 2 unit L; dúzia de ovos = qty 12 unit un).
 - price é o preço promocional atual, número em reais com ponto decimal (8.99), sem "R$".
 - oldPrice é o preço anterior impresso ("de R$ 11,99 por R$ 8,99", preço riscado/menor ao lado do promocional), também número com ponto decimal e maior que price. Se o folheto NÃO mostrar preço anterior, use null — nunca invente nem estime oldPrice.
+- condicao: se o preço só vale numa condição impressa (só no pack/multipack/fardo, preço por unidade dentro do pack, clube de descontos/fidelidade, leve X pague Y, a partir de N unidades, só no Pix/dinheiro), transcreva a condição de forma curta e fiel (ex.: "preço por lata só no pack com 18", "preço no clube de descontos"). Sem condição impressa, use "". Nunca apresente preço condicionado como se fosse avulso.
+- alerta: se o peso/quantidade NÃO estiver impresso, variar por tamanho/sabor (ex.: fralda M70/G60/XG50, bala 80/90g) ou estiver ambíguo (peso drenado x líquido), descreva curto (ex.: "peso não especificado no folheto", "quantidade varia por tamanho: M70/G60/XG50/XXG50"). Nesse caso NÃO invente qty: use qty 1, unit "un" e o alerta explica. Sem incerteza, use "".
 - box_2d é a caixa aproximada da oferta na página no formato [ymin, xmin, ymax, xmax], com valores de 0 a 1000.
 - Datas de validade: converta para AAAA-MM-DD. Se o folheto mostrar só dia/mês, use o ano da data de hoje informada abaixo. Nunca use ano passado para uma oferta vigente.`
 
@@ -86,6 +90,8 @@ function mapAiOffers(list) {
       unit: ['kg', 'g', 'L', 'ml', 'un'].includes(o.unit) ? o.unit : 'un',
       price: o.price,
       oldPrice: o.oldPrice && o.oldPrice > o.price ? o.oldPrice : null,
+      condition: String(o.condicao ?? o.condition ?? '').trim().slice(0, 160),
+      alert: String(o.alerta ?? o.alert ?? '').trim().slice(0, 200),
       ...normalizeBox(o),
     }))
 }

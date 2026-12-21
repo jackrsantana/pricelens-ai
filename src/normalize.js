@@ -141,5 +141,7 @@ export function normalizeOffer(o) {
     price: Number(o.price) || 0,
     oldPrice: Number(o.oldPrice ?? o.old_price) > Number(o.price)
       ? Number(o.oldPrice ?? o.old_price) : null,
+    condition: String(o.condition ?? o.condicao ?? '').trim(),
+    alert: String(o.alert ?? o.alerta ?? '').trim(),
   }
 }

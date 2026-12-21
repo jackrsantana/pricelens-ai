@@ -18,6 +18,24 @@
 
 export const CHANGELOG = [
   {
+    id: 'condicao-preco-visivel-2026-12-21',
+    audience: 'todos',
+    at: '2026-12-21T05:35:00-03:00',
+    when: '21/12 · de madrugada',
+    icon: '🏷️',
+    title: 'Preço com condição agora aparece com a condição',
+    desc: 'Tem preço de folheto que só vale no pack, no multipack ou no clube de descontos — e tem produto sem peso impresso no folheto. Agora essas ofertas mostram a condição ou o alerta bem visíveis no card e ficam fora da comparação de produto avulso, para ninguém comparar lata do pack com lata avulsa achando que é o mesmo preço. Oferta falsa aqui não passa: se o folheto não especifica, o PriceLens.AI diz que não especifica, sem inventar peso nem condição.',
+  },
+  {
+    id: 'salvaguarda-fila-lote-2026-12-21',
+    audience: 'admin',
+    at: '2026-12-21T05:35:00-03:00',
+    when: '21/12 · de madrugada',
+    icon: '🛡️',
+    title: 'Salvaguarda: folheto com item para conferir não entra em lote',
+    desc: 'A leitura com IA agora sinaliza condição de preço (pack/clube/leve X pague Y) e alerta de peso/quantidade (não impresso ou variável por tamanho). Na fila da vigia, folheto sinalizado ganha selo laranja com o motivo de cada item, a caixinha do lote fica desabilitada e a confirmação do lote lista o que foi barrado e por quê — ele só publica pela revisão individual, com os itens destacados no topo e campos Condição/Alerta editáveis em cada linha. Folheto limpo continua indo em lote normalmente. No Estúdio, preço condicionado só entra no Top com a condição escrita no card, e item sem peso especificado fica fora.',
+  },
+  {
     id: 'precos-apoio-quadros-iguais-2026-12-21',
     audience: 'todos',
     at: '2026-12-21T06:30:00-03:00',

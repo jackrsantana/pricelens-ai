@@ -1008,3 +1008,7 @@ revoke all on function public.my_supporter_status() from public;
 grant execute on function public.my_supporter_status() to authenticated, service_role;
 
 notify pgrst, 'reload schema';
+
+-- Condição/alerta da oferta (21/12/2026): ver offer-condition-alert.sql
+alter table public.offers add column if not exists condition text not null default '';
+alter table public.offers add column if not exists alert text not null default '';
