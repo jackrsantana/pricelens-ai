@@ -145,3 +145,58 @@ export function normalizeOffer(o) {
     alert: String(o.alert ?? o.alerta ?? '').trim(),
   }
 }
+
+// Desagrupamento (21/12, pedido de Jackson): mercado agrupa produtos
+// diferentes na mesma oferta/preço ("Ameixa BJ 500g ou Cereja BJ 250g").
+// Cada produto vira oferta própria, mesmo preço/antigo/condição e MESMO
+// box/recorte da oferta-mãe — sem gerar imagem nova. Só desagrupa quando
+// cada parte é identificável; se escapar, o alerta de agrupamento fica
+// (salvaguarda: fora do lote/comparação até revisão individual).
+const GROUP_ALERT = /agrup|alternativ|mesma oferta|produtos diferentes/i
+function parseGroupedPart(part, fallback) {
+  let text = String(part || '').replace(/\s+/g, ' ').trim()
+  if (!/[A-Za-zÀ-ÿ]{3}/.test(text)) return null
+  let qty = null, unit = ''
+  const m = text.match(/(\d+(?:[.,]\d+)?)\s*(kg|g|gr|ml|l|lt|un)\b/i)
+    || text.match(/\b(kg|g|ml|l|un)\b/i)
+  if (m) {
+    if (/^\d/.test(m[0])) { qty = Number(m[1].replace(',', '.')); unit = m[2].toLowerCase() }
+    else { qty = 1; unit = m[1].toLowerCase() }
+    text = text.replace(m[0], ' ').replace(/\s+/g, ' ').trim()
+  }
+  if (!text || !/[A-Za-zÀ-ÿ]{3}/.test(text)) return null
+  if (unit === 'gr') unit = 'g'
+  if (unit === 'lt') unit = 'L'
+  if (unit === 'l') unit = 'L'
+  return { name: text, qty: qty ?? fallback.qty, unit: unit || fallback.unit,
+    explicitQty: qty !== null }
+}
+export function splitGroupedOffer(o) {
+  const product = String(o?.product || '').trim()
+  const alert = String(o?.alert ?? o?.alerta ?? '').trim()
+  if (!/\bou\b/i.test(product) && !GROUP_ALERT.test(alert)) return [o]
+  // "A, B ou C" e "A ou B ou C": 2 a 4 produtos pelo mesmo preço.
+  const parts = product.split(/\s*,\s*(?=[^,]*\bou\b)|\s+ou\s+/i)
+    .map((p) => p.trim()).filter(Boolean)
+  if (parts.length < 2 || parts.length > 4) return [o]
+  const fallback = { qty: Number(o.qty) || 1, unit: o.unit || 'un' }
+  const parsed = parts.map((p) => parseGroupedPart(p, fallback))
+  // Sem quantidade explícita em nenhuma parte e sem qty útil da mãe:
+  // não inventa peso — mantém sinalizada para revisão individual.
+  // Conservador: só desagrupa sozinho quando CADA parte traz quantidade
+  // própria impressa ("500g ou 250g", "kg ou kg"). "Batata branca ou
+  // roxa" e "pacote almofada ou IQF" são variante do mesmo produto e
+  // ficam como estão; agrupamento sinalizado sem detalhe suficiente
+  // mantém o alerta (revisão individual), sem inventar quantidade.
+  if (parsed.some((p) => !p || !p.explicitQty)) {
+    return GROUP_ALERT.test(alert) ? [o] : [o]
+  }
+  const cleanAlert = GROUP_ALERT.test(alert) ? '' : alert
+  return parsed.map((p) => {
+    const { brand } = splitBrand(p.name, o.brand || '')
+    return { ...o, product: p.name, brand: brand || o.brand || '',
+      qty: p.qty, unit: p.unit, alert: cleanAlert, alerta: cleanAlert }
+  })
+}
+export const expandGroupedOffers = (list) =>
+  (Array.isArray(list) ? list : []).flatMap((o) => splitGroupedOffer(o))

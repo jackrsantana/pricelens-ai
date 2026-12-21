@@ -1,5 +1,5 @@
 import './style.css'
-import { comparisonKey, canonicalProduct, normalizeOffer, norm as normText } from './normalize.js'
+import { comparisonKey, canonicalProduct, normalizeOffer, expandGroupedOffers, norm as normText } from './normalize.js'
 import { parseFlyerLines, parseFlyerText, parseFlyerWords, guessMarketAndValidity, wordsToLines } from './flyer-parse.js'
 import { createInstagramStudio } from './instagram-studio.js'
 import { createPwa } from './pwa.js'
@@ -2938,7 +2938,7 @@ async function publishQueueBatch(ids) {
     showLoading(`Publicando lote… folheto ${batchIdx} de ${items.length} (${q.market_name || 'mercado'})`)
     const pages = (q.pages || []).map((pg, i) => ({ id: pg.id || ('qp' + i), image: pg.image, name: pg.name || ('Página ' + (i + 1)), hash: pg.hash || '' }))
     const rows = []
-    for (const o of q.offers || []) {
+    for (const o of expandGroupedOffers(q.offers || [])) {
       const row = normalizeOffer(o)
       if (!row.product || !(row.price > 0)) continue
       const page = pages[o.pageIndex ?? 0] || pages[0]
@@ -3013,7 +3013,7 @@ async function openQueueReview(id) {
   if (!q) return
   pendingPages = (q.pages || []).map((pg, i) => ({ id: pg.id || ('qp' + i), image: pg.image, name: pg.name || ('Página ' + (i + 1)), hash: pg.hash || '' }))
   const rows = []
-  for (const o of q.offers || []) {
+  for (const o of expandGroupedOffers(q.offers || [])) {
     const page = pendingPages[o.pageIndex ?? 0] || pendingPages[0]
     const crop = page && o.box ? await cropBox(page.image, o.box) : ''
     rows.push({ ...normalizeOffer(o), crop, box: normalizeBox(o.box),
@@ -3313,7 +3313,7 @@ async function readFlyerAI(prog, onlyPageIds = null) {
     addressGuess = addressGuess || out.address || ''
     validFrom = validFrom || normalizeValidity(out.validFrom, todayISO())
     validGuess = validGuess || normalizeValidity(out.validUntil, todayISO())
-    for (const o of out.offers || []) {
+    for (const o of expandGroupedOffers(out.offers || [])) {
       const crop = await cropBox(page.image, o.box)
       rows.push({ ...normalizeOffer(o), crop, box: normalizeBox(o.box), boxInvalid: !!o.boxInvalid || !normalizeBox(o.box), pageId: page.id, validUntil: '' })
     }
@@ -4233,7 +4233,7 @@ async function loadQueue() {
     .eq('status', 'pending').order('created_at', { ascending: false })
   queueState = error
     ? { status: 'error', items: [], newCount: queueState.newCount }
-    : { status: 'ready', items: data || [], newCount: (data || []).length }
+    : { status: 'ready', items: (data || []).map((q) => ({ ...q, offers: expandGroupedOffers(q.offers || []) })), newCount: (data || []).length }
   render()
 }
 const loadAdminCounts = () => Promise.all([loadSuggestionCount(), loadReportCount(), loadQueueCount()])

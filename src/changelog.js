@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'desagrupar-ofertas-2026-12-21',
+    audience: 'admin',
+    at: '2026-12-21T13:45:00-03:00',
+    when: '21/12 · à tarde',
+    icon: '🍇',
+    title: 'Produto agrupado no folheto vira oferta separada',
+    desc: 'Mercado adora juntar produtos diferentes na mesma oferta e preço — tipo "Ameixa BJ 500g ou Cereja BJ 250g por R$ 7,99". Agora a leitura com IA já devolve uma oferta para cada produto (2, 3 ou até 4), cada uma com seu tipo, quantidade e marca, mesmo preço e o mesmo recorte da imagem do folheto, sem gerar imagem nova. Se algum agrupamento escapar da leitura, o sistema desagrupa ao abrir a fila, a revisão ou o lote; o que não der para separar com segurança continua sinalizado, fora do lote, para revisão individual. Oferta desagrupada entra na comparação normalmente, cada produto contra o seu igual.',
+  },
+  {
     id: 'estudio-prompt-molde-travado-2026-12-21',
     audience: 'admin',
     at: '2026-12-21T06:08:00-03:00',

@@ -4,32 +4,24 @@ Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
 
 - **Última conta que trabalhou:** pricelens (pricelens.ai@gmail.com, a principal)
-- **Quando:** 2026-12-21 de manhã (quinta entrega)
-- **O que mudou:** prompt do Estúdio Instagram refeito para fidelidade
-  ao molde. Jackson relatou que o Gemini cortou informações, alterou o
-  mascote (Olívia ganhou capelo de formatura) e o horário não teve o
-  destaque esperado. Diagnóstico no código: o prompt mandava "linha
-  extra do critério" em cada card (frase repetida da cesta), o selo de
-  alguns critérios era o próprio preço (etiqueta laranja duplicada nos
-  itens sem de/por) e não havia trava de identidade nem de molde.
-  Novo prompt: duas imagens anexadas (1 = arte aprovada como template
-  travado, só trocam título/subtítulo com data+HORÁRIO/selo/mascote/
-  ofertas; 2 = folha turnaround oficial do mascote, vista de frente),
-  identidade travada com traços oficiais e proibições explícitas por
-  mascote, texto entre aspas verbatim, padrão único de card com/sem
-  desconto, selo IA sempre no canto superior direito da imagem, frase
-  repetida fora dos cards e checklist final de conferência dentro do
-  prompt. Tela do Estúdio instrui anexar as duas imagens nesta ordem,
-  com botão "Baixar kit de referências" (public/studio-ref-layout.jpg +
-  public/studio-mascote-{lupi,faro,olivia}.jpg, assets/*.b64) e atalho
-  de Gem com referências fixas (reanexar se divergir).
-  Novidade audiência admin.
-- **Arquivos tocados:** `src/instagram-studio.js`, `src/changelog.js`,
-  `STATUS.md`, `assets/studio-*.b64.part*`
-- **Teste pendente de Jackson:** gerar o próximo Top no Gemini com os
-  dois anexos e conferir horário, mascote sem acessório novo e cards
-  no padrão. Validação aqui: prompt gerado em teste local + build;
-  sem aparelho real. Prompt reduz variação, não garante pixel a pixel.
+- **Quando:** 2026-12-21 à tarde
+- **O que mudou:** desagrupamento de ofertas (pedido de Jackson): mercado
+  que junta 2-4 produtos diferentes na mesma oferta/preço (ex.: "Ameixa
+  BJ 500g ou Cereja BJ 250g") agora gera uma oferta separada por produto,
+  mesmo preço/antigo e MESMO box/recorte da imagem, sem gerar imagem.
+  Prompt de extração instrui a IA a devolver já desagrupado; se escapar,
+  `expandGroupedOffers` (src/normalize.js) desagrupa ao carregar a fila,
+  abrir revisão, publicar em lote e ler com IA — conservador: só separa
+  sozinho quando cada parte traz quantidade própria; variante do mesmo
+  produto ("batata branca ou roxa") não separa; agrupamento sinalizado
+  sem detalhe mantém alerta e fica fora do lote. Novidade admin.
+  Fila: ABC Hortifruti 21-24/12 desagrupado na fila (16 -> 19 ofertas,
+  0 sinalizadas), nada publicado.
+- **Arquivos tocados:** `api/extract-flyer.js`, `src/normalize.js`,
+  `src/main.js`, `src/changelog.js`, `STATUS.md`
+- **Teste pendente de Jackson:** revisar o ABC Hortifruti na fila (19
+  ofertas, irmãs com mesmo recorte) e conferir no próximo folheto
+  agrupado se a leitura já vem separada.
 - **Vercel conectada ao GitHub** desde 2026-12-20: push na `main`
   publica sozinho. Deploy manual não é o caminho.
 - **Espaço PriceLens.AI no Muse excluído** na conta principal em
