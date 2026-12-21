@@ -17,14 +17,18 @@
       /* Tela de abertura: nunca tela preta enquanto o app carrega. */
       body{margin:0;background:#0a0a0a;color:#f5f5f0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
       .boot-splash{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;box-sizing:border-box}
-      .boot-splash img{width:110px;height:110px;object-fit:contain;animation:bootBounce .55s ease-in-out infinite alternate}
+      .boot-splash img{width:110px;height:110px;object-fit:contain}
+      .boot-splash .boot-anim{width:150px;height:150px;object-fit:contain;padding:8px;box-sizing:border-box;border-radius:22px;background:#000}
+      .boot-skeleton{display:grid;grid-template-columns:repeat(3,minmax(70px,120px));gap:10px;width:min(420px,100%);margin-top:6px}
+      .boot-skeleton span{height:64px;border-radius:14px;background:linear-gradient(100deg,#1b1b1b 40%,#2c2c2c 50%,#1b1b1b 60%);background-size:200% 100%;animation:bootShimmer 1.3s linear infinite}
+      .boot-skeleton span.wide{grid-column:span 3;height:44px}
+      @keyframes bootShimmer{from{background-position:180% 0}to{background-position:-20% 0}}
       .boot-splash b{font-size:1.35rem}
       .boot-splash p{margin:0;color:#b8b8ae;line-height:1.5;max-width:420px}
       .boot-splash .boot-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
       .boot-splash button{font:inherit;font-weight:800;border-radius:14px;padding:12px 18px;cursor:pointer;border:0;background:linear-gradient(135deg,#ffd21f,#ffb300);color:#141000}
       .boot-splash button.ghost{background:#1e1e1e;color:#f5f5f0;border:1px solid #2c2c2c}
-      @keyframes bootBounce{from{transform:translateY(0) rotate(-5deg)}to{transform:translateY(-12px) rotate(5deg)}}
-      @media (prefers-reduced-motion: reduce){.boot-splash img{animation:none}}
+      @media (prefers-reduced-motion: reduce){.boot-skeleton span{animation:none}}
     </style>
     <script>
       // Recuperação de cache: usado pela tela de abertura e pelo app se algo
@@ -59,10 +63,18 @@
   <body>
     <div id="app">
       <div class="boot-splash" role="status" aria-label="Carregando o PriceLens.AI">
-        <img src="/lupi-loading.png" alt="">
+        <video class="boot-anim" src="/anim/lupi-ampliando.mp4" poster="/anim/lupi-ampliando.jpg" autoplay muted loop playsinline aria-hidden="true"></video>
         <b>PriceLens.AI</b>
         <p>Lupi está ampliando os preços na lupa pra você…</p>
+        <div class="boot-skeleton" aria-hidden="true"><span></span><span></span><span></span><span class="wide"></span><span class="wide"></span></div>
       </div>
+      <script>
+        // Reduced-motion: poster estático em vez de vídeo na abertura.
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          var v = document.querySelector('.boot-splash video')
+          if (v) { var img = document.createElement('img'); img.src = '/anim/lupi-ampliando.jpg'; img.alt = ''; img.className = 'boot-anim'; v.replaceWith(img) }
+        }
+      </script>
     </div>
     <noscript><div class="boot-splash"><b>PriceLens.AI</b><p>Ative o JavaScript do navegador para comparar os preços.</p></div></noscript>
     <script type="module" src="/src/main.js"></script>

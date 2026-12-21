@@ -1060,3 +1060,33 @@ button.kpi .num{font-size:clamp(1.25rem,4.5vw,1.75rem)}
 .auth-card .btn{display:block;margin-left:auto;margin-right:auto;padding-left:28px;padding-right:28px}
 
 .pair-grid>*:only-child{grid-column:1/-1}
+
+/* ===== 21/12: botões do Dashboard alinhados + boot sem pipoco ===== */
+/* Botão com ícone: ícone e texto na mesma linha, centrados nos dois eixos,
+   ícone proporcional e perto do texto (antes o SVG caía no topo esquerdo
+   porque .btn não era flex). Vale para qualquer .btn com ícone. */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;text-align:center}
+.btn .ic-svg{width:23px;height:23px;flex:none}
+.dash-actions{align-items:stretch}
+.dash-actions .btn{flex:1 1 0;min-height:54px;margin-top:0}
+@media(max-width:700px){.dash-actions .btn{flex:1 1 100%}}
+/* Abertura: mascote em vídeo de verdade (ação, não imagem balançando) e
+   skeleton no formato dos cards enquanto os dados essenciais chegam. */
+.boot-splash{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;box-sizing:border-box}
+.boot-splash .boot-anim{width:150px;height:150px}
+.boot-splash b{font-size:1.35rem}
+.boot-splash p{margin:0;color:var(--muted);line-height:1.5;max-width:420px}
+.boot-skeleton{display:grid;grid-template-columns:repeat(3,minmax(70px,120px));gap:10px;width:min(420px,100%);margin-top:6px}
+.boot-skeleton span{height:64px;border-radius:14px}
+.boot-skeleton span.wide{grid-column:span 3;height:44px}
+.boot-skeleton span,.skeleton-lines span{background:linear-gradient(100deg,#1b1b1b 40%,#2c2c2c 50%,#1b1b1b 60%);background-size:200% 100%;animation:skeletonShimmer 1.3s linear infinite}
+@keyframes skeletonShimmer{from{background-position:180% 0}to{background-position:-20% 0}}
+.skeleton-lines{display:flex;flex-direction:column;gap:9px;margin-top:14px}
+.skeleton-lines span{height:15px;border-radius:8px}
+.skeleton-lines span:nth-child(2){width:82%}
+.skeleton-lines span:nth-child(3){width:64%}
+.support-loading{min-height:190px}
+.ai-insights{min-height:150px}
+@media (prefers-reduced-motion: reduce){
+  .boot-skeleton span,.skeleton-lines span{animation:none}
+}

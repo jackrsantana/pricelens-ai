@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'abertura-sem-pipoco-botoes-2026-12-21',
+    audience: 'todos',
+    at: '2026-12-21T05:40:00-03:00',
+    when: '21/12 · de madrugada',
+    icon: '🔎',
+    title: 'Abertura sem pipoco e botões alinhados',
+    desc: 'Ao abrir o PriceLens.AI, o Lupi agora aparece animado de verdade, ampliando os preços na lupa, com um esqueleto dos cards enquanto os dados carregam — e a tela só monta quando está tudo pronto, sem informações surgindo aos poucos enquanto você navega. No Dashboard, os botões Enviar folheto e Estúdio: prompt do dia ficaram no mesmo padrão, alinhados, com ícone proporcional coladinho no texto.',
+  },
+  {
     id: 'layout-botoes-performance-2026-12-21',
     audience: 'todos',
     at: '2026-12-21T05:05:00-03:00',

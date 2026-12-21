@@ -875,11 +875,13 @@ function supportGoalsHTML(monthNet) {
     ${groups}
   </div>`
 }
+let supportSummaryCache = null
 function supportSummaryHTML(summary) {
-  if (!summary) return `<div class="support-ranking gold-frame support-loading" role="status">
+  if (!summary) return `<div class="support-ranking gold-frame support-loading" role="status" aria-label="Carregando o contador de apoios">
     <div class="gold-frame-head"><span aria-hidden="true">👑</span>
       <div><b>Maiores apoiadores</b><small>Carregando o contador de apoios… ✨</small></div>
-      <span aria-hidden="true">✨</span></div></div>`
+      <span aria-hidden="true">✨</span></div>
+    <div class="skeleton-lines" aria-hidden="true"><span></span><span></span><span></span></div></div>`
   const recent = Array.isArray(summary.recent_public) ? summary.recent_public : []
   return `
     <div class="support-counter">
@@ -900,7 +902,7 @@ function supportSummaryHTML(summary) {
 function supportersSectionHTML() {
   return `<section class="dash-sec supporters-sec"><h2 class="olivia-head">${mascotAnim('lupi-cofrinho-economia', 'olivia-head-anim')} 👑 Apoiadores em destaque</h2>
     <div class="support-home gold-frame">
-      <div id="support-summary-home">${supportSummaryHTML(null)}</div>
+      <div id="support-summary-home">${supportSummaryHTML(supportSummaryCache)}</div>
       <div class="support-home-actions">
         <button class="btn narrow support-btn" data-community="support">${icon('coracao')} Apoiar o projeto</button>
         <span class="small muted">Pix avulso ou assinatura mensal no cartão, a partir de R$ 1 — cancele quando quiser.</span>
@@ -908,13 +910,21 @@ function supportersSectionHTML() {
     </div>
   </section>`
 }
+async function preloadSupportSummary() {
+  if (supportSummaryCache) return supportSummaryCache
+  try {
+    const r = await fetch('/api/support-summary')
+    const data = await r.json().catch(() => null)
+    if (r.ok && data) supportSummaryCache = data
+  } catch { /* skeleton segura o lugar; nova tentativa ao abrir a tela */ }
+  return supportSummaryCache
+}
 async function loadSupportInto(box) {
   if (!box || box.dataset.loaded) return
   box.dataset.loaded = '1'
   try {
-    const r = await fetch('/api/support-summary')
-    const data = await r.json().catch(() => null)
-    if (!r.ok || !data) throw new Error('summary')
+    const data = supportSummaryCache || await preloadSupportSummary()
+    if (!data) throw new Error('summary')
     box.innerHTML = supportSummaryHTML(data)
   } catch {
     box.innerHTML = '<div class="notice">Não consegui carregar o contador agora — ele volta em instantes.</div>'
@@ -1694,6 +1704,13 @@ function insightsSummary() {
 }
 const hashStr = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) >>> 0; return h.toString(36) }
 function aiInsightsHTML() {
+  if (aiInsightsState.status === 'idle') {
+    try {
+      const cached = JSON.parse(localStorage.getItem('pricelens-ai-insights') || 'null')
+      if (cached?.items?.length && Date.now() - cached.at < 6 * 3600e3)
+        aiInsightsState = { hash: cached.hash || '', status: 'ready', items: cached.items }
+    } catch { /* sem cache: insights locais seguram o lugar */ }
+  }
   const local = insights()
   if (aiInsightsState.status === 'ready' && aiInsightsState.items.length) {
     return `<div class="card ai-insights"><span class="badge info">IA</span>
@@ -1792,8 +1809,8 @@ function vInicio() {
       <span class="kpi-link">Ver folhetos ›</span></button>
   </div>
   ${isAdmin() ? `<div class="dash-actions">
-    <button class="btn narrow" data-go="novo">Enviar folheto</button>
-    <button class="btn ghost narrow" data-go="estudio">${icon('instagram')} Estúdio: prompt do dia</button>
+    <button class="btn narrow dash-action" data-go="novo">${icon('camera')}<span>Enviar folheto</span></button>
+    <button class="btn ghost narrow dash-action" data-go="estudio">${icon('instagram')}<span>Estúdio: prompt do dia</span></button>
   </div>` : ''}
 
   <div class="dash-top">
@@ -3785,6 +3802,17 @@ const SUPA_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
 const supaConfigured = Boolean(SUPA_URL && SUPA_KEY)
 const googleAuthEnabled = import.meta.env.VITE_GOOGLE_AUTH_ENABLED === 'true'
 let sb = null, currentUser = null, currentRole = null, supaError = '', authReady = false
+// Boot sem pipoco: a tela de abertura (mascote animado + skeleton) fica até
+// sessão, perfil e dados essenciais chegarem; só então a tela monta uma vez.
+// Antes, authReady liberava o Dashboard com dados locais e cada chegada
+// (perfil, ofertas, contadores, apoiadores) redesenhava a página na frente
+// do usuário. Mínimo de exibição igual ao loading de troca de telas.
+let dataReady = false
+const bootStartedAt = Date.now()
+const bootMinWait = async () => {
+  const wait = LOADING_MIN_MS() - (Date.now() - bootStartedAt)
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+}
 // PWA instalável + push + avisos (permissão só ao tocar em ativar).
 const pwa = createPwa({ getSb: () => sb, getUser: () => currentUser, getView: () => view, toast, render: () => render(), esc })
 // Dispara o motor de avisos no servidor (dedupe lá evita spam).
@@ -3825,30 +3853,44 @@ function requireLogin() {
   return false
 }
 async function initSupabase() {
-  if (!supaConfigured) { authReady = true; return }
+  if (!supaConfigured) { authReady = true; dataReady = true; return }
   try {
     const { createClient } = await import('@supabase/supabase-js')
     sb = createClient(SUPA_URL, SUPA_KEY)
     const { data } = await sb.auth.getSession()
     currentUser = data.session?.user || null
-    // Sessão conferida: já pode sair da tela de abertura. Logado vai direto
-    // ao Dashboard e só quem realmente não tem sessão vê a landing — sem
-    // esperar perfil/dados remotos (era isso que causava o flash da landing).
     authReady = true
+    // Sem render intermediário: perfil, dados, contadores do admin e o
+    // contador de apoiadores chegam com a abertura ainda na tela.
+    await loadProfile()
+    await Promise.all([loadRemote(), preloadSupportSummary()])
+    await loadAdminCounts()
+    await bootMinWait()
+    dataReady = true
     render()
-    sb.auth.onAuthStateChange(async (_e, session) => {
+    let bootAuthSeen = false
+    sb.auth.onAuthStateChange(async (event, session) => {
+      // O evento inicial repete a sessão que o boot já carregou: ignorar
+      // para não recarregar e redesenhar tudo de novo.
+      if (!bootAuthSeen && (event === 'INITIAL_SESSION' || (session?.user?.id || null) === (currentUser?.id || null))) {
+        bootAuthSeen = true
+        return
+      }
+      bootAuthSeen = true
       currentUser = session?.user || null
       authReady = true
-      render()
-      await loadProfile(); await loadRemote(); await pwa.refresh(); render(); loadAdminCounts(); news.checkOnLogin(); refreshNewsDot()
+      showLoading(currentUser ? 'Entrando...' : 'Saindo...')
+      try {
+        await loadProfile(); await loadRemote(); await pwa.refresh(); await loadAdminCounts()
+      } finally {
+        render(); hideLoading()
+      }
+      news.checkOnLogin(); refreshNewsDot()
     })
-    await loadProfile()
-    render()
-    await loadRemote()
-    loadAdminCounts()
   } catch (e) {
     console.error(e); supaError = 'Não consegui atualizar os preços agora. Mostrando o que já estava carregado.'
-    authReady = true
+    authReady = true; dataReady = true
+    render()
   }
 }
 async function loadProfile() {
@@ -4081,7 +4123,7 @@ async function loadQueue() {
     : { status: 'ready', items: data || [], newCount: (data || []).length }
   render()
 }
-const loadAdminCounts = () => { loadSuggestionCount(); loadReportCount(); loadQueueCount() }
+const loadAdminCounts = () => Promise.all([loadSuggestionCount(), loadReportCount(), loadQueueCount()])
 function adminReportsHTML() {
   if (reportsState.status === 'loading') return '<p class="small muted">Carregando reportes…</p>'
   if (reportsState.status === 'error') return '<p class="small muted">Não consegui carregar os reportes agora.</p>'
@@ -4269,12 +4311,19 @@ function render() {
     // Enquanto a sessão está sendo conferida, nunca mostrar a landing (nem
     // outra tela): só a abertura com o mascote. A landing aparece apenas
     // depois de confirmar que não há sessão; logado vai direto ao painel.
-    if (supaConfigured && !authReady) {
-      $('#app').innerHTML = `<div class="boot-splash" role="status" aria-label="Carregando o PriceLens.AI">
-        <img src="/lupi-loading.png" alt="">
-        <b>PriceLens.AI</b>
-        <p>Lupi está ampliando os preços na lupa pra você…</p>
-      </div>`
+    if (supaConfigured && (!authReady || !dataReady)) {
+      // Não remontar se a abertura já está na tela: remontar reinicia o
+      // vídeo do mascote a cada render do boot.
+      if (!$('#app .boot-splash')) {
+        $('#app').innerHTML = `<div class="boot-splash" role="status" aria-label="Carregando o PriceLens.AI">
+          ${mascotAnim('lupi-ampliando', 'boot-anim')}
+          <b>PriceLens.AI</b>
+          <p>Lupi está ampliando os preços na lupa pra você…</p>
+          <div class="boot-skeleton" aria-hidden="true">
+            <span></span><span></span><span></span><span class="wide"></span><span class="wide"></span>
+          </div>
+        </div>`
+      }
       return
     }
     document.body.classList.toggle('readonly', !isAdmin())
