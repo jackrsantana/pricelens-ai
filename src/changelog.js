@@ -18,6 +18,24 @@
 
 export const CHANGELOG = [
   {
+    id: 'layout-botoes-performance-2026-12-21',
+    audience: 'todos',
+    at: '2026-12-21T05:05:00-03:00',
+    when: '21/12 · de madrugada',
+    icon: '🧩',
+    title: 'Telas mais leves e quadros lado a lado, sem botão gigante',
+    desc: 'Refatoração de layout pedida a partir das fotos do computador: no celular tudo continua empilhado e legível; no computador, quadros vizinhos ficam lado a lado com o mesmo tamanho, sem sobra vazia embaixo. Botão único não ocupa mais a largura inteira da tela — fica no tamanho do conteúdo, centralizado. Grupo de opções (como Foto/PDF, Áudio/texto e Manual) se distribui ocupando a largura toda. A tela Ofertas ganhou um KPI novo, "Vencendo em 48h", ao lado dos outros quatro. E as animações dos mascotes agora pausam quando saem da tela, para a página ficar mais leve e não travar ao trocar de tela.',
+  },
+  {
+    id: 'lote-vigia-estudio-validade-2026-12-21',
+    audience: 'admin',
+    at: '2026-12-21T05:05:00-03:00',
+    when: '21/12 · de madrugada',
+    icon: '🗞️',
+    title: 'Publicar folhetos da vigia em lote e validade explícita no Estúdio',
+    desc: 'Em Cadastrar ofertas, cada folheto da fila ganhou caixinha de seleção: marque os que quer (ou "Selecionar todos") e toque em "Publicar selecionados em lote" — aparece uma confirmação listando mercado, nº de ofertas e validade de cada um antes de publicar qualquer coisa; oferta sem preço fica de fora e folheto com oferta já existente na base é pulado para não duplicar. A revisão individual continua igual. No Estúdio Instagram, quando o folheto não especifica data de vigência/validade, o prompt para o Gemini agora manda escrever no card "validade não especificada no folheto", sem inventar data e sem omitir — e a lista de itens da tela sinaliza com ⚠️.',
+  },
+  {
     id: 'folhetos-layout-relatorio-2026-12-21',
     audience: 'admin',
     at: '2026-12-21T04:35:00-03:00',

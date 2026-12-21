@@ -1017,3 +1017,46 @@ button.kpi .num{font-size:clamp(1.25rem,4.5vw,1.75rem)}
    em vez de virar coluna vertical. */
 .card .row>span{flex:1 1 200px;min-width:min(200px,100%)}
 .card .row>.narrow{flex:0 1 auto;max-width:100%}
+
+/* ---------- Refatoração layout/performance (2026-12-21, fotos do desktop) ----------
+   Critério do Jackson: mobile empilhado legível; web lado a lado com o mesmo
+   tamanho/proporção e sem filete vazio; botão único menor e centralizado;
+   grupo de opções distribuído ocupando a largura toda. */
+/* Par de quadros: mesma altura no web, empilhado no mobile */
+.pair-grid{display:grid;gap:14px;align-items:stretch;margin:14px 0}
+.pair-grid>*{min-width:0;height:100%;margin:0;display:flex;flex-direction:column}
+.pair-grid .btn{margin-top:auto;align-self:flex-start}
+@media(min-width:900px){.pair-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Botão único: menor, centralizado, com respiro — nunca a linha toda */
+.btn.center{display:block;width:auto;max-width:min(440px,100%);
+  margin-left:auto;margin-right:auto;padding-left:28px;padding-right:28px}
+#read-flyer,#parse-text,#man-save,#rev-save{width:auto;max-width:min(440px,100%);
+  display:block;margin-left:auto;margin-right:auto;padding-left:28px;padding-right:28px}
+/* Abas/opções: distribuídas na largura toda, prontas para novas opções */
+.tabs{width:100%}
+.tabs button{flex:1 1 0;min-width:0}
+/* KPIs de Ofertas: 5 lado a lado no web, 2 colunas no mobile */
+.grid.cards.offers-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(min-width:701px){.grid.cards.offers-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:1180px){.grid.cards.offers-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}}
+/* Cadastrar ofertas: fila + upload lado a lado só quando cabe sem espremer */
+.novo-grid{display:grid;gap:14px;align-items:start}
+.novo-grid>*{min-width:0}
+@media(min-width:1280px){
+  .novo-grid.has-queue{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .novo-grid.has-queue .queue-item{grid-template-columns:minmax(0,1fr)}
+  .novo-grid.has-queue .queue-actions{justify-content:flex-start}
+}
+/* Seleção em lote da fila */
+.queue-batch{display:flex;gap:10px;flex-wrap:wrap;align-items:center;
+  border-top:1px solid var(--line);padding-top:12px;margin-top:4px}
+.queue-batch .btn{margin-top:0}
+.queue-check{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+.queue-check input{width:20px;height:20px;margin-top:2px;flex:0 0 auto}
+/* Botão primário nunca exageradamente grande (complemento 21/12):
+   tamanho apropriado ao conteúdo em qualquer tela; grupos de ações
+   distribuídos são a exceção (cada botão ocupa sua célula da grade). */
+.btn{max-width:min(520px,100%)}
+.auth-card .btn{display:block;margin-left:auto;margin-right:auto;padding-left:28px;padding-right:28px}
+
+.pair-grid>*:only-child{grid-column:1/-1}

@@ -5,25 +5,29 @@ Quem subir código atualiza este arquivo no mesmo push.
 
 - **Última conta que trabalhou:** pricelens (pricelens.ai@gmail.com, a principal)
 - **Quando:** 2026-12-21 de madrugada
-- **O que mudou:** tela Folhetos com layout corrigido (print de Jackson:
-  card "Ofertas sem recorte" espremia o texto em coluna vertical no
-  celular; mesmo padrão existia no card da fila em Cadastrar ofertas).
-  Itens de alerta/fila agora empilham no mobile e ficam em colunas no
-  web; cards de folheto com altura igualada na linha e ações embaixo,
-  sem filete vazio. Destaque dos folhetos identificados pela vigia na
-  tela Folhetos (admin), com atalho para revisar em Cadastrar ofertas.
-  Relatório do admin (só admin) em Folhetos: feito/falta/atenção/
-  cobertura derivados dos dados reais, com copiar em texto. Novidade
-  registrada para audiência admin. Antes disso, na mesma madrugada:
-  corrigido o bug dos recortes da vigia (CORS no bucket Supabase) e
-  reprocessar ficou visível em Folhetos/Ofertas.
+- **O que mudou:** refatoração de layout/performance a partir das fotos
+  do desktop de Jackson (21/12 04:51): Ofertas com caixa "sem recorte" e
+  aviso de IA lado a lado no web (empilhado no mobile) e KPI novo
+  "Vencendo em 48h" (5 KPIs; mobile em 2 colunas); Folhetos com destaque
+  da vigia e card sem recorte lado a lado e título deixando claro que a
+  lista mostra todos os folhetos guardados; Cadastrar ofertas com fila e
+  upload lado a lado em tela larga (>=1280px, volta a empilhar sem
+  espremer), abas distribuídas na largura toda e botão único menor e
+  centralizado como padrão compartilhado (nada de botão ocupando a linha
+  toda; grupos de ações distribuídos são a exceção). Revisão em lote da
+  fila da vigia: seleção + confirmação listando o que entra, oferta sem
+  preço fora, folheto duplicado pulado inteiro. Estúdio: prompt manda
+  escrever "validade não especificada no folheto" quando o folheto não
+  informa vigência. Performance: vídeos de mascote pausam fora da tela e
+  preload="none"; groups() uma vez só em Ofertas. Novidades: layout/
+  performance para todos, lote/Estúdio para admin.
 - **Arquivos tocados:** `src/main.js`, `src/style.css`,
-  `src/changelog.js`, `STATUS.md`
-- **Teste pendente de Jackson:** abrir Folhetos no celular e conferir
-  o card laranja legível, o destaque da vigia e o relatório; tocar em
-  "Reprocessar recortes das imagens" do Serve Mais (23 recortes devem
-  voltar) e revisar os folhetos da fila (Segunda do Super SSV,
-  Gramari, Paranaíba, Brothers e Camargos) conferindo os recortes.
+  `src/instagram-studio.js`, `src/changelog.js`, `STATUS.md`
+- **Teste pendente de Jackson:** conferir Ofertas/Folhetos/Cadastrar
+  ofertas no desktop e no celular (pares lado a lado, botão "Ler ofertas
+  do folheto" menor), testar o lote da fila com folheto descartável ou
+  revisar os 5 um a um, reprocessar recortes do Serve Mais, e dizer se a
+  troca de página parou de travar e se as animações ficaram no ritmo.
 - **Vercel conectada ao GitHub** desde 2026-12-20: push na `main`
   publica sozinho. Deploy manual não é o caminho.
 - **Espaço PriceLens.AI no Muse excluído** na conta principal em

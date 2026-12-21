@@ -577,7 +577,7 @@ export function createInstagramStudio(ctx) {
       const bits = [
         `${i + 1}${medal}. ${r.o.product}${r.o.brand ? ' ' + r.o.brand : ''} — ${r.o.qty}${r.o.unit}`,
         `mercado: ${marketName(r.o.marketId)}`,
-        r.valid ? `válido até ${fmtDate(r.valid)}` : 'sem validade informada no folheto (não inventar data)',
+        r.valid ? `válido até ${fmtDate(r.valid)}` : 'VALIDADE NÃO ESPECIFICADA NO FOLHETO: o folheto deste mercado não informa data de vigência/validade — escreva no card exatamente "validade não especificada no folheto", não invente data e não omita essa informação',
       ]
       if (r.o.oldPrice > r.o.price) bits.push(`de ${money(r.o.oldPrice)} por ${money(r.o.price)} (-${Math.round(r.disc)}%)`)
       else bits.push(`preço: ${money(r.o.price)} (sem preço anterior no folheto, não inventar)`)
@@ -599,6 +599,7 @@ export function createInstagramStudio(ctx) {
       '- Preços, descontos, mercados, quantidades e validades EXATAMENTE como listados abaixo: não inventar, não arredondar, não trocar nenhum número.',
       '- Marca e quantidade menores, padronizadas, abaixo do nome do produto; números centralizados nos selos e medalhas.',
       '- Selo "IA" pequeno só nas imagens ilustrativas de produto.',
+      ...(items.some((r) => !r.valid) ? ['- Há item(ns) cujo folheto NÃO especifica data de vigência/validade: nesses cards escreva "validade não especificada no folheto" no lugar da data — nunca inventar validade.'] : []),
       '- Mascote inteiro, sem nenhum corte, com margem das bordas.',
       '',
       'CONTEÚDO DESTA EDIÇÃO:',
@@ -652,7 +653,7 @@ export function createInstagramStudio(ctx) {
         <div class="card" style="margin-top:14px">
           <h3 style="margin-top:0">Itens deste Top (${items.length})</h3>
           ${items.length ? items.map((r, i) => `<p style="margin:.45em 0"><b>${i + 1}. ${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
-            — ${money(r.o.price)} <span class="muted small">${esc(marketName(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · sem validade informada'} · ${esc(r.why || '')} · score ${r.opp?.total ?? ''}/100</span></p>`).join('')
+            — ${money(r.o.price)} <span class="muted small">${esc(marketName(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · ⚠️ validade não especificada no folheto'} · ${esc(r.why || '')} · score ${r.opp?.total ?? ''}/100</span></p>`).join('')
           : '<p class="small muted">Nenhum item elegível nessa modalidade hoje — troque o critério ou cadastre folhetos novos.</p>'}
         </div>
         <div class="card" style="margin-top:14px">

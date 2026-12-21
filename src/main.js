@@ -319,7 +319,7 @@ const LOADING_MIN_MS = () => reducedMotion() ? 400 : 1800 // mínimo ~1,8s visí
 // fluido por contexto; com prefers-reduced-motion vira o poster estático.
 function mascotAnim(name, cls = '') {
   if (reducedMotion()) return `<img class="${cls}" src="/anim/${name}.jpg" alt="">`
-  return `<video class="mascot-video ${cls}" src="/anim/${name}.mp4" poster="/anim/${name}.jpg" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>`
+  return `<video class="mascot-video ${cls}" src="/anim/${name}.mp4" poster="/anim/${name}.jpg" autoplay muted loop playsinline preload="none" aria-hidden="true"></video>`
 }
 const LOADING_MASCOTS = [
   { anims: ['lupi-ampliando', 'lupi-comemorando', 'lupi-acenando', 'lupi-etiqueta-brilhando', 'lupi-aviso-preco', 'lupi-cofrinho-economia', 'lupi-mapa-mercados'], img: '/lupi-loading.png', cls: 'lupi-zoom', role: 'Lupi · o anfitrião 🔎',
@@ -628,7 +628,7 @@ function openSuggestModal(preset = {}) {
     <input id="sug-website" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"
       style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
     <div id="sug-msg"></div>
-    <button class="btn" id="sug-send" style="width:100%">Enviar sugestão</button>
+    <button class="btn center" id="sug-send">Enviar sugestão</button>
     <p class="small muted">Sem spam: usamos seu contato só para falar desta sugestão.</p>`)
   const msg = (text, ok = false) => {
     const el = modal.querySelector('#sug-msg')
@@ -799,7 +799,7 @@ function celebrateSupport(amountText) {
     ${reducedMotion()
       ? '<img class="celebrate-trio" src="/trio-festa.webp" alt="Lupi, Faro e Olívia festejando">'
       : `<video class="celebrate-trio" src="/trio-festa.mp4" poster="/trio-festa.webp"
-      autoplay muted loop playsinline preload="metadata"
+      autoplay muted loop playsinline preload="none"
       aria-label="Lupi, Faro e Olívia festejando"></video>`}
     <h2>🎉 Apoio confirmado!</h2>
     <p>Recebemos <b>${esc(amountText)}</b>. Obrigado por manter o PriceLens.AI no ar! 💛</p>
@@ -1054,7 +1054,7 @@ function openSupportModal() {
       <input id="support-website" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"
         style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
       <div id="support-msg"></div>
-      <button class="btn support-btn" id="support-generate" style="width:100%">Gerar Pix de apoio</button>
+      <button class="btn support-btn center" id="support-generate">Gerar Pix de apoio</button>
       <p class="small muted" id="support-payment-note">Pagamento via Mercado Pago, direto nesta tela. No seu banco, o recebedor aparece com o nome do responsável pelo projeto — confira antes de confirmar. Apoiar é voluntário e não muda o preço de nada nos mercados.</p>
     </div>
     ${fallbackChannel}
@@ -1290,7 +1290,7 @@ function openReportOfferModal(offerId) {
     <label>Detalhes (opcional)</label>
     <textarea id="rep-details" rows="3" maxlength="1000" placeholder="Ex.: no folheto está R$ 8,99, aqui aparece R$ 9,99."></textarea>
     <div id="rep-msg"></div>
-    <button class="btn" id="rep-send" style="width:100%">Enviar alerta para revisão</button>`)
+    <button class="btn center" id="rep-send">Enviar alerta para revisão</button>`)
   const msg = (text, ok = false) => {
     const el = modal.querySelector('#rep-msg')
     if (el) el.innerHTML = `<div class="notice ${ok ? 'ok' : 'err'}">${esc(text)}</div>`
@@ -1418,7 +1418,7 @@ function vLanding() {
   const valid = S.offers.filter(isValid).length
   const anim = (name) => window.matchMedia('(prefers-reduced-motion: reduce)').matches
     ? `<img src="/anim/${name}.jpg" alt="">`
-    : `<video src="/anim/${name}.mp4" poster="/anim/${name}.jpg" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>`
+    : `<video src="/anim/${name}.mp4" poster="/anim/${name}.jpg" autoplay muted loop playsinline preload="none" aria-hidden="true"></video>`
   return `<div class="landing">
     <div class="landing-hero">
       <img class="landing-logo" src="/logo.webp" alt="PriceLens.AI">
@@ -1591,7 +1591,8 @@ function dashboardChartsHTML(valid, comp, wins, catSaving, byCat) {
 function vInicioVisitante() {
   const valid = S.offers.filter(isValid)
   const comp = comparedGroups()
-  const gmap = new Map(groups(true).map((g) => [groupKey(g.best), g]))
+  const gradeGroups = groups(true)
+  const gmap = new Map(gradeGroups.map((g) => [groupKey(g.best), g]))
   const featured = dedupeOffers([...valid].sort((a, b) => {
     const ga = gmap.get(groupKey(a)), gb = gmap.get(groupKey(b))
     const sa = Math.max(ga && ga.markets >= 2 ? ga.savingPct : 0, realDiscountPct(a))
@@ -2009,17 +2010,21 @@ function vOfertas() {
   return `
   <h1>Ofertas</h1>
   <p class="muted">Todas as ofertas cadastradas, com o recorte do folheto, o preço por unidade e a economia de cada uma.</p>
-  ${isAdmin() && S.offers.some((o) => o.flyerId && !o.crop) ? `<div class="card" style="border-color:var(--orange)">
-    <h3 style="margin-top:0">✂️ ${S.offers.filter((o) => o.flyerId && !o.crop).length} oferta(s) sem recorte de imagem</h3>
-    <p class="small muted">São ofertas já publicadas cuja foto recortada do produto não foi gerada (ex.: folheto que veio da vigia). Dá para reprocessar a partir das páginas guardadas, sem reler o folheto.</p>
-    <button class="btn" data-go="folhetos" style="min-height:48px">Ir para Folhetos e reprocessar recortes ›</button>
-  </div>` : ''}
-  ${aiDisclaimerHTML()}
-  <div class="grid cards">
+  ${isAdmin() && S.offers.some((o) => o.flyerId && !o.crop) ? `<div class="pair-grid">
+    <div class="card" style="border-color:var(--orange)">
+      <h3 style="margin-top:0">✂️ ${S.offers.filter((o) => o.flyerId && !o.crop).length} oferta(s) sem recorte de imagem</h3>
+      <p class="small muted">São ofertas já publicadas cuja foto recortada do produto não foi gerada (ex.: folheto que veio da vigia). Dá para reprocessar a partir das páginas guardadas, sem reler o folheto.</p>
+      <button class="btn" data-go="folhetos" style="min-height:48px">Ir para Folhetos e reprocessar recortes ›</button>
+    </div>
+    ${aiDisclaimerHTML()}
+  </div>` : aiDisclaimerHTML()}
+  <div class="grid cards offers-kpis">
     ${stat('Ofertas no total', S.offers.length, `em ${S.markets.length} mercado(s) de São Gotardo`, 'todas')}
     ${stat('Vigentes', valid.length, 'entrando no comparativo e na lista agora', 'vigentes')}
     ${stat('Vencidas', expired.length, 'fora das contas até atualizar o folheto', 'vencidas')}
-    ${stat('Produtos na grade', groups(true).length, 'produto + quantidade, independente da marca', 'grade')}
+    ${stat('Produtos na grade', gradeGroups.length, 'produto + quantidade, independente da marca', 'grade')}
+    ${(() => { const in48 = valid.filter((o) => { const v = normalizeValidity(o.validUntil, o.createdAt); return v && v <= new Date(Date.parse(todayISO() + 'T12:00:00Z') + 2 * 864e5).toISOString().slice(0, 10) }).length
+      return stat('Vencendo em 48h', in48, in48 ? 'aproveite ou renove o folheto' : 'nenhuma oferta vigente vencendo', 'validade') })()}
   </div>
   <label>Buscar produto ou marca</label>
   <input id="offers-q" placeholder="Ex.: leite, arroz..." value="${esc(ui.offersQ)}">
@@ -2389,8 +2394,9 @@ function vFolhetos() {
   const stat = (lbl, num, sub) => `<div class="card"><div class="lbl">${lbl}</div><div class="num">${num}</div><div class="lbl">${sub}</div></div>`
   return `
   <h1>Folhetos enviados</h1>
-  <p class="muted">Cada foto ou página de PDF com as suas ofertas, o mercado associado e a validade. Toque na imagem para ampliar.</p>
+  <p class="muted">Todos os <b>${S.flyers.length} folheto(s) guardado(s)</b> no PriceLens.AI estão listados abaixo (use a busca/filtro para estreitar). Cada foto ou página de PDF com as suas ofertas, o mercado associado e a validade. Toque na imagem para ampliar.</p>
   ${isAdmin() ? '<button class="btn" data-go="novo" style="max-width:340px">+ Enviar folheto</button>' : ''}
+  <div class="pair-grid">
   ${queueHighlightHTML()}
   ${isAdmin() ? (() => {
     const missing = S.flyers.map((f) => ({ f, n: S.offers.filter((o) => o.flyerId === f.id && !o.crop).length })).filter((x) => x.n > 0)
@@ -2404,6 +2410,7 @@ function vFolhetos() {
       </div>`).join('')}
     </div>`
   })() : ''}
+  </div>
   <div class="grid cards" style="margin-top:14px">
     ${stat('Folhetos guardados', S.flyers.length, 'fotos e páginas de PDF')}
     ${stat('Ofertas vindas de folheto', S.offers.filter((o) => o.flyerId).length, 'salvas a partir das leituras')}
@@ -2808,6 +2815,53 @@ let pendingPages = []      // {id, image, name}
 let review = null          // {rows:[{product,brand,qty,unit,price,crop,pageId,validUntil}], marketGuess, addressGuess, validGuess}
 let ocrBusy = false
 
+let queueSelected = new Set()
+async function publishQueueBatch(ids) {
+  if (!requireAdmin() || !sb) return
+  const items = queueState.items.filter((q) => ids.includes(q.id))
+  if (!items.length) { toast('Selecione ao menos um folheto da fila'); return }
+  const summary = items.map((q) => `• ${q.market_name || 'Mercado não identificado'} — ${(q.offers || []).filter((o) => Number(o.price) > 0).length} oferta(s) com preço, ${q.valid_until ? 'válido até ' + fmtDate(q.valid_until) : 'SEM validade lida'}`).join('\n')
+  if (!confirm(`Publicar ${items.length} folheto(s) em lote, do jeito que a vigia extraiu (sem revisão item a item)?\n\n${summary}\n\nOferta sem preço fica de fora. Folheto com ofertas já existentes na base é pulado inteiro para não duplicar. Nada entra sem este seu OK.`)) return
+  let published = 0, offersSaved = 0; const skipped = []
+  for (const q of items) {
+    const pages = (q.pages || []).map((pg, i) => ({ id: pg.id || ('qp' + i), image: pg.image, name: pg.name || ('Página ' + (i + 1)), hash: pg.hash || '' }))
+    const rows = []
+    for (const o of q.offers || []) {
+      const row = normalizeOffer(o)
+      if (!row.product || !(row.price > 0)) continue
+      const page = pages[o.pageIndex ?? 0] || pages[0]
+      const crop = page && o.box ? await cropBox(page.image, o.box) : ''
+      rows.push({ ...row, crop, box: normalizeBox(o.box), pageId: page?.id || '', validUntil: '' })
+      if (rows.length % 8 === 0) await new Promise((r) => setTimeout(r, 0)) // respiro p/ não travar a tela
+    }
+    if (!rows.length) { skipped.push(`${q.market_name || 'mercado'} (nenhuma oferta com preço)`); continue }
+    let market = S.markets.find((m) => m.id === q.market_id) ||
+      S.markets.find((m) => norm(m.name) === norm(q.market_name || ''))
+    if (market && analyzeDuplicates(rows, market.id, q.valid_until || '').exact.length) {
+      skipped.push(`${q.market_name} (já tem oferta igual na base — revise individualmente)`); continue
+    }
+    if (!market) { market = { id: uid(), name: q.market_name || 'Mercado', address: q.address || '', lat: null, lng: null }; S.markets.push(market) }
+    const flyerId = uid()
+    const newOffers = rows.map((r) => ({ id: uid(), ...r, marketId: market.id, flyerId,
+      validUntil: q.valid_until || '', createdAt: new Date().toISOString() }))
+    S.flyers.unshift({ id: flyerId, marketId: market.id, title: pages[0]?.name || 'Folheto da vigia',
+      validFrom: q.valid_from || todayISO(), validUntil: q.valid_until || '', addressRead: q.address || '',
+      pages: pages.map((pg) => ({ id: pg.id, image: pg.image, name: pg.name, hash: pg.hash || '',
+        boxes: Object.fromEntries(newOffers.filter((o) => o.pageId === pg.id && o.box).map((o) => [o.id, o.box])) })),
+      createdAt: new Date().toISOString() })
+    S.offers.push(...newOffers)
+    await sb.from('flyer_review_queue').update({ status: 'approved', reviewed_at: new Date().toISOString() }).eq('id', q.id)
+    queueState.items = queueState.items.filter((x) => x.id !== q.id)
+    queueSelected.delete(q.id)
+    published++; offersSaved += newOffers.length
+  }
+  queueState.newCount = queueState.items.length
+  if (published) await syncPublic()
+  render()
+  toast(published ? `${published} folheto(s) publicado(s) em lote · ${offersSaved} oferta(s)${skipped.length ? ` · pulado(s): ${skipped.join('; ')}` : ''}`
+    : `Nada publicado. Pulado(s): ${skipped.join('; ')}`,
+    { title: published ? 'Lote publicado ✓' : 'Lote sem publicação', duration: 15000 })
+}
 function queueHTML() {
   if (!isAdmin()) return ''
   if (queueState.status === 'idle') { loadQueue(); return '' }
@@ -2818,13 +2872,21 @@ function queueHTML() {
     <p class="small muted">A vigia identificou folheto novo nos mercados monitorados, baixou as páginas e já extraiu as ofertas com recorte de imagem. <b>Nada foi publicado.</b><br>
     <b>Seu passo:</b> 1) toque em <b>Revisar e publicar</b> · 2) confira produto, preço e recorte de cada oferta · 3) toque em <b>Salvar ofertas revisadas</b>. Só aí entra no PriceLens.AI.</p>
     ${queueState.items.map((q) => `<div class="queue-item">
+      <label class="queue-check"><input type="checkbox" data-queue-check="${q.id}" ${queueSelected.has(q.id) ? 'checked' : ''}>
       <span><b>${esc(q.market_name || 'Mercado não identificado')}</b><br>
       <span class="small muted">${(q.offers || []).length} oferta(s) extraída(s)${q.valid_until ? ' · válido até ' + fmtDate(q.valid_until) : ' · sem validade lida'} · ${(q.pages || []).length} página(s)</span><br>
-      <a class="small" href="${esc(q.source_url)}" target="_blank" rel="noopener">Ver post original ›</a></span>
+      <a class="small" href="${esc(q.source_url)}" target="_blank" rel="noopener">Ver post original ›</a></span></label>
       <span class="queue-actions">
         <button class="btn" data-queue-review="${q.id}" style="min-height:48px">Revisar e publicar ›</button>
         <button class="btn ghost small" data-queue-discard="${q.id}">Descartar</button>
       </span></div>`).join('')}
+    ${queueState.items.length > 1 ? `<div class="queue-batch">
+      <label class="check narrow" style="margin:0"><input type="checkbox" id="queue-check-all"
+        ${queueState.items.every((q) => queueSelected.has(q.id)) ? 'checked' : ''}> Selecionar todos</label>
+      <button class="btn" id="queue-publish-batch" ${queueSelected.size ? '' : 'disabled'} style="min-height:48px">
+        Publicar selecionados em lote (${queueSelected.size})</button>
+      <span class="small muted">Lote publica do jeito que a vigia extraiu, com confirmação antes. Na dúvida, revise um a um.</span>
+    </div>` : ''}
   </div>`
 }
 async function openQueueReview(id) {
@@ -2849,16 +2911,21 @@ async function openQueueReview(id) {
     semRecorte ? { title: '⚠️ Recorte faltando', duration: 15000 } : undefined)
 }
 function vNovo() {
+  const queue = queueHTML()
   return `
   <h1>Cadastrar ofertas</h1>
-  ${queueHTML()}
-  <p class="muted">Do folheto, da sua voz ou na mão... o PriceLens.AI faz o resto.</p>
-  <div class="tabs">
-    <button class="${ui.newTab === 'foto' ? 'on' : ''}" data-new-tab="foto">${icon('foto')} Foto / PDF</button>
-    <button class="${ui.newTab === 'audio' ? 'on' : ''}" data-new-tab="audio">${icon('mic')} Áudio / texto</button>
-    <button class="${ui.newTab === 'manual' ? 'on' : ''}" data-new-tab="manual">${icon('lapis')} Manual</button>
+  <div class="novo-grid ${queue ? 'has-queue' : ''}">
+    ${queue}
+    <div>
+      <p class="muted">Do folheto, da sua voz ou na mão... o PriceLens.AI faz o resto.</p>
+      <div class="tabs">
+        <button class="${ui.newTab === 'foto' ? 'on' : ''}" data-new-tab="foto">${icon('foto')} Foto / PDF</button>
+        <button class="${ui.newTab === 'audio' ? 'on' : ''}" data-new-tab="audio">${icon('mic')} Áudio / texto</button>
+        <button class="${ui.newTab === 'manual' ? 'on' : ''}" data-new-tab="manual">${icon('lapis')} Manual</button>
+      </div>
+      ${ui.newTab === 'foto' ? vNovoFoto() : ui.newTab === 'audio' ? vNovoAudio() : vNovoManual()}
+    </div>
   </div>
-  ${ui.newTab === 'foto' ? vNovoFoto() : ui.newTab === 'audio' ? vNovoAudio() : vNovoManual()}
   <div id="review-out">${review ? reviewHTML() : ''}</div>`
 }
 function marketSelect(id, selected = '') {
@@ -4223,6 +4290,7 @@ function render() {
     window.__pricelensBooted = true
     bind()
     setupInfinite()
+    setupVideoVisibility()
     requestAnimationFrame(centerActiveNav)
   } catch (e) {
     // Nunca tela preta: se algo quebrar ao montar a tela, mostra recuperação.
@@ -4242,6 +4310,22 @@ function render() {
       if (btn) btn.onclick = () => window.__pricelensClearCache?.()
     }
   }
+}
+// Performance: animação fora da tela pausa (não gasta CPU/bateria nem trava
+// a troca de página); volta a tocar ao entrar na tela. Reduced-motion já
+// troca vídeo por poster nas funções de mascote.
+let videoObserver = null
+function setupVideoVisibility() {
+  if (videoObserver) videoObserver.disconnect()
+  const videos = document.querySelectorAll('video[autoplay]')
+  if (!videos.length || !('IntersectionObserver' in window)) return
+  videoObserver = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (e.isIntersecting) e.target.play?.().catch(() => {})
+      else e.target.pause?.()
+    }
+  }, { threshold: 0.15 })
+  videos.forEach((v) => videoObserver.observe(v))
 }
 function addToList(offerId) {
   if (supaConfigured && !requireLogin()) return
@@ -4370,6 +4454,7 @@ function bind() {
   document.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { ui.offersMode = b.dataset.mode; ui.offersLimit = OFFERS_BATCH; render() } })
   document.querySelectorAll('[data-stat]').forEach((b) => { b.onclick = () => {
     ui.onlyValid = b.dataset.stat !== 'todas' && b.dataset.stat !== 'vencidas'
+    if (b.dataset.stat === 'validade') ui.offersSort = 'validade'
     if (b.dataset.stat === 'grade') go('melhores'); else render() } })
   // folhetos
   const fq = $('#flyer-q'); if (fq) fq.oninput = () => { ui.flyerQ = fq.value; render(); const n = $('#flyer-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length) }
@@ -4686,6 +4771,15 @@ function bindNovo() {
   document.querySelectorAll('[data-queue-review]').forEach((b) => {
     b.onclick = () => { if (requireAdmin()) openQueueReview(b.dataset.queueReview) }
   })
+  document.querySelectorAll('[data-queue-check]').forEach((c) => {
+    c.onchange = () => { c.checked ? queueSelected.add(c.dataset.queueCheck) : queueSelected.delete(c.dataset.queueCheck); render() }
+  })
+  const qAll = $('#queue-check-all')
+  if (qAll) qAll.onchange = () => {
+    queueSelected = qAll.checked ? new Set(queueState.items.map((q) => q.id)) : new Set(); render()
+  }
+  const qBatch = $('#queue-publish-batch')
+  if (qBatch) qBatch.onclick = () => publishQueueBatch([...queueSelected])
   document.querySelectorAll('[data-queue-discard]').forEach((b) => {
     b.onclick = async () => {
       if (!requireAdmin() || !sb) return
