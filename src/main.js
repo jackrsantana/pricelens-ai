@@ -111,16 +111,27 @@ const fmtDate = (iso) => { const d = dateOnly(iso); return d ? d.split('-').reve
 const marketName = (id) => S.markets.find((m) => m.id === id)?.name || 'Mercado removido'
 // A IA às vezes lê o ano errado no folheto (ex.: 2024 em vez de 2026) e a oferta
 // nasce "vencida". Se a validade está muito antes da data de cadastro, o ano foi
-// lido errado: sobe o ano até ficar plausível. Validade vazia = vigente.
+// lido errado: sobe o ano até ficar plausível. Mas folheto antigo importado de
+// propósito (histórico) tem validade no passado de verdade: só sobe o ano se o
+// resultado ficar perto da data de referência (até 45 dias depois dela). Se
+// subir jogaria a validade para longe no futuro, preserva a data original.
+// Validade vazia = vigente.
 function normalizeValidity(iso, refISO) {
   let d = dateOnly(iso); if (!d) return ''
   const ref = dateOnly(refISO) || todayISO()
   const refMs = Date.parse(ref + 'T12:00:00Z')
   for (let i = 0; i < 4 && Date.parse(d + 'T12:00:00Z') < refMs - 45 * 864e5; i++) {
-    const [y, m, dd] = d.split('-'); d = `${Number(y) + 1}-${m}-${dd}`
+    const [y, m, dd] = d.split('-')
+    const cand = `${Number(y) + 1}-${m}-${dd}`
+    if (Date.parse(cand + 'T12:00:00Z') > refMs + 45 * 864e5) break
+    d = cand
   }
   return d
 }
+// Folheto histórico: validade já passou. Ao salvar, a data de cadastro das
+// ofertas/folheto passa a ser o início da vigência, para o histórico de preços
+// ficar na época certa e a validade não ser "corrigida" depois.
+const isHistoricalValidity = (validUntil) => !!validUntil && validUntil < todayISO()
 function sanitizeStateDates() {
   for (const o of S.offers) o.validUntil = normalizeValidity(o.validUntil, o.createdAt)
   for (const f of S.flyers) {
@@ -3500,6 +3511,7 @@ function reviewHTML() {
     <input id="rev-address" value="${esc(r.addressGuess || '')}" placeholder="Rua, número, bairro">
     <label>Validade das ofertas</label>
     <input id="rev-valid" type="date" value="${esc(r.validGuess || '')}">
+    ${isHistoricalValidity(r.validGuess) ? `<div class="notice">🗂️ <b>Folheto histórico</b>: a validade (${fmtDate(r.validFrom)} a ${fmtDate(r.validGuess)}) já passou. Ao salvar, as ofertas entram só no histórico de preços, com a data da época, e não aparecem como vigentes.</div>` : ''}
     <div class="review-row review-head small muted" style="margin-top:14px">
       <span>Produto (tipo, sem marca)</span><span>Marca</span><span>Qtd</span><span>Un.</span><span>Preço antigo</span><span>Preço atual</span><span></span></div>
     <div id="rev-rows">
@@ -3619,16 +3631,19 @@ function bindReview() {
       }
     }
     let flyerId = ''
-    const newOffers = rows.map((r) => ({ id: uid(), ...r, marketId, validUntil,
-      createdAt: new Date().toISOString() }))
+    const historical = isHistoricalValidity(validUntil)
+    const createdAt = historical
+      ? `${review.validFrom || validUntil}T12:00:00.000Z`
+      : new Date().toISOString()
+    const newOffers = rows.map((r) => ({ id: uid(), ...r, marketId, validUntil, createdAt }))
     if (review.source === 'folheto' && pendingPages.length) {
       flyerId = uid()
       S.flyers.unshift({ id: flyerId, marketId, title: pendingPages[0].name,
-        validFrom: review.validFrom || todayISO(), validUntil, addressRead: address,
+        validFrom: review.validFrom || (historical ? validUntil : todayISO()), validUntil, addressRead: address,
         pages: pendingPages.map((p) => ({ id: p.id, image: p.image, name: p.name, hash: p.hash || '',
           boxes: Object.fromEntries(newOffers
             .filter((o) => o.pageId === p.id && o.box).map((o) => [o.id, o.box])) })),
-        createdAt: new Date().toISOString() })
+        createdAt })
     }
     for (const o of newOffers) S.offers.push({ ...o, flyerId })
     const skipped = allRows.length - allRows.filter((r) => r.product && r.price > 0).length
