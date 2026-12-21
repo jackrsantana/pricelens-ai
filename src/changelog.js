@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'link-post-original-2026-12-21',
+    audience: 'admin',
+    at: '2026-12-21T14:45:00-03:00',
+    when: '21/12 · à tarde',
+    icon: '🔗',
+    title: 'Link "Ver post original" não quebra mais',
+    desc: 'Folheto que veio de imagem (sem postagem no Instagram) tinha a origem gravada como um nome solto, e o link "Ver post original" abria uma página que não existe no site (erro NOT_FOUND da Vercel) — foi o caso do ABC Hortifruti 21-24/12 na fila. Agora o link só aparece quando a origem é um endereço de verdade (começando com https://); folheto de postagem continua com o botão normal, e folheto sem post simplesmente não mostra o link.',
+  },
+  {
     id: 'desagrupar-ofertas-2026-12-21',
     audience: 'admin',
     at: '2026-12-21T13:45:00-03:00',

@@ -3,25 +3,29 @@
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
 
-- **Última conta que trabalhou:** pricelens (pricelens.ai@gmail.com, a principal)
+- **Última conta que trabalhou:** pessoal (jack.rsantana@gmail.com, a
+  reserva) — Jackson chamou para assumir e corrigir o link quebrado.
 - **Quando:** 2026-12-21 à tarde
-- **O que mudou:** desagrupamento de ofertas (pedido de Jackson): mercado
-  que junta 2-4 produtos diferentes na mesma oferta/preço (ex.: "Ameixa
-  BJ 500g ou Cereja BJ 250g") agora gera uma oferta separada por produto,
-  mesmo preço/antigo e MESMO box/recorte da imagem, sem gerar imagem.
-  Prompt de extração instrui a IA a devolver já desagrupado; se escapar,
-  `expandGroupedOffers` (src/normalize.js) desagrupa ao carregar a fila,
-  abrir revisão, publicar em lote e ler com IA — conservador: só separa
-  sozinho quando cada parte traz quantidade própria; variante do mesmo
-  produto ("batata branca ou roxa") não separa; agrupamento sinalizado
-  sem detalhe mantém alerta e fica fora do lote. Novidade admin.
-  Fila: ABC Hortifruti 21-24/12 desagrupado na fila (16 -> 19 ofertas,
-  0 sinalizadas), nada publicado.
-- **Arquivos tocados:** `api/extract-flyer.js`, `src/normalize.js`,
-  `src/main.js`, `src/changelog.js`, `STATUS.md`
-- **Teste pendente de Jackson:** revisar o ABC Hortifruti na fila (19
-  ofertas, irmãs com mesmo recorte) e conferir no próximo folheto
-  agrupado se a leitura já vem separada.
+- **O que mudou:** link "Ver post original" da fila/folhetos caía no
+  404 da Vercel quando a origem gravada não era URL (ABC Hortifruti
+  21-24/12 na fila tinha source_url =
+  "jackson-imagem-abc-hortifruti-natal-2026-12-21-a-24", sem https://,
+  e o navegador tratava como caminho do próprio site). Novo helper
+  `validSourceUrl` em `src/main.js`: link só renderiza se a origem
+  começar com http(s):// — vale para o destaque da fila em Folhetos, a
+  fila em Cadastrar ofertas e o botão "Ver postagem original" do
+  folheto publicado; publicação em lote e leitura da base também
+  saneiam a origem (slug vira vazio e some na próxima sincronia).
+  Novidade admin no changelog. Nada publicado nem alterado na fila:
+  o ABC Hortifruti segue aguardando revisão (19 ofertas).
+- **Arquivos tocados:** `src/main.js`, `src/changelog.js`, `STATUS.md`
+- **Teste pendente de Jackson:** abrir Folhetos/Cadastrar ofertas e
+  conferir que o ABC Hortifruti na fila não mostra mais "Ver post
+  original" (e revisar as 19 ofertas, pendência anterior); folheto
+  vindo de postagem (ex.: ABC 17-24/12) mantém o botão funcionando.
+- **Observação:** a revisão individual da fila (`openQueueReview`)
+  não carrega o `source_url` para o folheto publicado — só o lote
+  carrega. Não mexido nesta correção; avaliar se vale igualar.
 - **Vercel conectada ao GitHub** desde 2026-12-20: push na `main`
   publica sozinho. Deploy manual não é o caminho.
 - **Espaço PriceLens.AI no Muse excluído** na conta principal em

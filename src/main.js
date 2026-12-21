@@ -99,6 +99,10 @@ async function load() {
 // ---------- helpers ----------
 const $ = (s, el = document) => el.querySelector(s)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+// Origem do folheto só vira link se for URL de verdade. A vigia às vezes grava
+// um identificador solto (ex.: imagem enviada pelo Jackson, sem post); sem
+// https:// o navegador trata como caminho do próprio site e cai no 404.
+const validSourceUrl = (v) => { const u = String(v || '').trim(); return /^https?:\/\//i.test(u) ? u : '' }
 const money = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()
 const todayISO = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
@@ -2351,7 +2355,7 @@ function queueHighlightHTML() {
     ${items.map((q) => `<div class="alert-item">
       <span><b>${esc(q.market_name || 'Mercado não identificado')}</b><br>
       <span class="small muted">${(q.offers || []).length} oferta(s) extraída(s) · ${q.valid_until ? 'válido até ' + fmtDate(q.valid_until) : 'sem validade lida'} · ${(q.pages || []).length} página(s)</span>${queueFlagHTML(q)}</span>
-      <a class="small" href="${esc(q.source_url)}" target="_blank" rel="noopener">Ver post original ›</a>
+      ${validSourceUrl(q.source_url) ? `<a class="small" href="${esc(validSourceUrl(q.source_url))}" target="_blank" rel="noopener">Ver post original ›</a>` : ''}
     </div>`).join('')}
     <button class="btn" data-go="novo" style="min-height:52px">Revisar e publicar agora ›</button>
   </div>`
@@ -2523,7 +2527,7 @@ function vFolhetos() {
         </details>
         <div class="flyer-actions">
           <button class="btn ghost small narrow" data-flyer-offers="${f.id}">Ver ofertas deste folheto</button>
-          ${f.sourceUrl ? `<a class="btn ghost small narrow" href="${esc(f.sourceUrl)}" target="_blank" rel="noopener">${icon('instagram')}<span>Ver postagem original</span></a>` : ''}
+          ${validSourceUrl(f.sourceUrl) ? `<a class="btn ghost small narrow" href="${esc(validSourceUrl(f.sourceUrl))}" target="_blank" rel="noopener">${icon('instagram')}<span>Ver postagem original</span></a>` : ''}
           <button class="btn ghost small narrow" data-go="mercados">Mercado</button>
           <button class="btn ghost small narrow" data-go="lista">Minha lista aqui</button>
           ${isAdmin() ? `<button class="btn ${offers.some((o) => !o.crop) ? '' : 'ghost'} small narrow" data-recrop-flyer="${f.id}">✂️ Reprocessar recortes das imagens${offers.some((o) => !o.crop) ? ` (${offers.filter((o) => !o.crop).length} sem recorte)` : ''}</button>` : ''}
@@ -2956,7 +2960,7 @@ async function publishQueueBatch(ids) {
     const flyerId = uid()
     const newOffers = rows.map((r) => ({ id: uid(), ...r, marketId: market.id, flyerId,
       validUntil: q.valid_until || '', createdAt: new Date().toISOString() }))
-    S.flyers.unshift({ id: flyerId, marketId: market.id, sourceUrl: q.source_url || '', title: pages[0]?.name || 'Folheto da vigia',
+    S.flyers.unshift({ id: flyerId, marketId: market.id, sourceUrl: validSourceUrl(q.source_url), title: pages[0]?.name || 'Folheto da vigia',
       validFrom: q.valid_from || todayISO(), validUntil: q.valid_until || '', addressRead: q.address || '',
       pages: pages.map((pg) => ({ id: pg.id, image: pg.image, name: pg.name, hash: pg.hash || '',
         boxes: Object.fromEntries(newOffers.filter((o) => o.pageId === pg.id && o.box).map((o) => [o.id, o.box])) })),
@@ -2994,7 +2998,7 @@ function queueHTML() {
       <label class="queue-check"><input type="checkbox" data-queue-check="${q.id}" ${queueFlagged(q).length ? 'disabled title="Folheto com item(ns) para conferir: fora do lote, só revisão individual"' : ''} ${queueSelected.has(q.id) && !queueFlagged(q).length ? 'checked' : ''}>
       <span><b>${esc(q.market_name || 'Mercado não identificado')}</b><br>
       <span class="small muted">${(q.offers || []).length} oferta(s) extraída(s)${q.valid_until ? ' · válido até ' + fmtDate(q.valid_until) : ' · sem validade lida'} · ${(q.pages || []).length} página(s)</span>${queueFlagHTML(q)}<br>
-      <a class="small" href="${esc(q.source_url)}" target="_blank" rel="noopener">Ver post original ›</a></span></label>
+      ${validSourceUrl(q.source_url) ? `<a class="small" href="${esc(validSourceUrl(q.source_url))}" target="_blank" rel="noopener">Ver post original ›</a>` : ''}</span></label>
       <span class="queue-actions">
         <button class="btn" data-queue-review="${q.id}" style="min-height:48px">Revisar e publicar ›</button>
         <button class="btn ghost small" data-queue-discard="${q.id}">Descartar</button>
@@ -4044,7 +4048,7 @@ async function loadRemote() {
     S.offers = (of.data || []).map(rowToOffer)
     S.flyers = (fl.data || []).map((f) => ({ id: f.id, marketId: f.market_id, title: f.title || '',
       validFrom: f.valid_from || '', validUntil: f.valid_until || '', addressRead: f.address_read || '',
-      sourceUrl: f.source_url || '', pages: f.pages || [], createdAt: f.created_at }))
+      sourceUrl: validSourceUrl(f.source_url), pages: f.pages || [], createdAt: f.created_at }))
     if (currentUser) {
       const [li, wi] = await Promise.all([
         sb.from('list_items').select('*'), sb.from('wishes').select('*')])
