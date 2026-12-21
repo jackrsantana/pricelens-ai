@@ -18,6 +18,24 @@
 
 export const CHANGELOG = [
   {
+    id: 'precos-apoio-quadros-iguais-2026-12-21',
+    audience: 'todos',
+    at: '2026-12-21T06:30:00-03:00',
+    when: '21/12 · de manhã',
+    icon: '🎯',
+    title: 'Preços das metas conferidos e quadros do mesmo tamanho',
+    desc: 'As barrinhas de apoio foram reconferidas nas páginas oficiais: Claude Pro é R$ 110/mês no Brasil (no anual, R$ 1.100 de uma vez, ≈R$ 92/mês) e ChatGPT Plus é R$ 99,90/mês — antes apareciam convertidos do dólar. A meta total ficou em R$ 718,46/mês, com a fonte e a data de cada valor na tela. No Dashboard, os gráficos e quadros vizinhos agora têm o mesmo tamanho na linha, sem sobra vazia embaixo, e os nomes dos mercados nos gráficos ficaram legíveis. Melhores ofertas ganhou um KPI novo: quantos produtos comparados vencem em 48h. E a abertura voltou a ser só o Lupi animado de verdade, sem esqueleto embaixo.',
+  },
+  {
+    id: 'lote-loading-estudio-leve-2026-12-21',
+    audience: 'admin',
+    at: '2026-12-21T06:30:00-03:00',
+    when: '21/12 · de manhã',
+    icon: '🗞️',
+    title: 'Lote com loading e trava anti clique-duplo; Estúdio mais leve',
+    desc: 'Publicar em lote agora mostra o loading central com mascote e o progresso folheto a folheto, desabilita o botão durante a publicação e ignora clique repetido — nada de clicar de novo sem saber se publicou. O Estúdio Instagram guarda o cálculo do Top em cache (só recalcula quando oferta ou critério muda), para não travar a tela ao entrar.',
+  },
+  {
     id: 'abertura-sem-pipoco-botoes-2026-12-21',
     audience: 'todos',
     at: '2026-12-21T05:40:00-03:00',

@@ -623,11 +623,29 @@ export function createInstagramStudio(ctx) {
   }
 
   // ---------- tela ----------
+  // Cache do cálculo pesado do Estúdio: top14Items pontua todas as ofertas
+  // em todos os critérios + veredito de histórico de cada uma, e a tela
+  // remontava isso a cada render (travamento/"aguarde" relatado em 21/12).
+  // A chave cobre ofertas (id+preço+validade) e os controles que mudam o
+  // resultado; mudou qualquer um, recalcula.
+  let studioCache = { key: '', items: null, insights: null }
+  function studioKey() {
+    const offers = ctx.getOffers()
+    let h = offers.length
+    for (const o of offers) h = (h * 31 + String(o.id).length + Math.round((o.price || 0) * 100) + String(o.validUntil || '').length) >>> 0
+    return [h, st.baseOffset, st.topCount, st.sortBy, st.criteria.join(','), st.fMinDiscount,
+      st.fMinSaving, st.fCategory, st.fMarket, st.fMaxPrice, st.fValidityDays, st.fHistory,
+      st.fBrand, st.avoidRepeat].join('|')
+  }
   function viewHTML() {
-    const items = top14Items()
+    const key = studioKey()
+    if (studioCache.key !== key) {
+      studioCache = { key, items: top14Items(), insights: dayInsights() }
+    }
+    const items = studioCache.items
     if (!st.captionDirty) st.caption = top14Caption(items)
     if (!st.promptDirty) st.geminiPrompt = buildGeminiPrompt(items)
-    const insightsList = dayInsights()
+    const insightsList = studioCache.insights
     const validCount = ctx.getOffers().filter(isValid).length
     return `
     <h1>Estúdio Instagram</h1>

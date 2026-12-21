@@ -4,25 +4,33 @@ Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
 
 - **Última conta que trabalhou:** pricelens (pricelens.ai@gmail.com, a principal)
-- **Quando:** 2026-12-21 de madrugada
-- **O que mudou:** abertura sem pipoco + botões do Dashboard alinhados, a
-  partir do vídeo de Jackson (21/12 05:10). Causa do pipoco: authReady
-  liberava o Dashboard antes de perfil/dados e cada chegada redesenhava a
-  página. Agora a abertura (Lupi em vídeo de verdade, lupi-ampliando, +
-  skeleton de cards) fica até sessão, perfil, dados, contadores do admin e
-  contador de apoiadores chegarem, com mínimo de ~1,8s, e a tela monta uma
-  vez só; evento inicial de auth não recarrega tudo; login/logout usa o
-  loading central. Apoiadores e insights têm skeleton/cache para não
-  pipocar. Botões "Enviar folheto" e "Estúdio: prompt do dia" no mesmo
-  padrão: ícone proporcional perto do texto, centrados nos dois eixos,
-  mesmo tamanho na linha (mobile empilhado); .btn com ícone virou flex
-  centrado no sistema todo. Novidade para todos.
+- **Quando:** 2026-12-21 de manhã (segunda entrega)
+- **O que mudou:** a partir das 4 fotos + observações de Jackson (21/12
+  05:19): (1) preços das barrinhas reconferidos nas páginas oficiais —
+  Claude Pro R$ 110/mês no Brasil (anual R$ 1.100 de uma vez, ≈R$ 92/mês;
+  era o 92 vs 110 que ele viu) e ChatGPT Plus R$ 99,90/mês, sem conversão
+  do dólar; meta total R$ 718,46/mês, fonte/data/câmbio explícitos na tela.
+  Gemini R$ 96,99, Supabase US$ 25, Resend US$ 40, domínio R$ 40/ano e
+  Hostinger VM2 R$ 38,99/24 meses confirmados. (2) Abertura: mascote
+  estático era preload="none" sem play() — agora preload="auto" + play()
+  explícito na abertura e no loading, skeleton removido da abertura
+  (barra animada discreta), gate de dados mantido. (3) Gráficos/quadros
+  do Dashboard com mesma altura na linha (stretch + card flex, espaço
+  dentro do quadro), rótulos de mercado curtos e rotacionados.
+  (4) Melhores ofertas: 5º KPI "Vencendo em 48h" (produtos comparados
+  cuja melhor oferta vence hoje/amanhã), grade 5 no web / 2 no mobile.
+  (5) Lote com loading central + progresso, botão desabilitado e trava
+  anti clique-duplo; Estúdio com cache do cálculo pesado (Top+insights)
+  por ofertas/controles, contra o travamento ao entrar. Novidades:
+  preços/layout todos, lote/Estúdio admin.
 - **Arquivos tocados:** `index.html`, `src/main.js`, `src/style.css`,
-  `src/changelog.js`, `STATUS.md`
-- **Teste pendente de Jackson:** recarregar o Dashboard no desktop e no
-  celular e confirmar: Lupi animado na abertura, nada surgindo aos poucos
-  depois, botões alinhados. Sem navegador headless aqui: validação foi
-  build + bundle/deploy; visual no aparelho dele é o que fecha.
+  `src/instagram-studio.js`, `src/changelog.js`, `STATUS.md`
+- **Teste pendente de Jackson:** recarregar no desktop/celular e confirmar:
+  Lupi animado tocando na abertura (sem skeleton), gráficos do mesmo
+  tamanho sem filete vazio e rótulos legíveis, KPI novo em Melhores,
+  barrinhas com Claude R$ 110 / ChatGPT R$ 99,90, lote com loading e
+  Estúdio sem travar. Sem navegador headless aqui: validação foi build +
+  bundle/deploy; visual no aparelho dele é o que fecha.
 - **Vercel conectada ao GitHub** desde 2026-12-20: push na `main`
   publica sozinho. Deploy manual não é o caminho.
 - **Espaço PriceLens.AI no Muse excluído** na conta principal em

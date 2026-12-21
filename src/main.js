@@ -317,9 +317,19 @@ const LOADING_MIN_MS = () => reducedMotion() ? 400 : 1800 // mínimo ~1,8s visí
 // olho vivo) confere histórico e veredito. Animação e frase combinam com o papel.
 // Biblioteca de animações dos mascotes (public/anim/): vídeo curto em loop
 // fluido por contexto; com prefers-reduced-motion vira o poster estático.
-function mascotAnim(name, cls = '') {
+function mascotAnim(name, cls = '', eager = false) {
   if (reducedMotion()) return `<img class="${cls}" src="/anim/${name}.jpg" alt="">`
-  return `<video class="mascot-video ${cls}" src="/anim/${name}.mp4" poster="/anim/${name}.jpg" autoplay muted loop playsinline preload="none" aria-hidden="true"></video>`
+  // eager (abertura/loading): preload="auto" + play() explícito — com
+  // preload="none" o autoplay não carregava e o mascote ficava estático
+  // no poster (relato de Jackson em 21/12). Fora da abertura, preload="none"
+  // + IntersectionObserver economiza CPU/bateria.
+  return `<video class="mascot-video ${cls}" src="/anim/${name}.mp4" poster="/anim/${name}.jpg" autoplay muted loop playsinline preload="${eager ? 'auto' : 'none'}"${eager ? ' data-eager-play="1"' : ''} aria-hidden="true"></video>`
+}
+function playEagerMascots(root = document) {
+  root.querySelectorAll('video[data-eager-play]').forEach((v) => {
+    const tryPlay = () => v.play?.().catch(() => {})
+    tryPlay(); v.addEventListener('canplay', tryPlay, { once: true })
+  })
 }
 const LOADING_MASCOTS = [
   { anims: ['lupi-ampliando', 'lupi-comemorando', 'lupi-acenando', 'lupi-etiqueta-brilhando', 'lupi-aviso-preco', 'lupi-cofrinho-economia', 'lupi-mapa-mercados'], img: '/lupi-loading.png', cls: 'lupi-zoom', role: 'Lupi · o anfitrião 🔎',
@@ -346,10 +356,10 @@ function showLoading(label = 'Carregando...') {
     el = document.createElement('div')
     el.className = 'loading-overlay'
     const anim = mascot.anims[Math.floor(loadingTurn / LOADING_MASCOTS.length) % mascot.anims.length]
-    el.innerHTML = `<div class="loading-card">${mascotAnim(anim, 'loading-anim')}
+    el.innerHTML = `<div class="loading-card">${mascotAnim(anim, 'loading-anim', true)}
       <span class="loading-role">${mascot.role}</span>
       <b class="loading-label"></b><p class="loading-phrase">${phrase}</p><div class="loading-bar"><div></div></div></div>`
-    document.body.appendChild(el)
+    document.body.appendChild(el); playEagerMascots(el)
     loadingShownAt = Date.now()
   }
   el.querySelector('.loading-label').textContent = label
@@ -829,8 +839,8 @@ function celebrateSupport(amountText) {
 const SUPPORT_GOALS = [
   { group: '🤖 Ferramentas de IA — crítico', critical: true, items: [
     { name: 'Gemini — Google AI Pro', target: 96.99, note: 'R$ 96,99/mês · lê os folhetos e gera as artes', link: 'https://gemini.google/br/subscriptions/?hl=pt-BR', linkLabel: 'gemini.google/preços' },
-    { name: 'Claude Pro — Anthropic', target: 113.61, note: 'US$ 20/mês (≈R$ 113,61) · anual US$ 200 sai mais barato', link: 'https://claude.com/pricing', linkLabel: 'claude.com/pricing' },
-    { name: 'ChatGPT Plus — OpenAI', target: 113.61, note: 'US$ 20/mês (≈R$ 113,61) · sem plano anual', link: 'https://chatgpt.com/pricing', linkLabel: 'chatgpt.com/pricing' },
+    { name: 'Claude Pro — Anthropic', target: 110, note: 'R$ 110/mês no plano mensal (preço para o Brasil, sem impostos) · no anual: R$ 1.100 de uma vez, ≈R$ 92/mês', link: 'https://claude.com/pricing', linkLabel: 'claude.com/pricing' },
+    { name: 'ChatGPT Plus — OpenAI', target: 99.90, note: 'R$ 99,90/mês (preço para o Brasil) · só mensal, sem plano anual', link: 'https://chatgpt.com/pricing', linkLabel: 'chatgpt.com/pricing' },
   ] },
   { group: '🗄️ Banco de dados', items: [
     { name: 'Supabase Pro', target: 142.02, note: 'US$ 25/mês (≈R$ 142,02) · backup diário e sem pausar (hoje no gratuito)', link: 'https://supabase.com/pricing', linkLabel: 'supabase.com/pricing' },
@@ -870,8 +880,11 @@ function supportGoalsHTML(monthNet) {
     <div class="support-bar support-bar-total"><div style="width:${overall}%"></div></div>
     <p class="small muted">As barrinhas preenchem conforme os apoios do mês entram, nesta ordem:
       primeiro as ferramentas de IA (crítico), depois banco de dados, domínio/e-mail e hospedagem/agente.
-      Valores mensais pesquisados nas páginas oficiais em 19 e 20/12/2026 (dólar pela PTAX de 18/12,
-      sem IOF/impostos). Onde há plano anual, ele sai mais barato — a meta de longo prazo é assinar anual.</p>
+      Valores conferidos nas páginas oficiais em 21/12/2026: Gemini, Claude, ChatGPT, domínio e
+      Hostinger já são preços em reais para o Brasil (Claude sem impostos; no anual ele cai para
+      ≈R$ 92/mês, cobrados R$ 1.100 de uma vez). Supabase e Resend são em dólar, convertidos pela
+      PTAX de venda de 18/12/2026 (US$ 1 = R$ 5,6807, sem IOF/impostos do cartão) — o valor final
+      pode variar com o câmbio. Onde há plano anual, ele sai mais barato — a meta de longo prazo é assinar anual.</p>
     ${groups}
   </div>`
 }
@@ -1477,6 +1490,11 @@ function visitorGateHTML() {
 // cadastrado. Sem dado suficiente, o card diz isso em vez de inventar número.
 const CHART_COLORS = ['#ffd21f', '#ff7a1a', '#3ddc84', '#7cc7ff', '#ff6b9d', '#c792ff', '#ffd54d', '#4dd0e1']
 const shortLabel = (t, n = 14) => { const x = String(t || ''); return x.length > n ? x.slice(0, n - 1) + '…' : x }
+// Nome curto p/ rótulo de gráfico: "ABC Atacado e Varejo" -> "ABC",
+// "Supermercado Serve Mais" -> "Serve Mais" (rótulo completo no title).
+const marketShort = (t) => shortLabel(String(t || '')
+  .replace(/^(supermercados?|mercado)\s+/i, '')
+  .replace(/\s+(atacado e varejo|supermercados?|atacado|varejo)$/i, '').trim() || t, 14)
 function chartCard(title, sub, body, foot = '') {
   return `<section class="dash-sec chart-sec"><h2>${title}</h2>
     <div class="card chart-card"><p class="small muted chart-sub">${sub}</p>${body}
@@ -1486,7 +1504,7 @@ const chartEmpty = (msg) => `<p class="muted chart-empty">${msg}</p>`
 // Barras verticais com valor em cima e rótulo embaixo (sem sobrepor).
 function chartBars(data, fmt = (v) => v) {
   const max = Math.max(1, ...data.map((d) => d.value))
-  const W = 360, H = 190, base = 150, top = 26
+  const W = 360, H = 216, base = 150, top = 26
   const slot = W / data.length, bw = Math.min(44, slot * 0.58)
   const bars = data.map((d, i) => {
     const h = Math.max(3, (d.value / max) * (base - top))
@@ -1494,7 +1512,7 @@ function chartBars(data, fmt = (v) => v) {
     return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="6" fill="${CHART_COLORS[i % CHART_COLORS.length]}">
       <title>${esc(d.label)}: ${esc(fmt(d.value))}</title></rect>
       <text x="${(x + bw / 2).toFixed(1)}" y="${(y - 6).toFixed(1)}" class="chart-val">${esc(fmt(d.value))}</text>
-      <text x="${(x + bw / 2).toFixed(1)}" y="${base + 18}" class="chart-lbl">${esc(shortLabel(d.label, 12))}</text>`
+      <text x="${(x + bw / 2).toFixed(1)}" y="${base + 14}" class="chart-lbl chart-lbl-rot" transform="rotate(-32 ${(x + bw / 2).toFixed(1)} ${base + 14})">${esc(marketShort(d.label))}</text>`
   }).join('')
   return `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico de barras">
     <line x1="6" y1="${base}" x2="${W - 6}" y2="${base}" class="chart-axis"/>${bars}</svg>`
@@ -1907,12 +1925,16 @@ function vMelhores() {
   const totalComp = comp.length
   if (ui.bestCount > 0) comp = comp.slice(0, ui.bestCount)
   const avgPct = compared.length ? compared.reduce((a, g) => a + g.savingPct, 0) / compared.length : 0
+  // KPI de decisão: produtos comparados cuja melhor oferta vence em até
+  // 48h — comprar agora ou perder o menor preço.
+  const exp48 = compared.filter((g) => { const v = normalizeValidity(g.best.validUntil, g.best.createdAt)
+    return v && v >= todayISO() && v <= addDays(2) }).length
   const stat = (lbl, num, sub) => `<div class="card"><div class="lbl">${lbl}</div><div class="num">${num}</div><div class="lbl">${sub}</div></div>`
   return `
   <h1>Melhores ofertas</h1>
   <p class="muted">Ranking estratégico por produto + quantidade, independente da marca: menor e maior preço, economia em R$ e %, preço por kg/L/unidade, mercados comparados e validade — tudo visível, sem precisar clicar.</p>
   ${aiDisclaimerHTML()}
-  <div class="grid cards">
+  <div class="grid cards best-kpis">
     <div class="card hot"><div class="lbl">Economia potencial somada</div>
       <div class="num">${compared.length ? money(potentialSaving()) : '—'}</div>
       <div class="lbl">comprando cada produto no mercado mais barato</div></div>
@@ -1920,6 +1942,8 @@ function vMelhores() {
     ${stat('Economia média', compared.length ? avgPct.toFixed(0) + '%' : '—', 'diferença média entre maior e menor preço')}
     ${stat('Maior economia', compared.length ? money(compared[0].saving) : '—',
       compared.length ? `${esc(compared[0].product)} ${compared[0].qty}${esc(compared[0].unit)} (${compared[0].savingPct.toFixed(0)}%)` : 'aguardando 2 mercados')}
+    ${stat('⏰ Vencendo em 48h', compared.length ? exp48 : '—',
+      'produto(s) comparado(s) com a melhor oferta vencendo hoje/amanhã — decidir já')}
   </div>
   ${!compared.length && allGroups.length ? `<div class="notice">Por enquanto há ofertas de um mercado só, então ainda não dá para comparar entre mercados. Abaixo está o melhor preço atual de cada produto; cadastre o folheto de outro mercado que o ranking de economia liga sozinho.</div>` : ''}
   <label>Buscar produto ou marca</label>
@@ -2833,14 +2857,24 @@ let review = null          // {rows:[{product,brand,qty,unit,price,crop,pageId,v
 let ocrBusy = false
 
 let queueSelected = new Set()
+let batchBusy = false // trava anti clique-duplo do lote
 async function publishQueueBatch(ids) {
+  if (batchBusy) { toast('O lote já está publicando — aguarda terminar.'); return }
   if (!requireAdmin() || !sb) return
   const items = queueState.items.filter((q) => ids.includes(q.id))
   if (!items.length) { toast('Selecione ao menos um folheto da fila'); return }
   const summary = items.map((q) => `• ${q.market_name || 'Mercado não identificado'} — ${(q.offers || []).filter((o) => Number(o.price) > 0).length} oferta(s) com preço, ${q.valid_until ? 'válido até ' + fmtDate(q.valid_until) : 'SEM validade lida'}`).join('\n')
   if (!confirm(`Publicar ${items.length} folheto(s) em lote, do jeito que a vigia extraiu (sem revisão item a item)?\n\n${summary}\n\nOferta sem preço fica de fora. Folheto com ofertas já existentes na base é pulado inteiro para não duplicar. Nada entra sem este seu OK.`)) return
+  batchBusy = true
+  const batchBtn = document.getElementById('queue-publish-batch')
+  if (batchBtn) { batchBtn.disabled = true; batchBtn.textContent = 'Publicando lote…' }
+  showLoading(`Publicando ${items.length} folheto(s) em lote…`)
   let published = 0, offersSaved = 0; const skipped = []
+  try {
+  let batchIdx = 0
   for (const q of items) {
+    batchIdx++
+    showLoading(`Publicando lote… folheto ${batchIdx} de ${items.length} (${q.market_name || 'mercado'})`)
     const pages = (q.pages || []).map((pg, i) => ({ id: pg.id || ('qp' + i), image: pg.image, name: pg.name || ('Página ' + (i + 1)), hash: pg.hash || '' }))
     const rows = []
     for (const o of q.offers || []) {
@@ -2874,6 +2908,13 @@ async function publishQueueBatch(ids) {
   }
   queueState.newCount = queueState.items.length
   if (published) await syncPublic()
+  } catch (e) {
+    console.error('lote falhou', e)
+    toast('O lote travou no meio — confere a fila antes de tentar de novo (o que já publicou saiu da fila).', { title: 'Lote interrompido', duration: 15000 })
+  } finally {
+    batchBusy = false
+    hideLoading()
+  }
   render()
   toast(published ? `${published} folheto(s) publicado(s) em lote · ${offersSaved} oferta(s)${skipped.length ? ` · pulado(s): ${skipped.join('; ')}` : ''}`
     : `Nada publicado. Pulado(s): ${skipped.join('; ')}`,
@@ -4316,13 +4357,12 @@ function render() {
       // vídeo do mascote a cada render do boot.
       if (!$('#app .boot-splash')) {
         $('#app').innerHTML = `<div class="boot-splash" role="status" aria-label="Carregando o PriceLens.AI">
-          ${mascotAnim('lupi-ampliando', 'boot-anim')}
+          ${mascotAnim('lupi-ampliando', 'boot-anim', true)}
           <b>PriceLens.AI</b>
           <p>Lupi está ampliando os preços na lupa pra você…</p>
-          <div class="boot-skeleton" aria-hidden="true">
-            <span></span><span></span><span></span><span class="wide"></span><span class="wide"></span>
-          </div>
+          <div class="loading-bar boot-bar" aria-hidden="true"><div></div></div>
         </div>`
+        playEagerMascots($('#app'))
       }
       return
     }

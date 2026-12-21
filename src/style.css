@@ -1090,3 +1090,22 @@ button.kpi .num{font-size:clamp(1.25rem,4.5vw,1.75rem)}
 @media (prefers-reduced-motion: reduce){
   .boot-skeleton span,.skeleton-lines span{animation:none}
 }
+
+/* ===== 21/12 (2): quadros do mesmo tamanho na linha, sem filete vazio =====
+   Pedido de Jackson a partir das fotos do desktop: gráficos e quadros
+   vizinhos com a mesma altura/proporção no web; espaço que sobra fica
+   DENTRO do quadro (conteúdo distribui / rodapé preso embaixo), nunca
+   filete vazio fora. Mobile continua empilhado. */
+.dash-charts,.dash-grid,.dash-top{align-items:stretch}
+.dash-charts>.dash-sec,.dash-grid>.dash-sec,.dash-top>.dash-sec{display:flex;flex-direction:column;min-width:0}
+.dash-charts>.dash-sec>.card,.dash-grid>.dash-sec>.card,.dash-top>.dash-sec>.card,
+.dash-top>.dash-sec>.support-home{flex:1 1 auto;display:flex;flex-direction:column}
+.chart-card .chart-foot{margin-top:auto;padding-top:10px}
+.chart-card .chart-hbars{flex:1 1 auto;justify-content:space-evenly}
+.chart-card .chart-donut-wrap{flex:1 1 auto;align-content:center}
+.chart-card .chart-svg{flex:1 1 auto}
+.chart-lbl-rot{text-anchor:end}
+.best-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+.best-kpis>.card{display:flex;flex-direction:column;justify-content:center}
+@media(min-width:900px){.best-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.boot-bar{width:min(260px,80%)}
