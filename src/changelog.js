@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-prompt-molde-travado-2026-12-21',
+    audience: 'admin',
+    at: '2026-12-21T06:08:00-03:00',
+    when: '21/12 · de manhã',
+    icon: '🧩',
+    title: 'Estúdio: prompt com molde travado e mascote fiel',
+    desc: 'O prompt do Top foi refeito para o Gemini parar de redesenhar a arte: a referência aprovada vira template travado e só trocam título, subtítulo com data e horário em destaque, selo de novidades, mascote e ofertas. A identidade do mascote ficou travada nos traços oficiais, com proibição explícita de acessório novo (nada de capelo na Olívia). Texto entre aspas é verbatim, card sem desconto mantém o mesmo padrão sem etiqueta de preço repetida, selo IA sempre no canto superior direito da imagem, frase repetida do critério saiu dos cards e o prompt fecha com checklist de conferência. Na tela, a instrução nova: anexar no Gemini duas imagens, nesta ordem — a arte aprovada e a folha oficial do mascote.',
+  },
+  {
     id: 'contato-mercados-2026-12-21',
     audience: 'todos',
     at: '2026-12-21T05:55:00-03:00',

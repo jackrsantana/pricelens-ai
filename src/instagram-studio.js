@@ -551,6 +551,16 @@ export function createInstagramStudio(ctx) {
     faro: 'Faro, a raposa mascote do PriceLens.AI (óculos redondos amarelos tipo lupa, sacola de compras preta com etiqueta de desconto laranja), farejando ofertas e comemorando',
     olivia: 'Olívia, a coruja mascote do PriceLens.AI, a analista (laços laranja, vestido azul-marinho com renda, bolsinha transversal, lupa amarela na asa e etiqueta de desconto laranja), de olho vivo',
   }
+  // Identidade travada (21/12): o Gemini alterou a Olívia com capelo de
+  // formatura que não é dela. O prompt agora trava os traços oficiais e
+  // proíbe acessório/roupa novos, e manda usar a folha turnaround oficial
+  // anexada como segunda referência, na vista de frente.
+  const MASCOT_NAME = { lupi: 'Lupi', faro: 'Faro', olivia: 'Olívia' }
+  const MASCOT_IDENTITY = {
+    lupi: 'aro amarelo de lupa, rosto preto redondo sorrindo, etiqueta de desconto laranja inclinada como chapéu, bracinhos pretos e pezinhos amarelos. PROIBIDO: óculos, chapéu diferente da etiqueta, roupa, cabelo ou qualquer acessório novo',
+    faro: 'raposa laranja de barriga e focinho creme, óculos redondos amarelos tipo lupa, sacola de compras preta com etiqueta de desconto laranja. PROIBIDO: chapéu, roupa, óculos de outra cor/formato ou qualquer acessório novo',
+    olivia: 'coruja de penas azul-marinho e creme, laços laranja na cabeça e no peito, vestido azul-marinho com renda branca, bolsinha transversal marrom, lupa amarela numa asa e etiqueta de desconto laranja na outra. PROIBIDO: capelo ou chapéu de formatura, coroa, óculos, roupa diferente ou qualquer acessório novo — ela NÃO usa nada na cabeça além dos laços laranja',
+  }
   function buildGeminiPrompt(items) {
     const meta = criterionMeta()
     const criterion = st.resolvedCriterion || 'desconto'
@@ -577,53 +587,92 @@ export function createInstagramStudio(ctx) {
       Date.now() - Date.parse(o.createdAt) < 72 * 3600e3)
     const recentMarkets = [...new Set(recent.map((o) => marketName(o.marketId)))]
     const showBanner = st.promptNewBanner && recent.length > 0
+    // Frase do critério repetida em todos os cards (ex.: cesta) ocupava
+    // espaço e quebrava o padrão: o porquê só entra no card quando é
+    // diferente de item para item; repetido, fica fora da arte.
+    const whyCount = {}
+    for (const r of items) if (r.why) whyCount[r.why] = (whyCount[r.why] || 0) + 1
     const itemLines = items.map((r, i) => {
       const medal = i === 0 ? ' (medalha de ouro)' : i === 1 ? ' (medalha de prata)' : i === 2 ? ' (medalha de bronze)' : ''
       const bits = [
-        `${i + 1}${medal}. ${r.o.product}${r.o.brand ? ' ' + r.o.brand : ''} — ${r.o.qty}${r.o.unit}`,
-        `mercado: ${marketName(r.o.marketId)}`,
-        r.valid ? `válido até ${fmtDate(r.valid)}` : 'VALIDADE NÃO ESPECIFICADA NO FOLHETO: o folheto deste mercado não informa data de vigência/validade — escreva no card exatamente "validade não especificada no folheto", não invente data e não omita essa informação',
+        `${i + 1}${medal}. "${r.o.product}"`,
+        `marca·quantidade: "${[r.o.brand, `${r.o.qty}${r.o.unit}`].filter(Boolean).join(' · ')}"`,
+        `mercado: "${marketName(r.o.marketId)}"`,
+        r.valid ? `validade: "válido até ${fmtDate(r.valid)}"` : 'validade: "validade não especificada no folheto" (o folheto não informa data de vigência — escrever exatamente assim, não inventar data e não omitir)',
       ]
-      if (r.o.oldPrice > r.o.price) bits.push(`de ${money(r.o.oldPrice)} por ${money(r.o.price)} (-${Math.round(r.disc)}%)`)
-      else bits.push(`preço: ${money(r.o.price)} (sem preço anterior no folheto, não inventar)`)
+      if (r.o.oldPrice > r.o.price) bits.push(`"De: ${money(r.o.oldPrice)}" riscado pequeno e preço atual grande "${money(r.o.price)}", badge laranja "-${Math.round(r.disc)}%"`)
+      else bits.push(`sem preço anterior no folheto: NÃO inventar "De:", NÃO criar badge de desconto; preço atual grande "${money(r.o.price)}" no mesmo lugar e tamanho dos demais cards`)
       if (r.condition) bits.push(`CONDIÇÃO OBRIGATÓRIA NO CARD, em destaque junto do preço: "${r.condition}" — este preço NÃO é avulso; nunca apresentar sem a condição`)
-      if (r.badge) bits.push(`selo do card: "${r.badge}"`)
-      if (r.why) bits.push(`linha extra do critério: "${r.why}"`)
-      bits.push('imagem do produto ilustrativa gerada, com selo "IA" no canto do card')
+      // Selo que é o próprio preço duplicava a etiqueta laranja e quebrava
+      // o padrão: badge só quando é desconto/métrica diferente do preço.
+      if (r.badge && r.badge !== money(r.o.price) && !(r.o.oldPrice > r.o.price && r.badge === `-${Math.round(r.disc)}%`)) {
+        bits.push(`badge laranja do card: "${r.badge}"`)
+      }
+      if (r.why && whyCount[r.why] === 1 && !r.why.startsWith('de R$')) bits.push(`linha pequena do porquê (só neste card): "${r.why}"`)
+      bits.push('imagem ilustrativa do produto com selo "IA" pequeno no canto SUPERIOR DIREITO da imagem, igual em todos os cards')
       return '- ' + bits.join(' · ')
     })
     const extras = []
     if (criterion === 'cesta' && items.length) extras.push(`- Total da cesta somando os itens: ${money(items.reduce((a, r) => a + r.o.price, 0))} (mostrar esse total em destaque no subtítulo ou numa faixa).`)
     if (criterion === 'batalha' && items.length) extras.push(`- Economia somada escolhendo o mercado certo: ${money(items.reduce((a, r) => a + r.saving, 0))} (mostrar em destaque).`)
     if (criterion === 'investigacao') extras.push('- Tom de investigação, sem acusar ninguém: deixar claro que o desconto anunciado não foi confirmado pelo histórico do PriceLens.AI.')
+    const mascotName = MASCOT_NAME[st.mascot] || 'Lupi'
+    const mascotIdentity = MASCOT_IDENTITY[st.mascot] || MASCOT_IDENTITY.lupi
     return [
-      `Gere um folheto vertical de Instagram (1080×1350, proporção 4:5) MANTENDO EXATAMENTE as características e o design desta referência de formato: ${reference}. Logo "PriceLens.AI" no canto superior esquerdo (Price em branco, Lens em degradê amarelo-laranja, .AI em laranja), número do ranking em círculo dourado nos demais colocados e selo pílula laranja no canto de cada card.`, 
+      'TAREFA: gerar a nova edição do folheto do PriceLens.AI a partir das DUAS imagens anexadas, sem redesenhar nada.',
+      `- ANEXO 1 (molde de layout): a arte aprovada do Top anterior. Ela é o TEMPLATE TRAVADO: mesma grade, mesmas proporções, mesmas posições, mesmas fontes, mesmas cores, mesmas medalhas, mesmo rodapé. Referência de formato: ${reference}.`,
+      `- ANEXO 2 (identidade do mascote): a folha oficial do mascote ${mascotName} (frente, lados e costas). Use a VISTA DE FRENTE como identidade exata do personagem no topo.`,
       '',
-      'REGRAS INEGOCIÁVEIS:',
-      '- NENHUMA sobreposição de texto sobre texto, borda ou qualquer elemento; nenhum texto vazando do card.',
-      '- Contraste forte sempre; decoração nunca atrás de logo, preço, validade ou link.',
+      'MOLDE TRAVADO — SÓ TROQUE OS SLOTS:',
+      'Proibido redesenhar, mover, remover, adicionar ou enfeitar qualquer elemento do anexo 1. A arte nova tem que ser idêntica à referência, variando SOMENTE estes slots:',
+      '1) o título; 2) o subtítulo da faixa (critério + data + HORÁRIO); 3) o selo de novidades, quando indicado abaixo; 4) o mascote do canto superior direito; 5) o conteúdo dos cards de ofertas.',
+      'Todo o resto fica exatamente como no anexo 1: logo "PriceLens.AI" no canto superior esquerdo (Price em branco, Lens em degradê amarelo-laranja, .AI em laranja), fundo preto com brilho dourado, título gigante dourado 3D, faixa de subtítulo, cards escuros com moldura dourada em 2 colunas, medalhas ouro/prata/bronze nos 3 primeiros e círculo dourado com o número nos demais, confetes só nas bordas e rodapé em faixa escura.',
+      '',
+      `IDENTIDADE DO MASCOTE TRAVADA (${mascotName}):`,
+      `- ${st.mascotDesc.trim() || MASCOT_DESC[st.mascot] || MASCOT_DESC.lupi}.`,
+      `- Traços oficiais obrigatórios: ${mascotIdentity}.`,
+      '- O mascote é o personagem do anexo 2, vista de frente, inteiro, sem nenhum corte e com margem das bordas, no mesmo lugar e tamanho do mascote do anexo 1. Não trocar a roupa, não adicionar acessório, não mudar cores nem proporções do personagem.',
+      ...(st.mascotPose.trim() ? [`- Pose/cena pedida: ${st.mascotPose.trim()} — só a pose muda; roupa, acessórios e traços continuam os oficiais acima.`] : []),
+      '',
+      'TEXTO VERBATIM:',
+      '- Todo texto entre aspas neste prompt deve ser copiado EXATAMENTE como está escrito, letra por letra, incluindo acentos, preços, datas e o horário. Não resumir, não traduzir, não corrigir, não abreviar.',
+      `- O subtítulo da faixa tem que trazer o horário de geração em destaque, exatamente assim: "atualizado em ${stamp}". Horário omitido ou trocado = arte errada.`,
+      '- Nenhum texto inventado e nenhuma frase repetida de card em card além do que está especificado em cada item.',
+      '',
+      'PADRÃO ÚNICO DE CARD (igual nos ' + n + ' cards, com ou sem desconto):',
+      '- Estrutura fixa: medalha/número no canto superior esquerdo do card, imagem do produto à esquerda, nome do produto em destaque, marca·quantidade menor e padronizada abaixo do nome, selo do mercado, validade, preço.',
+      '- Com preço anterior: "De: R$ X" pequeno e riscado, preço atual grande em amarelo e badge laranja de desconto no canto superior direito do card.',
+      '- Sem preço anterior: mesmo layout, mesmo lugar e mesmo tamanho do preço atual, sem inventar "De:" e sem badge de desconto nem etiqueta laranja com o preço repetido.',
+      '- Selo "IA" pequeno sempre no canto SUPERIOR DIREITO da imagem do produto, igual em todos os cards.',
+      '- NENHUMA sobreposição de texto sobre texto, borda ou qualquer elemento; nenhum texto vazando do card; contraste forte; decoração nunca atrás de logo, preço, validade ou link; números centralizados nos selos e medalhas.',
       '- Preços, descontos, mercados, quantidades e validades EXATAMENTE como listados abaixo: não inventar, não arredondar, não trocar nenhum número.',
-      '- Marca e quantidade menores, padronizadas, abaixo do nome do produto; números centralizados nos selos e medalhas.',
-      '- Selo "IA" pequeno só nas imagens ilustrativas de produto.',
       ...(items.some((r) => !r.valid) ? ['- Há item(ns) cujo folheto NÃO especifica data de vigência/validade: nesses cards escreva "validade não especificada no folheto" no lugar da data — nunca inventar validade.'] : []),
       ...(items.some((r) => r.condition) ? ['- Há item(ns) com PREÇO CONDICIONADO (pack/clube): a condição indicada em cada item tem que aparecer no card, junto do preço, sem exceção — preço condicionado nunca pode parecer preço avulso.'] : []),
-      '- Mascote inteiro, sem nenhum corte, com margem das bordas.',
       '',
-      'CONTEÚDO DESTA EDIÇÃO:',
-      `- Mascote em destaque no canto superior direito: ${st.mascotDesc.trim() || MASCOT_DESC[st.mascot] || MASCOT_DESC.lupi}.${st.mascotPose.trim() ? ` Pose/cena pedida: ${st.mascotPose.trim()}.` : ''}`,
-      `- Título (quase uma logo da edição, fonte artística, letras grandes com efeito 3D dourado e brilho, sem sobrepor nada): "${title}"`,
-      `- Subtítulo na faixa: "${subtitle} • atualizado em ${stamp}"`,
-      `- Critérios/editorias desta edição: ${criteriaLabels.length ? criteriaLabels.join(' + ') : meta.label + ' (automático do dia)'}. Cada item traz o porquê; a ordem abaixo já é a ordem final do ranking, não reordenar.`,
+      'CONTEÚDO DESTA EDIÇÃO (só os slots):',
+      `- Título (mesma fonte artística 3D dourada e mesmo tamanho do anexo 1): "${title}"`,
+      `- Subtítulo na faixa, verbatim: "${subtitle} • atualizado em ${stamp}"`,
+      `- Critérios/editorias desta edição: ${criteriaLabels.length ? criteriaLabels.join(' + ') : meta.label + ' (automático do dia)'}. A ordem dos itens abaixo já é a ordem final do ranking, não reordenar.`,
       showBanner
-        ? `- Selo/faixa laranja no topo, como na referência: "Novos mercados e ofertas incluídos!" (entraram ofertas recentes de: ${recentMarkets.join(', ')}).`
-        : '- Sem selo de novos mercados nesta edição (não houve inclusão recente).',
+        ? `- Selo/faixa laranja no topo, no mesmo lugar do anexo 1: "Novos mercados e ofertas incluídos!" (entraram ofertas recentes de: ${recentMarkets.join(', ')}).`
+        : '- Sem selo de novos mercados nesta edição (não houve inclusão recente): não desenhar selo nenhum no topo.',
       '',
-      `ITENS DO TOP ${n} (na ordem):`,
+      `ITENS DO TOP ${n} (na ordem, texto verbatim):`,
       ...(itemLines.length ? itemLines : ['- (nenhum item elegível nessa modalidade hoje — não inventar ofertas)']),
       ...extras,
       '',
-      'RODAPÉ (exatamente assim, na faixa escura; @ e link em amarelo e maiores, convite ao site em letra menor):',
+      'RODAPÉ (verbatim, na faixa escura, igual ao anexo 1; @ e link em amarelo e maiores, convite ao site em letra menor):',
       ...footer.split('\n').map((line) => `- "${line}"`),
+      '',
+      'CHECKLIST FINAL — antes de entregar, confira item a item e CORRIJA qualquer divergência:',
+      `[ ] Layout idêntico ao anexo 1 (grade, posições, fontes, cores, medalhas, rodapé), só os slots trocados.`,
+      `[ ] Horário presente no subtítulo: "atualizado em ${stamp}".`,
+      `[ ] Mascote ${mascotName} idêntico ao anexo 2 (vista de frente), inteiro, sem acessório ou roupa novos.`,
+      `[ ] Exatamente ${n} cards, na ordem, nenhum item a mais ou a menos.`,
+      '[ ] Todos os preços, descontos, mercados, quantidades e validades verbatim, sem número inventado ou arredondado.',
+      '[ ] Validade em todos os cards (ou "validade não especificada no folheto" onde indicado) e condição escrita onde houver preço condicionado.',
+      '[ ] Selo "IA" no canto superior direito de cada imagem de produto; nenhuma sobreposição; nada cortado.',
+      '[ ] Rodapé completo e verbatim, com @pricelens.ai e tinyurl.com/pricelens-ai legíveis.',
       '',
       'Contexto: o PriceLens.AI é um sistema em desenvolvimento (beta) que compara preços dos mercados de São Gotardo/MG com foco em economia real; agradecemos o apoio de quem usa e divulga. Não adicionar nenhum outro texto, preço, produto ou mercado além dos listados acima.',
     ].join('\n')
@@ -666,8 +715,10 @@ export function createInstagramStudio(ctx) {
       <section class="studio-preview">
         <div class="card">
           <h3 style="margin-top:0">✨ Prompt para o Gemini</h3>
-          <p class="small muted">Copie o prompt, cole no Gemini <b>junto da imagem de referência</b> do Top aprovado
-            e ele gera o folheto mantendo o design, com o critério, o mascote e os itens abaixo.
+          <p class="small muted">Para o Gemini não redesenhar a arte, anexe <b>duas imagens</b> junto do prompt, nesta ordem:
+            <b>1)</b> a arte aprovada do Top anterior (molde de layout travado) e
+            <b>2)</b> a folha oficial do mascote <b>${esc(MASCOT_NAME[st.mascot] || 'Lupi')}</b> (frente/lados/costas — ele usa a vista de frente e não inventa acessório).
+            O prompt manda trocar só título, subtítulo com data e <b>horário</b>, mascote e ofertas.
             Copiar registra os produtos para o anti-repetição dos próximos prompts.</p>
           <textarea id="studio-gemini-prompt" rows="18">${esc(st.geminiPrompt)}</textarea>
           <div class="community-actions" style="margin-top:10px">
@@ -859,7 +910,7 @@ export function createInstagramStudio(ctx) {
       try { await navigator.clipboard.writeText(text) }
       catch { prompt('Copie o prompt para o Gemini:', text); return }
       recordPublished(top14Items(), st.resolvedCriterion || st.topCriterion)
-      toast('Prompt copiado — cole no Gemini junto da imagem de referência ✨')
+      toast('Prompt copiado — cole no Gemini com 2 anexos: arte aprovada + folha do mascote ✨')
     }
     const caption = document.querySelector('#studio-caption')
     if (caption) caption.oninput = () => { st.caption = caption.value; st.captionDirty = true }
