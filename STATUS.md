@@ -5,22 +5,25 @@ Quem subir código atualiza este arquivo no mesmo push.
 
 - **Última conta que trabalhou:** pricelens (pricelens.ai@gmail.com, a principal)
 - **Quando:** 2026-12-21 de madrugada
-- **O que mudou:** corrigido o bug dos recortes dos folhetos da vigia
-  (páginas do bucket Supabase carregavam sem CORS, canvas contaminado,
-  recorte vazio em silêncio; Serve Mais publicou 23 ofertas sem imagem).
-  `loadImg` agora usa `crossOrigin='anonymous'` em origem http(s) e
-  `cropBox` registra o erro. Reprocessar ficou visível: card laranja no
-  topo de Folhetos com botão grande "Reprocessar recortes das imagens"
-  por folheto com oferta sem recorte, aviso com atalho na tela Ofertas
-  (só admin) e botão do folheto renomeado com a contagem. Card da fila
-  da vigia em Cadastrar ofertas mostra quantos folhetos aguardam, passo
-  a passo e botão grande "Revisar e publicar"; revisão avisa se algum
-  recorte falhar. Novidade registrada para audiência admin.
-- **Arquivos tocados:** `src/main.js`, `src/changelog.js`, `STATUS.md`
-- **Teste pendente de Jackson:** tocar em "Reprocessar recortes das
-  imagens" do Serve Mais em Folhetos (23 recortes devem voltar) e
-  revisar os folhetos da fila (Paranaíba, Gramari, Segunda do Super
-  SSV, Brothers e Camargos) conferindo os recortes na revisão.
+- **O que mudou:** tela Folhetos com layout corrigido (print de Jackson:
+  card "Ofertas sem recorte" espremia o texto em coluna vertical no
+  celular; mesmo padrão existia no card da fila em Cadastrar ofertas).
+  Itens de alerta/fila agora empilham no mobile e ficam em colunas no
+  web; cards de folheto com altura igualada na linha e ações embaixo,
+  sem filete vazio. Destaque dos folhetos identificados pela vigia na
+  tela Folhetos (admin), com atalho para revisar em Cadastrar ofertas.
+  Relatório do admin (só admin) em Folhetos: feito/falta/atenção/
+  cobertura derivados dos dados reais, com copiar em texto. Novidade
+  registrada para audiência admin. Antes disso, na mesma madrugada:
+  corrigido o bug dos recortes da vigia (CORS no bucket Supabase) e
+  reprocessar ficou visível em Folhetos/Ofertas.
+- **Arquivos tocados:** `src/main.js`, `src/style.css`,
+  `src/changelog.js`, `STATUS.md`
+- **Teste pendente de Jackson:** abrir Folhetos no celular e conferir
+  o card laranja legível, o destaque da vigia e o relatório; tocar em
+  "Reprocessar recortes das imagens" do Serve Mais (23 recortes devem
+  voltar) e revisar os folhetos da fila (Segunda do Super SSV,
+  Gramari, Paranaíba, Brothers e Camargos) conferindo os recortes.
 - **Vercel conectada ao GitHub** desde 2026-12-20: push na `main`
   publica sozinho. Deploy manual não é o caminho.
 - **Espaço PriceLens.AI no Muse excluído** na conta principal em

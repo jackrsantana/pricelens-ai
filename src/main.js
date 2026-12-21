@@ -2262,6 +2262,125 @@ async function recheckFlyerReport(f) {
   return lines
 }
 
+
+// Destaque da fila da vigia também na tela Folhetos (admin): os folhetos
+// identificados aguardando revisão, com atalho para o fluxo de revisão
+// existente em Cadastrar ofertas (sem duplicar a lógica de revisão).
+function queueHighlightHTML() {
+  if (!isAdmin()) return ''
+  if (queueState.status === 'idle') { loadQueue(); return '' }
+  if (queueState.status === 'loading')
+    return '<div class="card" style="margin-top:14px"><p class="small muted">Carregando folhetos identificados pela vigia…</p></div>'
+  if (queueState.status === 'error')
+    return '<div class="card" style="margin-top:14px;border-color:var(--orange)"><h3 style="margin-top:0">🗞️ Folhetos identificados pela vigia</h3><p class="small muted">Não consegui carregar a fila agora — sem dado. Tente recarregar a tela.</p></div>'
+  if (!queueState.items.length) return ''
+  const items = [...queueState.items].sort((a, b) =>
+    String(a.valid_until || '9999').localeCompare(String(b.valid_until || '9999')))
+  return `<div class="card hot" style="margin-top:14px;border-color:var(--orange)">
+    <h3 style="margin-top:0">🗞️ ${items.length} folheto(s) identificado(s) pela vigia — aguardando sua revisão</h3>
+    <p class="small muted">A vigia baixou as páginas e extraiu as ofertas. <b>Nada foi publicado.</b> Revisar é rápido: conferir produto, preço e recorte, e salvar.</p>
+    ${items.map((q) => `<div class="alert-item">
+      <span><b>${esc(q.market_name || 'Mercado não identificado')}</b><br>
+      <span class="small muted">${(q.offers || []).length} oferta(s) extraída(s) · ${q.valid_until ? 'válido até ' + fmtDate(q.valid_until) : 'sem validade lida'} · ${(q.pages || []).length} página(s)</span></span>
+      <a class="small" href="${esc(q.source_url)}" target="_blank" rel="noopener">Ver post original ›</a>
+    </div>`).join('')}
+    <button class="btn" data-go="novo" style="min-height:52px">Revisar e publicar agora ›</button>
+  </div>`
+}
+
+// Relatório conclusivo do admin (só admin): derivado apenas dos dados já
+// carregados (base + fila). Onde não há dado, diz "sem dado" — nada é
+// inventado. Serve para ele saber o que foi feito, o que falta, o que
+// falhou/precisa de atenção e o que deu certo, e copiar em texto.
+function adminReportSections() {
+  const today = todayISO()
+  const tomorrow = new Date(Date.parse(today + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10)
+  const valid = S.offers.filter(isValid)
+  const byMarket = new Map()
+  for (const o of valid) byMarket.set(o.marketId, (byMarket.get(o.marketId) || 0) + 1)
+  const marketsValid = [...byMarket.entries()]
+    .map(([id, n]) => ({ name: marketName(id), n })).sort((a, b) => b.n - a.n)
+  const marketsNoValid = S.markets.filter((m) => !byMarket.has(m.id)).map((m) => m.name)
+  const flyerOffers = S.offers.filter((o) => o.flyerId)
+  const withCrop = flyerOffers.filter((o) => o.crop).length
+  const missingByFlyer = S.flyers
+    .map((f) => ({ f, n: S.offers.filter((o) => o.flyerId === f.id && !o.crop).length }))
+    .filter((x) => x.n > 0)
+  const noValidity = S.offers.filter((o) => !dateOnly(o.validUntil))
+  const noValidityByMarket = [...new Set(noValidity.map((o) => marketName(o.marketId)))]
+  const expiring = (d) => S.flyers.filter((f) => normalizeValidity(f.validUntil, f.createdAt) === d)
+  const expToday = expiring(today), expTomorrow = expiring(tomorrow)
+  const queueReady = queueState.status === 'ready'
+  const queue = queueReady ? [...queueState.items].sort((a, b) =>
+    String(a.valid_until || '9999').localeCompare(String(b.valid_until || '9999'))) : []
+
+  const feito = [
+    `${S.flyers.length} folheto(s) publicado(s) na base, com ${flyerOffers.length} oferta(s) vindas de folheto.`,
+    `${valid.length} oferta(s) vigente(s) agora, em ${marketsValid.length} mercado(s): ` +
+      (marketsValid.length ? marketsValid.map((m) => `${m.name} (${m.n})`).join(', ') : 'nenhum') + '.',
+    flyerOffers.length
+      ? `${withCrop} de ${flyerOffers.length} oferta(s) de folheto com recorte de imagem (${Math.round(withCrop / flyerOffers.length * 100)}%).`
+      : 'Sem dado de recortes: nenhuma oferta de folheto na base.',
+  ]
+  const falta = []
+  if (!queueReady) falta.push('Fila da vigia: sem dado neste momento (ainda carregando ou falhou ao carregar).')
+  else if (queue.length) falta.push(...queue.map((q) =>
+    `Revisar e publicar: ${q.market_name || 'mercado não identificado'} — ${(q.offers || []).length} oferta(s) extraída(s), ${q.valid_until ? 'válido até ' + fmtDate(q.valid_until) : 'sem validade lida'}.`))
+  else falta.push('Nenhum folheto aguardando revisão na fila da vigia.')
+  if (missingByFlyer.length) falta.push(...missingByFlyer.map(({ f, n }) =>
+    `Reprocessar recortes: ${marketName(f.marketId)} — ${n} oferta(s) sem imagem (botão no card laranja desta tela).`))
+  if (marketsNoValid.length) falta.push(
+    `Mercado(s) cadastrado(s) sem oferta vigente: ${marketsNoValid.join(', ')} — pode estar sem folheto novo publicado.`)
+  const atencao = []
+  if (expToday.length) atencao.push(`Vence HOJE (${fmtDate(today)}): ${expToday.map((f) => marketName(f.marketId)).join(', ')}.`)
+  if (expTomorrow.length) atencao.push(`Vence amanhã (${fmtDate(tomorrow)}): ${expTomorrow.map((f) => marketName(f.marketId)).join(', ')}.`)
+  if (noValidity.length) atencao.push(
+    `${noValidity.length} oferta(s) sem validade registrada (${noValidityByMarket.join(', ')}) — elas não vencem sozinhas até corrigir a validade.`)
+  const zeroFlyers = S.flyers.filter((f) => !S.offers.some((o) => o.flyerId === f.id))
+  if (zeroFlyers.length) atencao.push(
+    `${zeroFlyers.length} folheto(s) publicado(s) com ZERO ofertas: ${zeroFlyers.map((f) => marketName(f.marketId)).join(', ')} — candidato(s) a releitura.`)
+  if (!atencao.length) atencao.push('Nada vencendo hoje/amanhã, nenhuma oferta sem validade e nenhum folheto zerado.')
+  const cobertura = [
+    S.markets.length
+      ? `${marketsValid.length} de ${S.markets.length} mercado(s) cadastrado(s) com oferta vigente (${Math.round(marketsValid.length / S.markets.length * 100)}%).`
+      : 'Sem dado: nenhum mercado cadastrado.',
+    queueReady
+      ? `Fila da vigia: ${queue.length} folheto(s) aguardando revisão, ${queue.reduce((a, q) => a + (q.offers || []).length, 0)} oferta(s) extraída(s) no total.`
+      : 'Fila da vigia: sem dado neste momento.',
+    'Mercados monitorados pela vigia sem folheto vigente: sem dado no sistema (a vigia roda fora do app; o que ela encontra aparece na fila acima).',
+  ]
+  return [
+    { icon: '✅', title: 'O que foi feito / deu certo', items: feito },
+    { icon: '🕐', title: 'O que falta fazer', items: falta },
+    { icon: '⚠️', title: 'Atenção / o que falhou', items: atencao },
+    { icon: '📊', title: 'Cobertura', items: cobertura },
+  ]
+}
+function adminReportText() {
+  const lines = [`PriceLens.AI — Relatório do admin · ${fmtDate(todayISO())}`, '']
+  for (const sec of adminReportSections()) {
+    lines.push(`${sec.icon} ${sec.title}`)
+    for (const it of sec.items) lines.push(`- ${it}`)
+    lines.push('')
+  }
+  return lines.join('\n').trim()
+}
+function adminReportHTML() {
+  if (!isAdmin()) return ''
+  if (queueState.status === 'idle') loadQueue()
+  return `<div class="card" style="margin-top:14px">
+    <h3 style="margin-top:0">📋 Relatório do admin</h3>
+    <p class="small muted">Resumo conclusivo gerado dos dados reais da base e da fila da vigia, neste momento. Onde não há dado, ele diz “sem dado” — nada é inventado.</p>
+    <div class="admin-report-grid">
+      ${adminReportSections().map((sec) => `<div class="report-box">
+        <h4>${sec.icon} ${esc(sec.title)}</h4>
+        <ul>${sec.items.map((it) => `<li>${esc(it)}</li>`).join('')}</ul>
+      </div>`).join('')}
+    </div>
+    <button class="btn ghost" id="copy-admin-report" style="min-height:48px">📋 Copiar relatório em texto</button>
+  </div>`
+}
+
 function vFolhetos() {
   const chk = flyerChecks()
   let flyers = [...S.flyers].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
@@ -2272,13 +2391,14 @@ function vFolhetos() {
   <h1>Folhetos enviados</h1>
   <p class="muted">Cada foto ou página de PDF com as suas ofertas, o mercado associado e a validade. Toque na imagem para ampliar.</p>
   ${isAdmin() ? '<button class="btn" data-go="novo" style="max-width:340px">+ Enviar folheto</button>' : ''}
+  ${queueHighlightHTML()}
   ${isAdmin() ? (() => {
     const missing = S.flyers.map((f) => ({ f, n: S.offers.filter((o) => o.flyerId === f.id && !o.crop).length })).filter((x) => x.n > 0)
     if (!missing.length) return ''
     return `<div class="card" style="margin-top:14px;border-color:var(--orange)">
       <h3 style="margin-top:0">✂️ Ofertas sem recorte de imagem</h3>
       <p class="small muted">Estes folhetos têm oferta publicada sem a foto recortada do produto. Toque no botão para <b>reprocessar os recortes</b> a partir das páginas já guardadas — não precisa reler nem reenviar o folheto.</p>
-      ${missing.map(({ f, n }) => `<div class="row" style="align-items:center;margin-top:10px">
+      ${missing.map(({ f, n }) => `<div class="alert-item">
         <span><b>${esc(marketName(f.marketId))}</b><br><span class="small muted">${n} oferta(s) sem recorte · validade ${fmtDate(f.validFrom)} a ${fmtDate(f.validUntil)}</span></span>
         <button class="btn narrow" data-recrop-flyer="${f.id}" style="min-height:48px">✂️ Reprocessar recortes das imagens</button>
       </div>`).join('')}
@@ -2290,6 +2410,7 @@ function vFolhetos() {
     ${stat('Mercados com folheto', new Set(S.flyers.map((f) => f.marketId)).size, `de ${S.markets.length} mercado(s) cadastrado(s)`)}
     ${stat('Recortes gerados', chk.withCrop, `de ${S.offers.filter((o) => o.flyerId).length} oferta(s) de folheto`)}
   </div>
+  ${adminReportHTML()}
   ${isAdmin() ? `  <div class="card" style="margin-top:14px">
     <h3 style="margin-top:0">Verificação de consistência</h3>
     <p class="small muted">Confere recortes, contagens, duplicidades e endereços. O que não tem evidência é sinalizado aqui, sem inventar dado.</p>
@@ -2306,7 +2427,7 @@ function vFolhetos() {
   <label>Mercado</label>
   <select id="flyer-market"><option value="">Todos os mercados</option>
     ${S.markets.map((m) => `<option value="${m.id}" ${ui.flyerMarket === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
-  <div class="cardlist" style="margin-top:14px">
+  <div class="cardlist flyer-grid" style="margin-top:14px">
   ${!flyers.length ? emptyBox('Nenhum folheto guardado ainda.',
       isAdmin() ? 'Envie a foto, o print do WhatsApp ou o PDF que o mercado manda: eu leio as ofertas e guardo a página aqui.' : 'Os folhetos dos mercados aparecem aqui assim que forem publicados.',
       'Enviar folheto', 'novo')
@@ -2329,7 +2450,7 @@ function vFolhetos() {
               <td><button class="chip" data-add-list="${o.id}">+ Lista</button></td></tr>`).join('')}</table>`
             : '<p class="muted small">Nenhuma oferta salva desta leitura ainda.</p>'}
         </details>
-        <div class="row">
+        <div class="flyer-actions">
           <button class="btn ghost small narrow" data-flyer-offers="${f.id}">Ver ofertas deste folheto</button>
           <button class="btn ghost small narrow" data-go="mercados">Mercado</button>
           <button class="btn ghost small narrow" data-go="lista">Minha lista aqui</button>
@@ -2696,11 +2817,11 @@ function queueHTML() {
     <h3 style="margin-top:0">🗞️ ${queueState.items.length} folheto(s) novo(s) da vigia — aguardando sua revisão</h3>
     <p class="small muted">A vigia identificou folheto novo nos mercados monitorados, baixou as páginas e já extraiu as ofertas com recorte de imagem. <b>Nada foi publicado.</b><br>
     <b>Seu passo:</b> 1) toque em <b>Revisar e publicar</b> · 2) confira produto, preço e recorte de cada oferta · 3) toque em <b>Salvar ofertas revisadas</b>. Só aí entra no PriceLens.AI.</p>
-    ${queueState.items.map((q) => `<div class="row" style="align-items:center;margin-top:10px">
+    ${queueState.items.map((q) => `<div class="queue-item">
       <span><b>${esc(q.market_name || 'Mercado não identificado')}</b><br>
       <span class="small muted">${(q.offers || []).length} oferta(s) extraída(s)${q.valid_until ? ' · válido até ' + fmtDate(q.valid_until) : ' · sem validade lida'} · ${(q.pages || []).length} página(s)</span><br>
       <a class="small" href="${esc(q.source_url)}" target="_blank" rel="noopener">Ver post original ›</a></span>
-      <span class="narrow" style="display:flex;gap:6px">
+      <span class="queue-actions">
         <button class="btn" data-queue-review="${q.id}" style="min-height:48px">Revisar e publicar ›</button>
         <button class="btn ghost small" data-queue-discard="${q.id}">Descartar</button>
       </span></div>`).join('')}
@@ -4294,6 +4415,20 @@ function bind() {
   document.querySelectorAll('[data-flyer-offers]').forEach((b) => { b.onclick = () => {
     const f = S.flyers.find((x) => x.id === b.dataset.flyerOffers)
     go('ofertas', { offersMarket: f?.marketId || '', onlyValid: false }) } })
+  const cr = $('#copy-admin-report')
+  if (cr) cr.onclick = async () => {
+    if (!requireAdmin()) return
+    const text = adminReportText()
+    try { await navigator.clipboard.writeText(text); toast('Relatório copiado — é só colar onde quiser 📋') }
+    catch {
+      const ta = document.createElement('textarea')
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'
+      document.body.appendChild(ta); ta.select()
+      try { document.execCommand('copy'); toast('Relatório copiado — é só colar onde quiser 📋') }
+      catch { toast('Não consegui copiar automaticamente neste navegador') }
+      ta.remove()
+    }
+  }
   const af = $('#audit-flyers')
   if (af) af.onclick = () => {
     if (!requireAdmin()) return

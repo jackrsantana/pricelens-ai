@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'folhetos-layout-relatorio-2026-12-21',
+    audience: 'admin',
+    at: '2026-12-21T04:35:00-03:00',
+    when: '21/12 · de madrugada',
+    icon: '📋',
+    title: 'Tela Folhetos arrumada, vigia em destaque e relatório do admin',
+    desc: 'O card laranja de ofertas sem recorte não espreme mais o texto no celular: no mobile tudo empilha e no computador os quadros ficam lado a lado com o mesmo tamanho, sem sobra vazia embaixo. A tela Folhetos ganhou destaque para os folhetos identificados pela vigia aguardando revisão, com mercado, validade e botão para revisar e publicar. E entrou o Relatório do admin: resumo do que foi feito, o que falta fazer, o que precisa de atenção (vencendo hoje/amanhã, sem recorte, sem validade) e a cobertura — só com dados reais, e com botão para copiar em texto.',
+  },
+  {
     id: 'recortes-vigia-reprocessar-2026-12-21',
     audience: 'admin',
     at: '2026-12-21T04:56:00-03:00',
