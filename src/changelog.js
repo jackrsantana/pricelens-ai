@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'recortes-vigia-reprocessar-2026-12-21',
+    audience: 'admin',
+    at: '2026-12-21T04:56:00-03:00',
+    when: '21/12 · de madrugada',
+    icon: '✂️',
+    title: 'Recortes da vigia corrigidos e reprocessar fácil de achar',
+    desc: 'Folheto que vem da vigia agora gera o recorte de imagem de cada oferta na revisão (a página guardada no servidor era bloqueada pelo navegador). Para oferta já publicada sem recorte, como as do Serve Mais: abra Folhetos e toque no botão grande "Reprocessar recortes das imagens" no card laranja no topo — ele refaz os recortes das páginas já guardadas, sem reler o folheto. A tela Ofertas também avisa quando há oferta sem recorte, com atalho. E o card da vigia em Cadastrar ofertas mostra quantos folhetos aguardam, com o passo a passo: Revisar e publicar, conferir, Salvar ofertas revisadas.',
+  },
+  {
     id: 'metas-dominio-email-2026-12-20',
     audience: 'todos',
     at: '2026-12-20T08:20:00-03:00',

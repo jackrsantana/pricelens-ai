@@ -2009,6 +2009,11 @@ function vOfertas() {
   return `
   <h1>Ofertas</h1>
   <p class="muted">Todas as ofertas cadastradas, com o recorte do folheto, o preço por unidade e a economia de cada uma.</p>
+  ${isAdmin() && S.offers.some((o) => o.flyerId && !o.crop) ? `<div class="card" style="border-color:var(--orange)">
+    <h3 style="margin-top:0">✂️ ${S.offers.filter((o) => o.flyerId && !o.crop).length} oferta(s) sem recorte de imagem</h3>
+    <p class="small muted">São ofertas já publicadas cuja foto recortada do produto não foi gerada (ex.: folheto que veio da vigia). Dá para reprocessar a partir das páginas guardadas, sem reler o folheto.</p>
+    <button class="btn" data-go="folhetos" style="min-height:48px">Ir para Folhetos e reprocessar recortes ›</button>
+  </div>` : ''}
   ${aiDisclaimerHTML()}
   <div class="grid cards">
     ${stat('Ofertas no total', S.offers.length, `em ${S.markets.length} mercado(s) de São Gotardo`, 'todas')}
@@ -2267,6 +2272,18 @@ function vFolhetos() {
   <h1>Folhetos enviados</h1>
   <p class="muted">Cada foto ou página de PDF com as suas ofertas, o mercado associado e a validade. Toque na imagem para ampliar.</p>
   ${isAdmin() ? '<button class="btn" data-go="novo" style="max-width:340px">+ Enviar folheto</button>' : ''}
+  ${isAdmin() ? (() => {
+    const missing = S.flyers.map((f) => ({ f, n: S.offers.filter((o) => o.flyerId === f.id && !o.crop).length })).filter((x) => x.n > 0)
+    if (!missing.length) return ''
+    return `<div class="card" style="margin-top:14px;border-color:var(--orange)">
+      <h3 style="margin-top:0">✂️ Ofertas sem recorte de imagem</h3>
+      <p class="small muted">Estes folhetos têm oferta publicada sem a foto recortada do produto. Toque no botão para <b>reprocessar os recortes</b> a partir das páginas já guardadas — não precisa reler nem reenviar o folheto.</p>
+      ${missing.map(({ f, n }) => `<div class="row" style="align-items:center;margin-top:10px">
+        <span><b>${esc(marketName(f.marketId))}</b><br><span class="small muted">${n} oferta(s) sem recorte · validade ${fmtDate(f.validFrom)} a ${fmtDate(f.validUntil)}</span></span>
+        <button class="btn narrow" data-recrop-flyer="${f.id}" style="min-height:48px">✂️ Reprocessar recortes das imagens</button>
+      </div>`).join('')}
+    </div>`
+  })() : ''}
   <div class="grid cards" style="margin-top:14px">
     ${stat('Folhetos guardados', S.flyers.length, 'fotos e páginas de PDF')}
     ${stat('Ofertas vindas de folheto', S.offers.filter((o) => o.flyerId).length, 'salvas a partir das leituras')}
@@ -2316,7 +2333,7 @@ function vFolhetos() {
           <button class="btn ghost small narrow" data-flyer-offers="${f.id}">Ver ofertas deste folheto</button>
           <button class="btn ghost small narrow" data-go="mercados">Mercado</button>
           <button class="btn ghost small narrow" data-go="lista">Minha lista aqui</button>
-          ${isAdmin() ? `<button class="btn ghost small narrow" data-recrop-flyer="${f.id}">✂️ Re-recortar ofertas</button>` : ''}
+          ${isAdmin() ? `<button class="btn ${offers.some((o) => !o.crop) ? '' : 'ghost'} small narrow" data-recrop-flyer="${f.id}">✂️ Reprocessar recortes das imagens${offers.some((o) => !o.crop) ? ` (${offers.filter((o) => !o.crop).length} sem recorte)` : ''}</button>` : ''}
           ${isAdmin() ? `<button class="btn ghost small narrow" data-recheck-flyer="${f.id}">🔎 Reconferir leitura</button>` : ''}
           ${isAdmin() ? `<button class="btn danger small narrow" data-del-flyer="${f.id}">Excluir folheto</button>` : ''}
         </div>
@@ -2676,14 +2693,15 @@ function queueHTML() {
   if (queueState.status === 'loading') return '<div class="card"><p class="small muted">Carregando folhetos da vigia…</p></div>'
   if (queueState.status === 'error' || !queueState.items.length) return ''
   return `<div class="card" style="border-color:var(--orange)">
-    <h3 style="margin-top:0">🗞️ Folhetos novos da vigia — aguardando sua revisão</h3>
-    <p class="small muted">A vigia baixou e leu estes folhetos automaticamente. <b>Nada foi publicado</b>: toque em Revisar, confira cada oferta e salve só o que estiver certo.</p>
+    <h3 style="margin-top:0">🗞️ ${queueState.items.length} folheto(s) novo(s) da vigia — aguardando sua revisão</h3>
+    <p class="small muted">A vigia identificou folheto novo nos mercados monitorados, baixou as páginas e já extraiu as ofertas com recorte de imagem. <b>Nada foi publicado.</b><br>
+    <b>Seu passo:</b> 1) toque em <b>Revisar e publicar</b> · 2) confira produto, preço e recorte de cada oferta · 3) toque em <b>Salvar ofertas revisadas</b>. Só aí entra no PriceLens.AI.</p>
     ${queueState.items.map((q) => `<div class="row" style="align-items:center;margin-top:10px">
       <span><b>${esc(q.market_name || 'Mercado não identificado')}</b><br>
       <span class="small muted">${(q.offers || []).length} oferta(s) extraída(s)${q.valid_until ? ' · válido até ' + fmtDate(q.valid_until) : ' · sem validade lida'} · ${(q.pages || []).length} página(s)</span><br>
       <a class="small" href="${esc(q.source_url)}" target="_blank" rel="noopener">Ver post original ›</a></span>
       <span class="narrow" style="display:flex;gap:6px">
-        <button class="btn small" data-queue-review="${q.id}">Revisar</button>
+        <button class="btn" data-queue-review="${q.id}" style="min-height:48px">Revisar e publicar ›</button>
         <button class="btn ghost small" data-queue-discard="${q.id}">Descartar</button>
       </span></div>`).join('')}
   </div>`
@@ -2705,7 +2723,9 @@ async function openQueueReview(id) {
   render()
   if (q.market_id) { const sel = $('#rev-market'); if (sel) sel.value = q.market_id }
   $('#review-out')?.scrollIntoView({ behavior: 'smooth' })
-  toast(`${rows.length} oferta(s) do folheto de ${q.market_name || 'mercado'} prontas para revisão. Nada salvo ainda.`)
+  const semRecorte = rows.filter((r) => r.box && !r.crop).length
+  toast(`${rows.length} oferta(s) do folheto de ${q.market_name || 'mercado'} prontas para revisão. Nada salvo ainda.${semRecorte ? ` Atenção: ${semRecorte} recorte(s) de imagem não foram gerados — confira antes de salvar.` : ''}`,
+    semRecorte ? { title: '⚠️ Recorte faltando', duration: 15000 } : undefined)
 }
 function vNovo() {
   return `
@@ -2799,7 +2819,11 @@ async function shrinkImage(dataUrl, maxW = 2200) {
   return c.toDataURL('image/jpeg', 0.85)
 }
 const loadImg = (src) => new Promise((res, rej) => {
-  const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src
+  const i = new Image()
+  // Páginas da vigia vêm do bucket do Supabase (outro domínio): sem CORS o
+  // canvas fica contaminado e o recorte falha em silêncio. Data URLs não mudam.
+  if (/^https?:\/\//i.test(src || '')) i.crossOrigin = 'anonymous'
+  i.onload = () => res(i); i.onerror = rej; i.src = src
 })
 async function addFiles(files) {
   for (const file of files) {
@@ -2909,7 +2933,7 @@ async function cropAround(pageImage, bbox) {
     const c = document.createElement('canvas'); c.width = w; c.height = h
     c.getContext('2d').drawImage(img, x, y, w, h, 0, 0, w, h)
     return c.toDataURL('image/jpeg', 0.82)
-  } catch { return '' }
+  } catch (e) { console.error('cropAround falhou', e); return '' }
 }
 // Caixas antigas podem estar em escala 0-1000 (convenção do Gemini);
 // normaliza para % 0-100 com clamp. Retorna null se inválida.
@@ -2937,7 +2961,7 @@ async function cropBox(pageImage, rawBox) {
     const c = document.createElement('canvas'); c.width = w; c.height = h
     c.getContext('2d').drawImage(img, x, y, w, h, 0, 0, w, h)
     return c.toDataURL('image/jpeg', 0.85)
-  } catch { return '' }
+  } catch (e) { console.error('cropBox falhou (recorte não gerado)', e); return '' }
 }
 
 // Leitura com IA (função serverless /api/extract-flyer, só admin).
@@ -3143,7 +3167,8 @@ const reviewRowMeta = (row) => {
 function reviewHTML() {
   const r = review
   return `<div class="card" style="margin-top:14px">
-    <h3 style="margin-top:0">Revisar antes de salvar</h3>
+    <h3 style="margin-top:0">Revisar e publicar — confira e salve</h3>
+    ${r.rows.some((row) => row.box && !row.crop) ? `<div class="notice err">⚠️ ${r.rows.filter((row) => row.box && !row.crop).length} oferta(s) estão sem o recorte da imagem. O preço continua valendo, mas confira no folheto antes de salvar.</div>` : ''}
     <p class="small muted">Corrija produto, quantidade, unidade e preço. Linha sem preço fica sinalizada e não é salva até preencher — nada de preço inventado. Oferta sem recorte de imagem não tem problema: o importante é o valor (e o valor anterior, quando o folheto mostra, com o desconto calculado).</p>
     <div id="rev-stats">${reviewStatsHTML(r.rows)}</div>
     <div id="rev-dup">${dupBannerHTML(r.rows)}</div>
