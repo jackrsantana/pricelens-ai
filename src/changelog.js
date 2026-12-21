@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'contato-mercados-2026-12-21',
+    audience: 'todos',
+    at: '2026-12-21T05:55:00-03:00',
+    when: '21/12 · de madrugada',
+    icon: '📞',
+    title: 'Mercados com endereço, telefone e WhatsApp',
+    desc: 'A tela Mercados agora mostra o endereço completo de cada mercado (inclusive as lojas de quem tem mais de uma), telefone para ligar com um toque, WhatsApp oficial para pedir ou tirar dúvida e o Instagram do mercado. E nos folhetos que vieram de postagem, tem o botão "Ver postagem original" para conferir a publicação do próprio mercado. Tudo conferido nas páginas oficiais — contato que não foi confirmado não entra.',
+  },
+  {
     id: 'condicao-preco-visivel-2026-12-21',
     audience: 'todos',
     at: '2026-12-21T05:35:00-03:00',

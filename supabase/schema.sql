@@ -62,6 +62,9 @@ create table if not exists public.markets (
   id text primary key,
   name text not null,
   address text default '',
+  phone text default '',
+  whatsapp text default '',
+  instagram text default '',
   lat double precision,
   lng double precision,
   created_at timestamptz not null default now()
@@ -74,6 +77,7 @@ create table if not exists public.flyers (
   valid_from date,
   valid_until date,
   address_read text default '',
+  source_url text default '',
   pages jsonb not null default '[]'::jsonb,  -- [{id,image(url),name}]
   created_at timestamptz not null default now()
 );

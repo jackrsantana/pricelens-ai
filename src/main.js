@@ -2523,6 +2523,7 @@ function vFolhetos() {
         </details>
         <div class="flyer-actions">
           <button class="btn ghost small narrow" data-flyer-offers="${f.id}">Ver ofertas deste folheto</button>
+          ${f.sourceUrl ? `<a class="btn ghost small narrow" href="${esc(f.sourceUrl)}" target="_blank" rel="noopener">${icon('instagram')}<span>Ver postagem original</span></a>` : ''}
           <button class="btn ghost small narrow" data-go="mercados">Mercado</button>
           <button class="btn ghost small narrow" data-go="lista">Minha lista aqui</button>
           ${isAdmin() ? `<button class="btn ${offers.some((o) => !o.crop) ? '' : 'ghost'} small narrow" data-recrop-flyer="${f.id}">✂️ Reprocessar recortes das imagens${offers.some((o) => !o.crop) ? ` (${offers.filter((o) => !o.crop).length} sem recorte)` : ''}</button>` : ''}
@@ -2540,6 +2541,28 @@ const distKm = (a, b, c, d) => {
   const R = 6371, rad = (x) => (x * Math.PI) / 180
   const h = Math.sin(rad(c - a) / 2) ** 2 + Math.cos(rad(a)) * Math.cos(rad(c)) * Math.sin(rad(d - b) / 2) ** 2
   return 2 * R * Math.asin(Math.sqrt(h))
+}
+// Contato oficial do mercado: phone/whatsapp em texto, uma linha por loja
+// ("Rótulo: valor"); whatsapp aceita número ou URL oficial publicada.
+const contactLines = (txt) => String(txt || '').split('\n').map((l) => l.trim()).filter(Boolean)
+  .map((l) => { const i = l.indexOf(': '); return i > 0 && !l.startsWith('http')
+    ? { label: l.slice(0, i), value: l.slice(i + 2).trim() } : { label: '', value: l } })
+const waHref = (m, value) => {
+  if (/^https?:\/\//.test(value)) return value
+  const d = value.replace(/\D/g, '')
+  if (!d) return ''
+  const full = d.startsWith('55') ? d : '55' + d
+  return `https://wa.me/${full}?text=${encodeURIComponent(`Olá, ${m.name}! Vi suas ofertas no PriceLens.AI e queria mais informações.`)}`
+}
+function marketContactHTML(m) {
+  const phones = contactLines(m.phone), whats = contactLines(m.whatsapp)
+  if (!phones.length && !whats.length && !m.instagram) return ''
+  const btn = (href, ic, label, ext) => `<a class="btn ghost small narrow" href="${esc(href)}"${ext ? ' target="_blank" rel="noopener"' : ''}>${icon(ic)}<span>${esc(label)}</span></a>`
+  return `<div class="row" style="margin-top:8px">
+    ${phones.map((x) => btn(`tel:+55${x.value.replace(/\D/g, '')}`, 'phone', x.label ? `${x.label} ${x.value}` : x.value)).join('')}
+    ${whats.map((x) => btn(waHref(m, x.value), 'whatsapp', x.label ? `WhatsApp ${x.label}` : 'WhatsApp', true)).join('')}
+    ${m.instagram ? btn(`https://www.instagram.com/${m.instagram}/`, 'instagram', '@' + m.instagram, true) : ''}
+  </div>`
 }
 function vMercados() {
   const valid = S.offers.filter(isValid)
@@ -2584,9 +2607,10 @@ function vMercados() {
           Ofertas: ${mOffers.length} vigente(s) · ${mFlyers.length} folheto(s)<br>
           Placar: ${wins[m.id] ? `mais barato em ${wins[m.id]} produto(s)` : 'sem comparação ainda'}<br>
           Sua lista aqui: ${pending ? `${pending} item(ns) pendente(s)` : 'nenhum item pendente'}</p>
+        ${marketContactHTML(m)}
         ${mFlyers.length ? `<div class="grid c3">${mFlyers.flatMap((f) => (f.pages || []).slice(0, 1)).map((p) =>
           `<img class="thumb" style="height:80px" src="${p.image}" alt="Folheto" data-zoom>`).join('')}</div>` : ''}
-        <div class="row" style="margin-top:8px">
+        <div class="row" style="margin-top:auto;padding-top:8px">
           ${isAdmin() ? `<button class="btn small narrow" data-edit-market="${m.id}">Endereço e GPS</button>` : ''}
           <button class="btn ghost small narrow" data-market-offers="${m.id}">Ver ofertas</button>
           <button class="btn ghost small narrow" data-go="lista">Lista deste mercado</button>
@@ -2605,6 +2629,9 @@ function marketFormHTML(m = {}) {
     <h3 style="margin-top:0">${m.id ? 'Editar mercado' : 'Novo mercado'}</h3>
     <label>Nome do mercado</label><input id="mf-name" value="${esc(m.name || '')}" placeholder="Ex.: Dalila Supermercados">
     <label>Endereço</label><input id="mf-address" value="${esc(m.address || '')}" placeholder="Rua, número, bairro — São Gotardo/MG">
+    <label>Telefone (uma linha por loja, ex.: Loja 1: (34) 3671-0000)</label><textarea id="mf-phone" rows="2">${esc(m.phone || '')}</textarea>
+    <label>WhatsApp (número ou link oficial, uma linha por loja)</label><textarea id="mf-whatsapp" rows="2">${esc(m.whatsapp || '')}</textarea>
+    <label>Instagram (só o @, sem link)</label><input id="mf-instagram" value="${esc(m.instagram || '')}" placeholder="ex.: dalilasupermercados">
     <div class="row"><div><label>Latitude</label><input id="mf-lat" value="${m.lat || ''}" placeholder="-19.31..."></div>
     <div><label>Longitude</label><input id="mf-lng" value="${m.lng || ''}" placeholder="-45.96..."></div></div>
     <button class="btn ghost small" id="mf-geocode">Buscar coordenadas pelo endereço</button>
@@ -2929,7 +2956,7 @@ async function publishQueueBatch(ids) {
     const flyerId = uid()
     const newOffers = rows.map((r) => ({ id: uid(), ...r, marketId: market.id, flyerId,
       validUntil: q.valid_until || '', createdAt: new Date().toISOString() }))
-    S.flyers.unshift({ id: flyerId, marketId: market.id, title: pages[0]?.name || 'Folheto da vigia',
+    S.flyers.unshift({ id: flyerId, marketId: market.id, sourceUrl: q.source_url || '', title: pages[0]?.name || 'Folheto da vigia',
       validFrom: q.valid_from || todayISO(), validUntil: q.valid_until || '', addressRead: q.address || '',
       pages: pages.map((pg) => ({ id: pg.id, image: pg.image, name: pg.name, hash: pg.hash || '',
         boxes: Object.fromEntries(newOffers.filter((o) => o.pageId === pg.id && o.box).map((o) => [o.id, o.box])) })),
@@ -4012,11 +4039,12 @@ async function loadRemote() {
     if (of.error) throw of.error
     if (fl.error) throw fl.error
     S.markets = (mk.data || []).map((m) => ({ id: m.id, name: m.name, address: m.address || '',
+      phone: m.phone || '', whatsapp: m.whatsapp || '', instagram: m.instagram || '',
       lat: m.lat, lng: m.lng }))
     S.offers = (of.data || []).map(rowToOffer)
     S.flyers = (fl.data || []).map((f) => ({ id: f.id, marketId: f.market_id, title: f.title || '',
       validFrom: f.valid_from || '', validUntil: f.valid_until || '', addressRead: f.address_read || '',
-      pages: f.pages || [], createdAt: f.created_at }))
+      sourceUrl: f.source_url || '', pages: f.pages || [], createdAt: f.created_at }))
     if (currentUser) {
       const [li, wi] = await Promise.all([
         sb.from('list_items').select('*'), sb.from('wishes').select('*')])
@@ -4060,10 +4088,11 @@ async function syncPublic() {
       if (gone.length) await sb.from(table).delete().in('id', gone)
     }
     await up('markets', S.markets.map((m) => ({ id: m.id, name: m.name, address: m.address || '',
+      phone: m.phone || '', whatsapp: m.whatsapp || '', instagram: m.instagram || '',
       lat: m.lat ?? null, lng: m.lng ?? null })))
     await up('flyers', S.flyers.map((f) => ({ id: f.id, market_id: f.marketId, title: f.title || '',
       valid_from: f.validFrom || null, valid_until: f.validUntil || null,
-      address_read: f.addressRead || '', pages: f.pages || [],
+      address_read: f.addressRead || '', source_url: f.sourceUrl || '', pages: f.pages || [],
       created_at: f.createdAt || new Date().toISOString() })))
     await up('offers', S.offers.map(offerToRow))
     await loadPriceHistory()
@@ -4895,6 +4924,8 @@ function bindMarketForm() {
     const name = $('#mf-name').value.trim()
     if (!name) { toast('Informe o nome do mercado'); return }
     const data = { name, address: $('#mf-address').value.trim(),
+      phone: $('#mf-phone').value.trim(), whatsapp: $('#mf-whatsapp').value.trim(),
+      instagram: $('#mf-instagram').value.trim().replace(/^@/, ''),
       lat: Number($('#mf-lat').value) || null, lng: Number($('#mf-lng').value) || null }
     if (saveBtn.dataset.id) Object.assign(S.markets.find((m) => m.id === saveBtn.dataset.id), data)
     else S.markets.push({ id: uid(), ...data })
