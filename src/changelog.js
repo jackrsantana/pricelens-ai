@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'paginacao-base-2026-12-21',
+    audience: 'admin',
+    at: '2026-12-21T22:35:00-03:00',
+    when: '21/12 · à noite',
+    icon: '🛡️',
+    title: 'Base acima de 1000 ofertas sem sumir nada',
+    desc: 'O Supabase devolve no máximo 1000 linhas por consulta e o app lia a base inteira de uma vez: ao passar de 1000 ofertas, as contagens travavam em 1000 e a sincronia do admin chegou a apagar ofertas que não tinham carregado (37 do Dalila, a reimportar). Agora toda leitura de tabela pagina de 1000 em 1000, a sincronia grava em lotes e exclusão em massa por sincronia fica suspensa acima de 50 registros, como trava de segurança.',
+  },
+  {
     id: 'fruta-nao-e-refrigerante-2026-12-21',
     audience: 'admin',
     at: '2026-12-21T21:40:00-03:00',

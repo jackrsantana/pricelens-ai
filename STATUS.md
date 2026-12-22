@@ -47,6 +47,12 @@ Quem subir código atualiza este arquivo no mesmo push.
   pela assinatura exata createdAt 2025-12-22 meio-dia + validade
   dez/2025, subindo tudo de volta para 2026 na leitura; sincronia do
   admin grava na base.
+- **Teto de 1000 (pessoal, 22h35):** loadRemote lia tabelas sem
+  paginar; Supabase corta em 1000 linhas e syncPublic apagava o que
+  não carregou. Perda real: 37 ofertas do Dalila (Terça 01/12: 16→8;
+  Celebre 03-14/12: 30→1), a reimportar após o conserto. Agora
+  fetchAllRows pagina tudo, upsert em lotes de 500 e exclusão por
+  sincronia suspensa se >50 registros.
 - **Teste pendente de Jackson:** abrir a Dashboard logado e conferir a
   seção Inteligência econômica com os dados reais (a série do Dalila
   ainda está sendo importada em lotes; lote 1 = 107 ofertas).

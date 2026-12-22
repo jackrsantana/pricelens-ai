@@ -4227,34 +4227,47 @@ const rowToHistory = (r) => ({ id: r.id, offerId: r.offer_id || '', productKey: 
   marketId: r.market_id || '', marketName: r.market_name || '', price: Number(r.price),
   oldPrice: r.old_price ? Number(r.old_price) : null, validFrom: r.valid_from || '',
   validUntil: r.valid_until || '', flyerId: r.flyer_id || '', recordedAt: r.recorded_at })
+// Supabase devolve no máximo 1000 linhas por consulta: sem paginar, a
+// base "some" depois da milésima oferta e a sincronia ainda apagava o
+// que não tinha carregado. Toda leitura de tabela inteira pagina.
+async function fetchAllRows(table, orderCol = 'id', ascending = true) {
+  const rows = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from(table).select('*')
+      .order(orderCol, { ascending }).range(from, from + 999)
+    if (error) throw error
+    rows.push(...(data || []))
+    if (!data || data.length < 1000) break
+  }
+  return rows
+}
 async function loadPriceHistory() {
   if (!sb) return
-  const { data, error } = await sb.from('price_history').select('*')
-    .order('recorded_at', { ascending: true }).limit(5000)
-  if (!error && data) { S.priceHistory = data.map(rowToHistory); save() }
+  try {
+    const data = await fetchAllRows('price_history', 'recorded_at')
+    S.priceHistory = data.map(rowToHistory); save()
+  } catch { /* mantém o histórico já carregado */ }
 }
 async function loadRemote() {
   if (!sb) return
   try {
     const [mk, of, fl] = await Promise.all([
-      sb.from('markets').select('*'), sb.from('offers').select('*'),
-      sb.from('flyers').select('*').order('created_at', { ascending: false })])
-    if (mk.error) throw mk.error
-    if (of.error) throw of.error
-    if (fl.error) throw fl.error
-    S.markets = (mk.data || []).map((m) => ({ id: m.id, name: m.name, address: m.address || '',
+      fetchAllRows('markets'), fetchAllRows('offers'),
+      fetchAllRows('flyers', 'created_at', false)])
+    S.markets = mk.map((m) => ({ id: m.id, name: m.name, address: m.address || '',
       phone: m.phone || '', whatsapp: m.whatsapp || '', instagram: m.instagram || '',
       lat: m.lat, lng: m.lng }))
-    S.offers = (of.data || []).map(rowToOffer)
-    S.flyers = (fl.data || []).map((f) => ({ id: f.id, marketId: f.market_id, title: f.title || '',
+    S.offers = of.map(rowToOffer)
+    S.flyers = fl.map((f) => ({ id: f.id, marketId: f.market_id, title: f.title || '',
       validFrom: f.valid_from || '', validUntil: f.valid_until || '', addressRead: f.address_read || '',
       sourceUrl: validSourceUrl(f.source_url), pages: f.pages || [], createdAt: f.created_at }))
     if (currentUser) {
-      const [li, wi] = await Promise.all([
-        sb.from('list_items').select('*'), sb.from('wishes').select('*')])
-      if (!li.error) S.list = (li.data || []).map((i) => ({ id: i.id, offerId: i.offer_id, amount: i.amount }))
-      if (!wi.error) S.wishes = (wi.data || []).map((w) => ({ id: w.id, term: w.term, qty: w.qty,
-        unit: w.unit, maxPrice: w.max_price, note: w.note || '' }))
+      try {
+        const [li, wi] = await Promise.all([fetchAllRows('list_items'), fetchAllRows('wishes')])
+        S.list = li.map((i) => ({ id: i.id, offerId: i.offer_id, amount: i.amount }))
+        S.wishes = wi.map((w) => ({ id: w.id, term: w.term, qty: w.qty,
+          unit: w.unit, maxPrice: w.max_price, note: w.note || '' }))
+      } catch { /* lista/desejos ficam como estavam */ }
     }
     await loadPriceHistory()
     sanitizeStateDates()
@@ -4285,10 +4298,19 @@ async function syncPublic() {
       jobs.push(async () => { o.crop = await uploadImage(o.crop, `crops/${o.id}.jpg`) })
     for (let i = 0; i < jobs.length; i += 6) await Promise.all(jobs.slice(i, i + 6).map((j) => j()))
     const up = async (table, rows) => {
-      if (rows.length) { const { error } = await sb.from(table).upsert(rows); if (error) throw error }
-      const { data } = await sb.from(table).select('id')
+      for (let i = 0; i < rows.length; i += 500) {
+        const { error } = await sb.from(table).upsert(rows.slice(i, i + 500))
+        if (error) throw error
+      }
+      const data = await fetchAllRows(table)
       const keep = new Set(rows.map((r) => r.id))
-      const gone = (data || []).map((r) => r.id).filter((id) => !keep.has(id))
+      const gone = data.map((r) => r.id).filter((id) => !keep.has(id))
+      // Trava de segurança: exclusão em massa por sincronia quase sempre
+      // é leitura incompleta, não intenção. Acima do limite, não apaga.
+      if (gone.length > 50) {
+        console.warn(`sync ${table}: ${gone.length} registros fora do estado local; exclusão suspensa por segurança`)
+        return
+      }
       if (gone.length) await sb.from(table).delete().in('id', gone)
     }
     await up('markets', S.markets.map((m) => ({ id: m.id, name: m.name, address: m.address || '',
@@ -4313,10 +4335,19 @@ async function syncMine() {
   if (!sb || !currentUser) return
   try {
     const up = async (table, rows) => {
-      if (rows.length) { const { error } = await sb.from(table).upsert(rows); if (error) throw error }
-      const { data } = await sb.from(table).select('id')
+      for (let i = 0; i < rows.length; i += 500) {
+        const { error } = await sb.from(table).upsert(rows.slice(i, i + 500))
+        if (error) throw error
+      }
+      const data = await fetchAllRows(table)
       const keep = new Set(rows.map((r) => r.id))
-      const gone = (data || []).map((r) => r.id).filter((id) => !keep.has(id))
+      const gone = data.map((r) => r.id).filter((id) => !keep.has(id))
+      // Trava de segurança: exclusão em massa por sincronia quase sempre
+      // é leitura incompleta, não intenção. Acima do limite, não apaga.
+      if (gone.length > 50) {
+        console.warn(`sync ${table}: ${gone.length} registros fora do estado local; exclusão suspensa por segurança`)
+        return
+      }
       if (gone.length) await sb.from(table).delete().in('id', gone)
     }
     await up('list_items', S.list.map((i) => ({ id: i.id, user_id: currentUser.id,
