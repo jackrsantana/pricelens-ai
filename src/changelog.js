@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-minimalista-performance-2026-12-22',
+    audience: 'admin',
+    at: '2026-12-22T19:55:00-03:00',
+    when: '22/12 · 19:55',
+    icon: '✨',
+    title: 'Estúdio minimalista, mascote sem corte e app mais rápido',
+    desc: 'Estúdio Instagram limpo: logo e paleta grafite/dourado/laranja fixas e só o que varia é editável — mascote (Lupi/Faro/Olívia), título, subtítulo, data, horário, rodapé/CTA, layout Grade/Pilha, categoria temática (inclui Cuidados Pessoais, Fitness, Bombonière e Cesta Econômica) e seleção de ofertas por checkbox com filtro de novas (72h). Cada campo de texto tem botão próprio Sugerir texto, isolado. Card mostra preço e comparativo equivalente de outro mercado só quando há mesmo produto+quantidade vigente, com selo discreto de IA, além de prompt curto estruturado (--ar 4:5) ao lado do prompt do Gemini. Mascotes agora vivem em moldura com borda, proporção fixa e contain, sem corte, sem PNG balançando e sem caixa preta em falha. Performance: Estúdio fora do bundle inicial, sem espera artificial de loading/boot, histórico em paralelo e colunas enxutas no Supabase, cache de dados públicos com TTL de 5 min (stale-while-revalidate) e assets de animação com cache imutável.',
+  },
+  {
     id: 'estudio-tema-rivalidade-2026-12-22',
     audience: 'admin',
     at: '2026-12-22T10:33:00-03:00',

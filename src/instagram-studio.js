@@ -31,9 +31,52 @@ export function createInstagramStudio(ctx) {
     promptNewBanner: true, // selo de novos mercados/ofertas quando houver inclusão recente
     caption: '', captionDirty: false,
     resolvedCriterion: null,
+    // Tela minimalista (22/12): só o que varia é personalizável.
+    layout: 'grade', // grade | pilha
+    themeSel: 'Cesta Econômica', // categoria temática da arte
+    customDate: '', // AAAA-MM-DD (vazio = data-base)
+    customTime: '', // HH:MM (vazio = agora, America/Sao_Paulo)
+    onlyNew: false, // filtro "Novas ofertas" (incluídas há até 72h)
+    selectedIds: null, // null = padrão (primeiros candidatos); depois, checkboxes
+    suggestIdx: {}, // contador isolado por campo do "Sugerir texto"
   }
   const mascotName = () => ({ faro: 'Faro', olivia: 'Olívia' }[st.mascot] || 'Lupi')
-  const baseDate = () => addDays(st.baseOffset) // data-base do Top (hoje/amanhã)
+  const baseDate = () => st.customDate || addDays(st.baseOffset)
+  const artTime = () => st.customTime || new Intl.DateTimeFormat('pt-BR',
+    { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date())
+
+  // Categorias temáticas da arte (lista do Jack). O casamento usa a
+  // categoria já calculada do produto + termos do tema; é classificação
+  // para montar a arte, nunca altera preço/validade/mercado.
+  const THEME_CATEGORIES = ['Hortifruti', 'Carnes', 'Limpeza', 'Cuidados Pessoais',
+    'Fitness', 'Bebidas', 'Padaria & Café da Manhã', 'Mercearia', 'Bombonière',
+    'Cesta Econômica']
+  const THEME_TERMS = {
+    'Cuidados Pessoais': ['shampoo', 'condicionador', 'pasta de dente', 'creme dental',
+      'sabonete', 'desodorante', 'escova de dente', 'fio dental', 'absorvente', 'fralda',
+      'protetor solar', 'hidratante', 'barbeador', 'lenco'],
+    Fitness: ['whey', 'proteina', 'creatina', 'barra proteica', 'isotonico', 'aveia',
+      'granola', 'iogurte grego', 'castanha', 'amendoim', 'chia', 'linhaca', 'quinoa'],
+    'Padaria & Café da Manhã': ['pao', 'bolo', 'croissant', 'rosca', 'cafe', 'leite',
+      'manteiga', 'margarina', 'achocolatado', 'cereal', 'tapioca', 'cuscuz', 'queijo',
+      'presunto', 'geleia', 'mel'],
+    'Bombonière': ['chocolate', 'bala', 'bombom', 'pirulito', 'chiclete', 'pacoca',
+      'doce', 'brigadeiro', 'beijinho', 'nutella', 'bis', 'kit kat', 'sonho de valsa'],
+  }
+  function themeMatch(r) {
+    const p = normTxt(r.o.product)
+    switch (st.themeSel) {
+      case 'Hortifruti': return r.category === 'Hortifruti'
+      case 'Carnes': return r.category === 'Carnes e frios'
+      case 'Limpeza': return r.category === 'Limpeza'
+      case 'Cuidados Pessoais': return r.category === 'Higiene' ||
+        THEME_TERMS['Cuidados Pessoais'].some((t) => p.includes(t))
+      case 'Bebidas': return r.category === 'Bebidas'
+      case 'Mercearia': return ['Mercearia', 'Laticínios e ovos'].includes(r.category)
+      case 'Cesta Econômica': return CESTA_TERMS.some((t) => p.includes(t))
+      default: return (THEME_TERMS[st.themeSel] || []).some((t) => p.includes(t))
+    }
+  }
 
   // ---------- relatório do dia (só números reais) ----------
   function dayInsights() {
@@ -651,9 +694,9 @@ export function createInstagramStudio(ctx) {
     const lines = items.map((r, i) =>
       `${i + 1}. ${r.o.product} ${r.o.qty}${r.o.unit} — ${money(r.o.price)} no ${marketName(r.o.marketId)}${r.valid ? ` (até ${fmtDate(r.valid)})` : ''} · ${r.why}${rivalLine(r) ? ` · ⚔️ comparativo: ${rivalLine(r)}` : ''}`)
     const parts = [
-      `🔎 ${st.customTitle.trim() || generatedHeadline(items).title} — São Gotardo, ${fmtDate(baseDate())}!`,
+      `🔎 ${st.customTitle.trim() || suggestPreviewTitle(items)} — São Gotardo, ${fmtDate(baseDate())} às ${artTime()}!`,
       '',
-      `${meta.sub}. O ${mascotName()} conferiu os folhetos vigentes e separou o que realmente ajuda você a economizar. 🛒💛`,
+      `${st.customSubtitle.trim() || meta.sub}. O ${mascotName()} conferiu os folhetos vigentes e separou o que realmente ajuda você a economizar. 🛒💛`,
       '', ...lines, '',
     ]
     const withRivals = items.filter((r) => rivalLine(r))
@@ -677,6 +720,83 @@ export function createInstagramStudio(ctx) {
       '#SãoGotardo #Ofertas #Economia #Supermercado #PriceLensAI')
     return parts.join('\n')
   }
+
+
+  // ---------- seleção da arte (checkbox por item) ----------
+  // Candidatos = ofertas vigentes da categoria temática, ordenadas por
+  // oportunidade real. Só entra na arte quem estiver marcado.
+  function candidates() {
+    const pool = topPool().filter((r) => themeMatch(r) &&
+      (!st.onlyNew || (r.o.createdAt && Date.now() - Date.parse(r.o.createdAt) < 72 * 3600e3)))
+    const seen = new Set(), out = []
+    for (const r of pool.map((x) => ({ ...x, opp: opportunityScore(x) }))
+      .sort((a, b) => (b.opp.total + Math.min(b.disc, 50)) - (a.opp.total + Math.min(a.disc, 50)))) {
+      const k = `${normTxt(r.o.product)}|${r.o.qty}${r.o.unit}|${r.o.marketId}`
+      if (seen.has(k)) continue
+      seen.add(k)
+      const scored = scoreCriterion(r, 'batalha') || scoreCriterion(r, 'desconto') ||
+        scoreCriterion(r, 'preco') || {}
+      out.push({ ...r, badge: scored.badge || '', why: scored.why || '' })
+      if (out.length >= 24) break
+    }
+    return out
+  }
+  const selectedItems = (cands) => {
+    const ids = st.selectedIds === null
+      ? new Set(cands.slice(0, 10).map((r) => r.o.id)) : new Set(st.selectedIds)
+    return cands.filter((r) => ids.has(r.o.id))
+  }
+  // Comparativo equivalente: mesmo produto+quantidade (grupo já validado)
+  // em outro mercado vigente e sem condição/alerta. Sem match, oculta.
+  const rivalBest = (r) => (r.rivals && r.rivals.length ? r.rivals[0] : null)
+  const shortMarket = (id) => marketName(id).replace(/^Supermercado\s+/i, '')
+    .replace(/^Super\s+/i, 'Super ').trim()
+
+  // ---------- "Sugerir texto" isolado por campo ----------
+  // Sugestões locais determinísticas (sem backend novo): cada botão gira
+  // só o seu campo, usando categoria/quantidade reais da seleção.
+  function suggest(field, items) {
+    const n = items.length, cat = st.themeSel
+    const i = (st.suggestIdx[field] = (st.suggestIdx[field] || 0) + 1) - 1
+    const pick = (arr) => arr[i % arr.length]
+    if (field === 'title') return pick([
+      `${cat.toUpperCase()}: ${n} OFERTAS PRA ECONOMIZAR`,
+      `TOP ${n} · ${cat.toUpperCase()} EM SÃO GOTARDO`,
+      `${n} ACHADOS DE ${cat.toUpperCase()} HOJE`,
+      `OLHO VIVO: ${n} PREÇOS DE ${cat.toUpperCase()}`])
+    if (field === 'subtitle') return pick([
+      `${cat} conferido nos folhetos vigentes de São Gotardo`,
+      'Comparativo real entre mercados, sem oferta falsa',
+      'Preço conferido mercado a mercado, com validade no card',
+      'Quem ganha na comparação é o seu bolso'])
+    if (field === 'footer') return pick([
+      'Sistema em fase BETA • Apoie no link da bio\n@pricelens.ai • tinyurl.com/pricelens-ai\nConfira a validade no site. Conteúdo assistido por IA.',
+      '@pricelens.ai • tinyurl.com/pricelens-ai\nNo site tem muito mais ofertas — entra lá e compara!\nPreços dos folhetos vigentes. Selo IA: imagem ilustrativa.',
+      'PriceLens.AI em fase BETA • São Gotardo/MG\n@pricelens.ai • tinyurl.com/pricelens-ai\nConteúdo assistido por IA, preços reais dos folhetos.'])
+    if (field === 'date') return pick([todayISO(), addDays(1), addDays(2)])
+    if (field === 'time') return pick(['07:00', '12:00', '18:00',
+      new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo',
+        hour: '2-digit', minute: '2-digit' }).format(new Date())])
+    return ''
+  }
+
+  // Prompt curto estruturado (arte/Midjourney), do estado ativo da tela.
+  function buildShortPrompt(items) {
+    const title = st.customTitle.trim() || suggestPreviewTitle(items)
+    const offers = items.map((r, i) => {
+      const rival = rivalBest(r)
+      return `${i + 1}. ${r.o.product} ${r.o.qty}${r.o.unit} — ${money(r.o.price)} at ${shortMarket(r.o.marketId)}` +
+        (rival ? ` (equivalent at ${shortMarket(rival.marketId)}: ${money(rival.price)})` : '') +
+        (r.valid ? `, valid until ${fmtDate(r.valid)}` : ', validity not specified in flyer')
+    }).join('; ')
+    return `Dark charcoal, gold and orange promotional Instagram flyer for PriceLens.AI in Sao Gotardo MG, ` +
+      `fixed PriceLens.AI logo, 3D mascot ${(MASCOT_NAME[st.mascot] || 'Lupi').toUpperCase()} framed inside a clean bordered container with zero cropping, ` +
+      `${st.layout === 'pilha' ? 'STACK' : 'GRID'} layout, theme ${st.themeSel}, headline '${title}', ` +
+      `date/time '${fmtDate(baseDate())} ${artTime()}', crisp cards showing real prices and equivalent competitor price comparison badges, ` +
+      `subtle AI-assisted badge, high legibility, no watermark clutter. Exact offers (never invent prices): ${offers || 'none selected'} --ar 4:5`
+  }
+  const suggestPreviewTitle = (items) =>
+    `${st.themeSel.toUpperCase()}: ${items.length} OFERTAS PRA ECONOMIZAR`
 
   // ---------- prompt pronto para o Gemini (fluxo principal do Top) ----------
   // Jackson gera a arte no Gemini a partir da imagem de referência aprovada;
@@ -703,8 +823,8 @@ export function createInstagramStudio(ctx) {
     const criterion = st.resolvedCriterion || 'desconto'
     const n = items.length
     const headline = generatedHeadline(items)
-    const title = st.customTitle.trim() || headline.title
-    const subtitle = st.customSubtitle.trim() || headline.subtitle
+    const title = st.customTitle.trim() || suggestPreviewTitle(items)
+    const subtitle = st.customSubtitle.trim() || `${st.themeSel} conferido nos folhetos vigentes de São Gotardo`
     const criteriaLabels = activeCriteria().map((c) => TOP_CRITERIA[c]?.label).filter(Boolean)
     const reference = st.referenceFormat.trim() ||
       'imagem de referência anexada (Top aprovado): fundo preto com brilho dourado, logo no canto superior esquerdo, título gigante dourado 3D, faixa de subtítulo, cards escuros com moldura dourada em 2 colunas, medalhas ouro/prata/bronze nos 3 primeiros, selo pílula laranja, confetes só nas bordas e rodapé em faixa escura'
@@ -712,11 +832,9 @@ export function createInstagramStudio(ctx) {
       'Sistema em fase BETA • Apoie o projeto no link da bio e ajude a manter no ar',
       '@pricelens.ai • tinyurl.com/pricelens-ai',
       'No site tem muito mais ofertas e formas de economizar — entra lá e compara!',
-      'Preços dos folhetos vigentes, confira a validade no site. Imagens com selo IA são meramente ilustrativas.',
+      'Preços dos folhetos vigentes, confira a validade no site. Conteúdo assistido por IA: imagens ilustrativas.',
     ].join('\n')
-    const now = new Date()
-    const time = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(now)
-    const stamp = `${fmtDate(baseDate())} às ${time}`
+    const stamp = `${fmtDate(baseDate())} às ${artTime()}`
     // Novos mercados/ofertas: só anuncia se houve inclusão recente de verdade.
     const recent = ctx.getOffers().filter((o) => isValid(o) && o.createdAt &&
       Date.now() - Date.parse(o.createdAt) < 72 * 3600e3)
@@ -789,7 +907,7 @@ export function createInstagramStudio(ctx) {
       'CONTEÚDO DESTA EDIÇÃO (só os slots):',
       `- Título (mesma fonte artística 3D dourada e mesmo tamanho do anexo 1): "${title}"`,
       `- Subtítulo na faixa, verbatim: "${subtitle} • atualizado em ${stamp}"`,
-      `- Critérios/editorias desta edição: ${criteriaLabels.length ? criteriaLabels.join(' + ') : meta.label + ' (automático do dia)'}. A ordem dos itens abaixo já é a ordem final do ranking, não reordenar.`,
+      `- Categoria temática desta edição: ${st.themeSel}. Layout dos cards: ${st.layout === 'pilha' ? 'PILHA (1 coluna, cards empilhados)' : 'GRADE (2 colunas)'}. Logo PriceLens.AI fixa e paleta travada grafite/preto, dourado e laranja/âmbar — não trocar. Selo discreto "conteúdo assistido por IA" visível na arte. A ordem dos itens abaixo já é a ordem final, não reordenar.`,
       showBanner
         ? `- Selo/faixa laranja no topo, no mesmo lugar do anexo 1: "Novos mercados e ofertas incluídos!" (entraram ofertas recentes de: ${recentMarkets.join(', ')}).`
         : '- Sem selo de novos mercados nesta edição (não houve inclusão recente): não desenhar selo nenhum no topo.',
@@ -829,277 +947,201 @@ export function createInstagramStudio(ctx) {
     for (const o of offers) h = (h * 31 + String(o.id).length + Math.round((o.price || 0) * 100) + String(o.validUntil || '').length) >>> 0
     return [h, st.baseOffset, st.topCount, st.sortBy, st.criteria.join(','), st.fMinDiscount,
       st.fMinSaving, st.fCategory, st.fMarket, st.fMaxPrice, st.fValidityDays, st.fHistory,
-      st.fBrand, st.avoidRepeat, st.focusTheme].join('|')
+      st.fBrand, st.avoidRepeat, st.focusTheme, st.themeSel, st.onlyNew, st.customDate].join('|')
   }
   function viewHTML() {
     const key = studioKey()
     if (studioCache.key !== key) {
-      studioCache = { key, items: top14Items(), insights: dayInsights() }
+      studioCache = { key, items: candidates(), insights: [] }
     }
-    const items = studioCache.items
+    const cands = studioCache.items
+    const items = selectedItems(cands)
     if (!st.captionDirty) st.caption = top14Caption(items)
     if (!st.promptDirty) st.geminiPrompt = buildGeminiPrompt(items)
-    const insightsList = studioCache.insights
-    const validCount = ctx.getOffers().filter(isValid).length
+    const shortPrompt = buildShortPrompt(items)
+    const mascotAnimFile = { lupi: 'lupi-acenando', faro: 'faro-achou-oferta',
+      olivia: 'olivia-olho-vivo' }[st.mascot] || 'lupi-acenando'
+    const suggestBtn = (field) =>
+      `<button type="button" class="suggest-btn" data-studio-suggest="${field}">Sugerir texto</button>`
+    const rivalHtml = (r) => {
+      const rival = rivalBest(r)
+      if (!rival) return ''
+      const diff = rival.price - r.o.price
+      return `<span class="rival">⚔️ ${esc(shortMarket(rival.marketId))}: ${money(rival.price)}` +
+        (diff > 0 ? ` (${money(diff)} a mais)` : diff < 0 ? ` (${money(-diff)} a menos)` : ' (mesmo preço)') +
+        `</span>`
+    }
     return `
-    <h1>Estúdio Instagram</h1>
-    <p class="muted">Prompt do Top do <b>@pricelens.ai</b> a partir das ofertas reais cadastradas.
-      Escolha o <b>critério</b> e o <b>mascote</b>, copie o <b>prompt pronto para o Gemini</b> e cole lá
-      junto da imagem de referência aprovada — o Gemini gera a arte com os dados reais do critério escolhido.
-      Só você, admin, vê esta tela. Nada é postado no Instagram automaticamente.</p>
-    ${validCount === 0 ? `<div class="notice">Nenhuma oferta vigente hoje (${fmtDate(todayISO())}).
-      Cadastre um folheto novo para montar o Top — sem inventar oferta.</div>` : ''}
-    <div class="studio-grid">
-      <section class="studio-preview">
+    <div class="studio-head">
+      <img class="logo-fixed" src="/logo.webp" alt="PriceLens.AI" width="52" height="52">
+      <div><h1>Estúdio Instagram</h1>
+      <span class="small muted">@pricelens.ai · São Gotardo/MG · só admin, nada é postado automaticamente</span></div>
+      <span class="ai-badge">conteúdo assistido por IA</span>
+    </div>
+    <div class="studio-clean">
+      <section>
         <div class="card">
-          <h3 style="margin-top:0">✨ Prompt para o Gemini</h3>
-          <p class="small muted">Para o Gemini não redesenhar a arte, anexe <b>duas imagens</b> junto do prompt, nesta ordem:
-            <b>1)</b> a arte aprovada do Top anterior (molde de layout travado) e
-            <b>2)</b> a folha oficial do mascote <b>${esc(MASCOT_NAME[st.mascot] || 'Lupi')}</b> (frente/lados/costas — ele usa a vista de frente e não inventa acessório).
-            O prompt manda trocar só título, subtítulo com data e <b>horário</b>, mascote e ofertas.
-            Copiar registra os produtos para o anti-repetição dos próximos prompts.</p>
-          <textarea id="studio-gemini-prompt" rows="18">${esc(st.geminiPrompt)}</textarea>
-          <div class="community-actions" style="margin-top:10px">
-            <button class="btn narrow" id="studio-copy-prompt">Copiar prompt para o Gemini</button>
-            <button class="btn ghost narrow" id="studio-download-kit">⬇️ Baixar kit de referências</button>
-            <button class="btn ghost narrow" id="studio-regen-prompt">Regerar prompt</button>
+          <h3 style="margin-top:0">Arte</h3>
+          <div class="row" style="align-items:center">
+            <span class="mascot-frame studio-mascot-preview">
+              <video src="/anim/${mascotAnimFile}.mp4" poster="/anim/${mascotAnimFile}.jpg"
+                autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>
+            </span>
+            <div>
+              <label style="margin-top:0">Mascote</label>
+              <div>
+                <button class="chip ${st.mascot === 'lupi' ? 'on' : ''}" data-studio-mascot="lupi">🔎 Lupi</button>
+                <button class="chip ${st.mascot === 'faro' ? 'on' : ''}" data-studio-mascot="faro">🦊 Faro</button>
+                <button class="chip ${st.mascot === 'olivia' ? 'on' : ''}" data-studio-mascot="olivia">🦉 Olívia</button>
+              </div>
+              <label>Layout</label>
+              <div>
+                <button class="chip ${st.layout === 'grade' ? 'on' : ''}" data-studio-layout="grade">Grade</button>
+                <button class="chip ${st.layout === 'pilha' ? 'on' : ''}" data-studio-layout="pilha">Pilha</button>
+              </div>
+            </div>
           </div>
-          <p class="small muted">O kit baixa as duas imagens já nomeadas na ordem de anexar:
-            <b>1-layout-aprovado.jpg</b> e <b>2-mascote-${esc((MASCOT_NAME[st.mascot] || 'Lupi').toLowerCase())}.jpg</b>.
-            <b>Atalho permanente:</b> crie um <b>Gem</b> no Gemini com as instruções fixas do prompt
-            (molde travado + identidade do mascote) e as duas referências anexadas uma única vez;
-            depois é só colar o prompt do dia. Mesmo no Gem, se a arte divergir, reanexe as
-            referências na conversa — memória de conversa não garante fidelidade.</p>
+          <div class="studio-field"><label>Categoria temática</label>
+            <select id="studio-theme">${THEME_CATEGORIES.map((c) =>
+              `<option ${st.themeSel === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+          <div class="studio-field"><label>Título da oferta</label>
+            <div class="row"><input id="studio-custom-title" value="${esc(st.customTitle)}" maxlength="60"
+              placeholder="${esc(suggestPreviewTitle(items))}">${suggestBtn('title')}</div></div>
+          <div class="studio-field"><label>Subtítulo / chamada</label>
+            <div class="row"><input id="studio-custom-subtitle" value="${esc(st.customSubtitle)}" maxlength="90"
+              placeholder="${esc(st.themeSel)} conferido nos folhetos vigentes">${suggestBtn('subtitle')}</div></div>
+          <div class="row">
+            <div class="studio-field"><label>Data</label>
+              <div class="row"><input id="studio-date" type="date" value="${esc(baseDate())}">${suggestBtn('date')}</div></div>
+            <div class="studio-field"><label>Horário</label>
+              <div class="row"><input id="studio-time" type="time" value="${esc(artTime())}">${suggestBtn('time')}</div></div>
+          </div>
+          <div class="studio-field"><label>Rodapé / CTA</label>
+            <div class="row"><textarea id="studio-footer" rows="3"
+              placeholder="@pricelens.ai • tinyurl.com/pricelens-ai">${esc(st.footerText)}</textarea>${suggestBtn('footer')}</div></div>
+          <p class="small muted">Logo e paleta grafite/dourado/laranja são fixas. Preços, mercados e
+            validades vêm das ofertas vigentes; comparativo só com mesmo produto + quantidade em outro mercado.</p>
         </div>
+
         <div class="card" style="margin-top:14px">
-          <h3 style="margin-top:0">Itens deste Top (${items.length})</h3>
-          ${items.length ? items.map((r, i) => `<p style="margin:.45em 0"><b>${i + 1}. ${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
-            — ${money(r.o.price)}${r.condition ? ` <span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''} <span class="muted small">${esc(marketName(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · ⚠️ validade não especificada no folheto'} · ${esc(r.why || '')} · score ${r.opp?.total ?? ''}/100${rivalLine(r) ? `<br>⚔️ comparativo: ${esc(rivalLine(r))}` : ''}</span></p>`).join('')
-          : '<p class="small muted">Nenhum item elegível nessa modalidade hoje — troque o critério ou cadastre folhetos novos.</p>'}
-        </div>
-        <div class="card" style="margin-top:14px">
-          <h3 style="margin-top:0">Relatório do dia</h3>
-          ${insightsList.map((i) => `<p style="margin:.45em 0">${esc(i)}</p>`).join('')}
-          <p class="small muted">Só números reais do cadastro, fuso America/Sao_Paulo.</p>
+          <h3 style="margin-top:0">Ofertas da arte (${items.length} de ${cands.length})</h3>
+          <label class="check studio-check"><input type="checkbox" id="studio-only-new" ${st.onlyNew ? 'checked' : ''}>
+            Novas ofertas (incluídas há até 72h)</label>
+          ${cands.length ? cands.map((r) => `
+            <label class="studio-pick">
+              <input type="checkbox" data-studio-pick="${r.o.id}" ${items.some((x) => x.o.id === r.o.id) ? 'checked' : ''}>
+              <span class="grow"><b>${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
+                ${r.condition ? `<span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}
+                <span class="rival">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · validade não especificada'}</span>
+                ${rivalHtml(r)}</span>
+              <span class="price">${money(r.o.price)}</span>
+            </label>`).join('')
+          : `<p class="small muted">Nenhuma oferta vigente em ${esc(st.themeSel)}${st.onlyNew ? ' nas últimas 72h' : ''} — nada é inventado para preencher.</p>`}
         </div>
       </section>
 
-      <section class="studio-controls">
+      <section class="studio-out">
         <div class="card">
-          <h3 style="margin-top:0">0 · Tema do dia (um toque)</h3>
-          ${(() => { const plan = dayPlan(); return `<p class="small muted">Calendário da semana — hoje é <b>${plan.weekday}</b>: ${esc(plan.note)}.
-            Terça/quarta é dia de feira (hortifruti muda o critério); sábado, cesta; sexta, última oportunidade.</p>
-          <button class="btn narrow" data-studio-day-suggestion>✨ Usar a sugestão de ${plan.weekday}: ${esc(plan.preset.label)}</button>` })()}
-          <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">
-            ${THEME_PRESETS.map((x) => `<button class="chip ${st.focusTheme === x.theme && x.theme ? 'on' : ''}" data-studio-preset="${x.key}">${esc(x.label)}</button>`).join('')}
+          <h3 style="margin-top:0">Prévia dos cards <span class="ai-badge">IA</span></h3>
+          ${items.length ? `<div class="studio-cards ${st.layout}">
+            ${items.map((r, i) => `<div class="studio-card">
+              <b>${i + 1}. ${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
+              <span class="small muted">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · validade não especificada'}</span><br>
+              <span class="price">${money(r.o.price)}</span>${r.condition ? ` <span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}
+              ${rivalHtml(r)}
+            </div>`).join('')}
+          </div>` : '<p class="small muted">Marque pelo menos uma oferta para gerar a arte.</p>'}
+          <label>Prompt para o Gemini (com as 2 referências: layout aprovado + folha do mascote)</label>
+          <textarea id="studio-gemini-prompt" rows="14">${esc(st.geminiPrompt)}</textarea>
+          <div class="community-actions" style="margin-top:10px">
+            <button class="btn narrow" id="studio-copy-prompt">Copiar prompt</button>
+            <button class="btn ghost narrow" id="studio-download-kit">⬇️ Kit de referências</button>
+            <button class="btn ghost narrow" id="studio-regen-prompt">Regerar</button>
           </div>
-          <label>Tema / foco (superficial mesmo: ex.: frutas, verduras e legumes · Dia do Hortifruti)</label>
-          <input id="studio-focus-theme" value="${esc(st.focusTheme)}" maxlength="60"
-            placeholder="Escreva o tema e saia do campo: título e foco se ajustam sozinhos">
-          <p class="small muted">Título automático com a quantidade real deste Top:
-            <b>${esc(st.customTitle.trim() || generatedHeadline(items).title)}</b><br>
-            Subtítulo: ${esc(st.customSubtitle.trim() || generatedHeadline(items).subtitle)} • atualizado em ${fmtDate(baseDate())}</p>
-          <button class="btn ghost narrow" id="studio-regen-title">🎲 Regerar título/cabeçalho</button>
-          <span class="small muted">Um toque num bloco pronto preenche tema, critério, mascote e título. Nada fica travado: dá para ajustar tudo abaixo.</span>
-        </div>
-
-        <div class="card" style="margin-top:14px">
-          <h3 style="margin-top:0">1 · Critérios / editorias (checkboxes)</h3>
-          <p class="small muted">Marque um ou vários: o Top combina os critérios marcados.
-            Nenhum marcado = automático do dia. Se não houver itens bons o bastante,
-            o Top sai menor em vez de completar com oferta mediana.</p>
-          ${EDITORIAL_GROUPS.map(([group, keys]) => `
-            <fieldset class="studio-group"><legend>${esc(group)}</legend>
-            ${keys.map((k) => `<label class="check studio-check">
-              <input type="checkbox" data-studio-criterion="${k}" ${st.criteria.includes(k) ? 'checked' : ''}>
-              ${esc(TOP_CRITERIA[k].label)}</label>`).join('')}
-            </fieldset>`).join('')}
-          ${!activeCriteria().length ? `<p class="small muted">Automático de hoje: <b>${esc(criterionMeta().label)}</b> — pelas oportunidades reais e variadas do dia, sem repetir a modalidade de ontem.</p>` : ''}
-          <div class="row">
-            <div><label>Quantidade de ofertas</label>
-              <select id="studio-top-count">${[5,10,15,20].map((n) =>
-                `<option value="${n}" ${st.topCount === n ? 'selected' : ''}>Top ${n}</option>`).join('')}</select></div>
-            <div><label>Ordenar por</label>
-              <select id="studio-sort">${[['criterio','Critério escolhido'],['score','Score de oportunidade'],['desconto','Maior desconto %'],['economia','Maior economia R$'],['preco','Menor preço'],['unidade','Menor preço por quantidade'],['vantagem','Maior vantagem vs concorrência'],['validade','Vencendo primeiro']].map(([v,l]) =>
-                `<option value="${v}" ${st.sortBy === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-          </div>
-          <details class="studio-filters"><summary>Filtros transversais (combináveis)</summary>
-            <div class="row">
-              <div><label>Desconto mínimo %</label><input id="studio-f-discount" type="number" min="0" max="90" value="${st.fMinDiscount || ''}" placeholder="0"></div>
-              <div><label>Economia mínima R$</label><input id="studio-f-saving" type="number" min="0" step="1" value="${st.fMinSaving || ''}" placeholder="0"></div>
-              <div><label>Preço até R$</label><input id="studio-f-maxprice" type="number" min="0" step="1" value="${st.fMaxPrice || ''}" placeholder="sem limite"></div>
-            </div>
-            <div class="row">
-              <div><label>Categoria</label><select id="studio-f-category"><option value="">Todas</option>
-                ${[...new Set(ctx.getOffers().map((o) => categoryOf(o.product)))].sort().map((c) =>
-                  `<option ${st.fCategory === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
-              <div><label>Mercado</label><select id="studio-f-market"><option value="">Todos</option>
-                ${ctx.getMarkets().map((m) => `<option value="${m.id}" ${st.fMarket === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
-            </div>
-            <div class="row">
-              <div><label>Validade</label><select id="studio-f-validity">
-                ${[[0,'Qualquer'],[1,'Últimas 24h'],[2,'Até 48h'],[3,'Até 3 dias'],[7,'Até 1 semana']].map(([v,l]) =>
-                  `<option value="${v}" ${st.fValidityDays === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-              <div><label>Histórico / concorrência</label><select id="studio-f-history">
-                ${[['','Qualquer'],['minima','Menor preço já visto'],['abaixo','Abaixo da mediana histórica'],['queda','Queda recente'],['concorrencia','Mais barato que os outros']].map(([v,l]) =>
-                  `<option value="${v}" ${st.fHistory === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-              <div><label>Marca contém</label><input id="studio-f-brand" value="${esc(st.fBrand)}" placeholder="qualquer marca"></div>
+          <details><summary>Prompt curto (arte / Midjourney)</summary>
+            <textarea id="studio-short-prompt" rows="5" readonly>${esc(shortPrompt)}</textarea>
+            <button class="btn ghost narrow" id="studio-copy-short">Copiar prompt curto</button>
+          </details>
+          <details><summary>Legenda + hashtags</summary>
+            <textarea id="studio-caption" rows="10">${esc(st.caption)}</textarea>
+            <div class="community-actions" style="margin-top:10px">
+              <button class="btn narrow" id="studio-copy-caption">Copiar legenda</button>
+              <button class="btn ghost narrow" id="studio-regen-caption">Regerar legenda</button>
             </div>
           </details>
-          <div class="row" style="margin:8px 0">
-            <span class="small muted">Data-base do Top:</span>
-            <span class="narrow row" style="gap:6px">
-              <button class="chip ${st.baseOffset === 0 ? 'on' : ''}" data-studio-base="0">Hoje</button>
-              <button class="chip ${st.baseOffset === 1 ? 'on' : ''}" data-studio-base="1">Amanhã</button>
-            </span></div>
-          <label class="check studio-check"><input type="checkbox" id="studio-prompt-new-banner" ${st.promptNewBanner ? 'checked' : ''}>
-            Selo “Novos mercados e ofertas incluídos!” quando houver inclusão recente (72h)</label>
-          <label class="check studio-check"><input type="checkbox" id="studio-avoid-repeat" ${st.avoidRepeat ? 'checked' : ''}>
-            Evitar repetir produtos dos prompts dos últimos 7 dias (volta só com queda de 5% ou nova mínima)</label>
-        </div>
-
-        <div class="card" style="margin-top:14px">
-          <h3 style="margin-top:0">2 · Título, mascote, referência e rodapé</h3>
-          <label>Título da arte (quase uma logo: fonte artística 3D no prompt)</label>
-          <input id="studio-custom-title" value="${esc(st.customTitle)}" maxlength="60"
-            placeholder="Vazio = título automático do tema (com a quantidade real de ofertas)">
-          <label>Subtítulo da faixa</label>
-          <input id="studio-custom-subtitle" value="${esc(st.customSubtitle)}" maxlength="90"
-            placeholder="Vazio = subtítulo automático do tema/critério">
-          <label>Mascote do folheto</label>
-          <div class="row" style="gap:6px">
-            <button class="chip ${st.mascot === 'lupi' ? 'on' : ''}" data-studio-mascot="lupi">🔎 Lupi</button>
-            <button class="chip ${st.mascot === 'faro' ? 'on' : ''}" data-studio-mascot="faro">🦊 Faro</button>
-            <button class="chip ${st.mascot === 'olivia' ? 'on' : ''}" data-studio-mascot="olivia">🦉 Olívia</button>
-          </div>
-          <label>Descrição do mascote (entra no prompt)</label>
-          <textarea id="studio-mascot-desc" rows="3" placeholder="${esc(MASCOT_DESC[st.mascot])}">${esc(st.mascotDesc)}</textarea>
-          <label>Pose / cena do mascote (texto livre)</label>
-          <input id="studio-mascot-pose" value="${esc(st.mascotPose)}" maxlength="90"
-            placeholder="Ex.: farejando uma sacola cheia de ofertas">
-          <label>Referência do formato do panfleto</label>
-          <textarea id="studio-reference" rows="4" placeholder="Vazio = manter exatamente a imagem de referência anexada (Top aprovado, preto/dourado, cards em 2 colunas, medalhas, rodapé em faixa)">${esc(st.referenceFormat)}</textarea>
-          <label>Rodapé (beta, Instagram/site, convite e apoio — uma linha por linha)</label>
-          <textarea id="studio-footer" rows="5" placeholder="Vazio = padrão: sistema em fase BETA + apoio, @pricelens.ai • tinyurl.com/pricelens-ai, convite a entrar no site onde há mais ofertas e nota das imagens ilustrativas">${esc(st.footerText)}</textarea>
-          <p class="small muted">As ofertas entram logo abaixo do título e do mascote, na ordem final,
-            cada uma com o porquê e o score de oportunidade — sempre com número real do cadastro/histórico.</p>
-        </div>
-
-        <div class="card" style="margin-top:14px">
-          <h3 style="margin-top:0">Legenda + hashtags</h3>
-          <label>Legenda (editável)</label>
-          <textarea id="studio-caption" rows="12">${esc(st.caption)}</textarea>
-          <div class="community-actions" style="margin-top:10px">
-            <button class="btn narrow" id="studio-copy-caption">Copiar legenda</button>
-            <button class="btn ghost narrow" id="studio-regen-caption">Regerar legenda</button>
-          </div>
-          <p class="small muted">Gerada só com as ofertas, preços, mercados e validades deste Top. Confira antes de postar.</p>
         </div>
       </section>
     </div>`
   }
 
-  const rerender = () => ctx.render()
-  const refresh = () => { st.captionDirty = false; st.promptDirty = false; rerender() }
-
-  function applyPreset(preset) {
-    st.focusTheme = preset.theme || ''
-    st.criteria = [...(preset.criteria || [])]
-    st.topCriterion = activeCriteria()[0] || 'automatico'
-    st.mascot = preset.mascot || st.mascot
-    st.fCategory = preset.category || ''
-    st.titleVariant = 0
-    st.customTitle = ''
-    st.customSubtitle = ''
-    refresh()
-    toast(`Tema aplicado: ${preset.label} — título gerado com as ofertas reais ✨`)
+  const rerender = () => {
+    const y = window.scrollY
+    ctx.render()
+    requestAnimationFrame(() => window.scrollTo(0, y))
   }
+  const refresh = () => { st.captionDirty = false; st.promptDirty = false; rerender() }
+  const currentItems = () => selectedItems(candidates())
+
   function bind() {
-    document.querySelectorAll('[data-studio-preset]').forEach((b) => {
-      b.onclick = () => {
-        const preset = THEME_PRESETS.find((x) => x.key === b.dataset.studioPreset)
-        if (preset) applyPreset(preset)
-      }
-    })
-    const dayBtn = document.querySelector('[data-studio-day-suggestion]')
-    if (dayBtn) dayBtn.onclick = () => applyPreset(dayPlan().preset)
-    const focusTheme = document.querySelector('#studio-focus-theme')
-    if (focusTheme) focusTheme.onchange = () => {
-      st.focusTheme = focusTheme.value
-      st.titleVariant = 0
-      st.customTitle = ''
-      st.customSubtitle = ''
-      refresh()
-    }
-    const regenTitle = document.querySelector('#studio-regen-title')
-    if (regenTitle) regenTitle.onclick = () => {
-      st.titleVariant += 1
-      const headline = generatedHeadline(top14Items())
-      st.customTitle = headline.title
-      st.customSubtitle = headline.subtitle
-      refresh()
-      toast('Novo título/cabeçalho gerado 🎲')
-    }
-    document.querySelectorAll('[data-studio-base]').forEach((b) => {
-      b.onclick = () => { st.baseOffset = Number(b.dataset.studioBase); refresh() }
-    })
     document.querySelectorAll('[data-studio-mascot]').forEach((b) => {
       b.onclick = () => { st.mascot = b.dataset.studioMascot; refresh() }
     })
-    const pose = document.querySelector('#studio-mascot-pose')
-    if (pose) pose.oninput = () => {
-      st.mascotPose = pose.value
-      const ta = document.querySelector('#studio-gemini-prompt')
-      if (ta && !st.promptDirty) { st.geminiPrompt = buildGeminiPrompt(top14Items()); ta.value = st.geminiPrompt }
+    document.querySelectorAll('[data-studio-layout]').forEach((b) => {
+      b.onclick = () => { st.layout = b.dataset.studioLayout; refresh() }
+    })
+    const theme = document.querySelector('#studio-theme')
+    if (theme) theme.onchange = () => {
+      st.themeSel = theme.value; st.selectedIds = null; refresh()
     }
-    const topCount = document.querySelector('#studio-top-count')
-    if (topCount) topCount.onchange = () => { st.topCount = Number(topCount.value); refresh() }
-    document.querySelectorAll('[data-studio-criterion]').forEach((box) => {
+    const onlyNew = document.querySelector('#studio-only-new')
+    if (onlyNew) onlyNew.onchange = () => {
+      st.onlyNew = onlyNew.checked; st.selectedIds = null; refresh()
+    }
+    document.querySelectorAll('[data-studio-pick]').forEach((box) => {
       box.onchange = () => {
-        const k = box.dataset.studioCriterion
-        st.criteria = box.checked ? [...new Set([...st.criteria, k])]
-          : st.criteria.filter((c) => c !== k)
-        if (k === 'automatico' && box.checked) st.criteria = ['automatico']
-        if (k !== 'automatico' && box.checked) st.criteria = st.criteria.filter((c) => c !== 'automatico')
-        st.topCriterion = activeCriteria()[0] || 'automatico'
+        const ids = new Set(currentItems().map((r) => r.o.id))
+        if (box.checked) ids.add(box.dataset.studioPick)
+        else ids.delete(box.dataset.studioPick)
+        st.selectedIds = [...ids]
         refresh()
       }
     })
-    const sortSel = document.querySelector('#studio-sort')
-    if (sortSel) sortSel.onchange = () => { st.sortBy = sortSel.value; refresh() }
+    // Texto: atualiza prompt/legenda sem remontar a tela (sem perder foco).
     const bindText = (sel, key) => {
       const el = document.querySelector(sel)
       if (el) el.oninput = () => {
         st[key] = el.value
+        const items = currentItems()
         const ta = document.querySelector('#studio-gemini-prompt')
-        if (ta && !st.promptDirty) { st.geminiPrompt = buildGeminiPrompt(top14Items()); ta.value = st.geminiPrompt }
+        if (ta && !st.promptDirty) { st.geminiPrompt = buildGeminiPrompt(items); ta.value = st.geminiPrompt }
+        const sp = document.querySelector('#studio-short-prompt')
+        if (sp) sp.value = buildShortPrompt(items)
         if (!st.captionDirty) {
           const cap = document.querySelector('#studio-caption')
-          if (cap) { st.caption = top14Caption(top14Items()); cap.value = st.caption }
+          if (cap) { st.caption = top14Caption(items); cap.value = st.caption }
         }
       }
     }
     bindText('#studio-custom-title', 'customTitle')
     bindText('#studio-custom-subtitle', 'customSubtitle')
-    bindText('#studio-mascot-desc', 'mascotDesc')
-    bindText('#studio-reference', 'referenceFormat')
     bindText('#studio-footer', 'footerText')
-    const bindFilter = (sel, key, num = false) => {
-      const el = document.querySelector(sel)
-      if (el) el.onchange = () => { st[key] = num ? Number(el.value) || 0 : el.value; refresh() }
-    }
-    bindFilter('#studio-f-discount', 'fMinDiscount', true)
-    bindFilter('#studio-f-saving', 'fMinSaving', true)
-    bindFilter('#studio-f-maxprice', 'fMaxPrice', true)
-    bindFilter('#studio-f-category', 'fCategory')
-    bindFilter('#studio-f-market', 'fMarket')
-    bindFilter('#studio-f-validity', 'fValidityDays', true)
-    bindFilter('#studio-f-history', 'fHistory')
-    bindFilter('#studio-f-brand', 'fBrand')
-    const avoidRepeat = document.querySelector('#studio-avoid-repeat')
-    if (avoidRepeat) avoidRepeat.onchange = () => { st.avoidRepeat = avoidRepeat.checked; refresh() }
-    const newBanner = document.querySelector('#studio-prompt-new-banner')
-    if (newBanner) newBanner.onchange = () => { st.promptNewBanner = newBanner.checked; st.promptDirty = false; rerender() }
+    const dateEl = document.querySelector('#studio-date')
+    if (dateEl) dateEl.onchange = () => { st.customDate = dateEl.value; refresh() }
+    const timeEl = document.querySelector('#studio-time')
+    if (timeEl) timeEl.onchange = () => { st.customTime = timeEl.value; refresh() }
+    // "Sugerir texto": gira só o campo dele, sem contaminar os demais.
+    document.querySelectorAll('[data-studio-suggest]').forEach((b) => {
+      b.onclick = () => {
+        const field = b.dataset.studioSuggest
+        const value = suggest(field, currentItems())
+        if (field === 'title') st.customTitle = value
+        else if (field === 'subtitle') st.customSubtitle = value
+        else if (field === 'footer') st.footerText = value
+        else if (field === 'date') st.customDate = value
+        else if (field === 'time') st.customTime = value
+        refresh()
+      }
+    })
     const promptTa = document.querySelector('#studio-gemini-prompt')
     if (promptTa) promptTa.oninput = () => { st.geminiPrompt = promptTa.value; st.promptDirty = true }
     const kitBtn = document.querySelector('#studio-download-kit')
@@ -1129,25 +1171,27 @@ export function createInstagramStudio(ctx) {
       } finally { kitBtn.disabled = false }
     }
     const regenPrompt = document.querySelector('#studio-regen-prompt')
-    if (regenPrompt) regenPrompt.onclick = () => { st.promptDirty = false; rerender(); toast('Prompt regerado com os dados atuais do Top') }
+    if (regenPrompt) regenPrompt.onclick = () => { st.promptDirty = false; rerender(); toast('Prompt regerado com a seleção atual') }
+    const copyText = async (text, okMsg) => {
+      try { await navigator.clipboard.writeText(text); toast(okMsg) }
+      catch { prompt('Copie o texto:', text) }
+    }
     const copyPrompt = document.querySelector('#studio-copy-prompt')
     if (copyPrompt) copyPrompt.onclick = async () => {
       const text = document.querySelector('#studio-gemini-prompt')?.value || st.geminiPrompt
-      try { await navigator.clipboard.writeText(text) }
-      catch { prompt('Copie o prompt para o Gemini:', text); return }
-      recordPublished(top14Items(), st.resolvedCriterion || st.topCriterion)
-      toast('Prompt copiado — cole no Gemini com 2 anexos: arte aprovada + folha do mascote ✨')
+      await copyText(text, 'Prompt copiado — cole no Gemini com as 2 referências ✨')
+      recordPublished(currentItems(), st.resolvedCriterion || 'automatico')
     }
+    const copyShort = document.querySelector('#studio-copy-short')
+    if (copyShort) copyShort.onclick = () =>
+      copyText(document.querySelector('#studio-short-prompt')?.value || '', 'Prompt curto copiado')
     const caption = document.querySelector('#studio-caption')
     if (caption) caption.oninput = () => { st.caption = caption.value; st.captionDirty = true }
     const regen = document.querySelector('#studio-regen-caption')
     if (regen) regen.onclick = () => { st.captionDirty = false; rerender() }
     const copyCaption = document.querySelector('#studio-copy-caption')
-    if (copyCaption) copyCaption.onclick = async () => {
-      const text = document.querySelector('#studio-caption')?.value || st.caption
-      try { await navigator.clipboard.writeText(text); toast('Legenda copiada') }
-      catch { prompt('Copie a legenda:', text) }
-    }
+    if (copyCaption) copyCaption.onclick = () =>
+      copyText(document.querySelector('#studio-caption')?.value || st.caption, 'Legenda copiada')
   }
 
   return { viewHTML, bind }

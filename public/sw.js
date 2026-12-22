@@ -60,22 +60,35 @@ self.addEventListener('fetch', (e) => {
     return
   }
 
-  // Dados públicos do Supabase: rede primeiro, últimas ofertas se offline
-  // (útil dentro do mercado, onde o sinal é ruim).
+  // Dados públicos do Supabase: stale-while-revalidate com TTL de 5 min.
+  // Cache fresco responde na hora e revalida atrás; vencido vai à rede.
+  // A vigência é sempre filtrada na tela pela data, então cache nunca
+  // mostra oferta vencida como vigente. Privado: sem cache.
   if (url.hostname.endsWith('.supabase.co') && url.pathname.startsWith('/rest/v1/')) {
     const table = url.pathname.split('/').pop()
-    if (!PUBLIC_TABLES.includes(table)) return // privado: sem cache
-    e.respondWith(
-      fetch(request)
-        .then((r) => {
-          if (r.ok) {
-            const copy = r.clone()
-            caches.open(DATA).then((c) => c.put(request.url, copy))
-          }
-          return r
-        })
-        .catch(async () => (await caches.match(request.url)) ||
-          new Response('[]', { status: 503, headers: { 'Content-Type': 'application/json' } })))
+    if (!PUBLIC_TABLES.includes(table)) return
+    const TTL = 5 * 60 * 1000
+    e.respondWith((async () => {
+      const cache = await caches.open(DATA)
+      const hit = await cache.match(request.url)
+      const cachedAt = hit ? Number(hit.headers.get('x-pricelens-cached-at') || 0) : 0
+      const revalidate = fetch(request).then(async (r) => {
+        if (r.ok) {
+          const headers = new Headers(r.headers)
+          headers.set('x-pricelens-cached-at', String(Date.now()))
+          await cache.put(request.url, new Response(await r.clone().arrayBuffer(),
+            { status: r.status, headers }))
+        }
+        return r
+      })
+      if (hit && Date.now() - cachedAt < TTL) {
+        e.waitUntil(revalidate.catch(() => {}))
+        return hit
+      }
+      try { return await revalidate }
+      catch { return hit || new Response('[]',
+        { status: 503, headers: { 'Content-Type': 'application/json' } }) }
+    })())
     return
   }
 

@@ -1,7 +1,6 @@
 import './style.css'
 import { comparisonKey, canonicalProduct, normalizeOffer, expandGroupedOffers, norm as normText } from './normalize.js'
 import { parseFlyerLines, parseFlyerText, parseFlyerWords, guessMarketAndValidity, wordsToLines } from './flyer-parse.js'
-import { createInstagramStudio } from './instagram-studio.js'
 import { createPwa } from './pwa.js'
 import { createNews } from './news.js'
 
@@ -84,7 +83,7 @@ let saveTimer = null
 function save() {
   clearTimeout(saveTimer)
   saveTimer = setTimeout(async () => {
-    const ok = await idb.set('state', JSON.parse(JSON.stringify(S)))
+    const ok = await idb.set('state', { v: 2, savedAt: Date.now(), state: JSON.parse(JSON.stringify(S)) })
     if (!ok) { try { localStorage.setItem('pricelens-state', JSON.stringify(S)) } catch { /* cheio */ } }
   }, 250)
 }
@@ -92,6 +91,7 @@ async function load() {
   await idb.open()
   let data = await idb.get('state')
   if (!data) { try { data = JSON.parse(localStorage.getItem('pricelens-state') || 'null') } catch { data = null } }
+  if (data && data.v === 2 && data.state) data = data.state
   if (data && Array.isArray(data.markets)) S = { ...emptyState(), ...data }
   sanitizeStateDates()
 }
@@ -408,7 +408,7 @@ let loadingCount = 0
 let loadingShownAt = 0
 let loadingHideTimer = null
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-const LOADING_MIN_MS = () => reducedMotion() ? 400 : 1800 // mínimo ~1,8s visível (400ms se reduced-motion)
+const LOADING_MIN_MS = () => 0 // sem espera artificial: overlay só enquanto há trabalho real
 // Mascotes revelados revezam no loading: Lupi (anfitrião), Faro
 // (farejador) e Olívia (a analista, olho vivo — revelada em 19/12).
 // Cada mascote carrega do seu jeito: Lupi (anfitrião, a lupa da logo) recebe
@@ -417,12 +417,14 @@ const LOADING_MIN_MS = () => reducedMotion() ? 400 : 1800 // mínimo ~1,8s visí
 // Biblioteca de animações dos mascotes (public/anim/): vídeo curto em loop
 // fluido por contexto; com prefers-reduced-motion vira o poster estático.
 function mascotAnim(name, cls = '', eager = false) {
-  if (reducedMotion()) return `<img class="${cls}" src="/anim/${name}.jpg" alt="">`
+  // Moldura fixa: borda da paleta, cantos arredondados, aspect-ratio,
+  // overflow hidden e safe-padding; mídia em contain, nunca cortada.
+  if (reducedMotion()) return `<span class="mascot-frame ${cls}"><img src="/anim/${name}.jpg" alt="" loading="lazy" decoding="async"></span>`
   // eager (abertura/loading): preload="auto" + play() explícito — com
   // preload="none" o autoplay não carregava e o mascote ficava estático
   // no poster (relato de Jackson em 21/12). Fora da abertura, preload="none"
   // + IntersectionObserver economiza CPU/bateria.
-  return `<video class="mascot-video ${cls}" src="/anim/${name}.mp4" poster="/anim/${name}.jpg" autoplay muted loop playsinline preload="${eager ? 'auto' : 'none'}"${eager ? ' data-eager-play="1"' : ''} aria-hidden="true"></video>`
+  return `<span class="mascot-frame ${cls}"><video class="mascot-video" src="/anim/${name}.mp4" poster="/anim/${name}.jpg" autoplay muted loop playsinline preload="${eager ? 'metadata' : 'none'}"${eager ? ' data-eager-play="1"' : ''} aria-hidden="true"></video></span>`
 }
 function playEagerMascots(root = document) {
   root.querySelectorAll('video[data-eager-play]').forEach((v) => {
@@ -557,11 +559,8 @@ function go(v, extra = {}) {
   if (v === 'estudio' && !isAdmin()) { toast('O Estúdio Instagram é só para o administrador.'); v = currentUser ? 'inicio' : 'conta' }
   view = v; Object.assign(ui, extra); ui.bestLimit = BEST_BATCH; ui.offersLimit = OFFERS_BATCH
   if (infiniteTimer) { clearTimeout(infiniteTimer); infiniteTimer = null; infiniteLoading = false; hideInfinitePill(true) }
-  showLoading('Carregando...')
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    render(); window.scrollTo(0, 0)
-    hideLoading()
-  }))
+  // Troca de tela é render síncrono local: sem overlay nem espera.
+  render(); window.scrollTo(0, 0)
 }
 const visibleNav = () => isVisitor()
   ? NAV.filter(([v]) => v === 'inicio')
@@ -570,7 +569,7 @@ const visibleNav = () => isVisitor()
 // ---------- rolagem infinita (lotes, estilo rede social) ----------
 const BEST_BATCH = 24
 const OFFERS_BATCH = 30
-const INFINITE_MIN_MS = 2200 // mascote visível por ~2,2s em cada lote
+const INFINITE_MIN_MS = 300 // lote entra rápido; mascote é enfeite, não pedágio
 let infiniteObserver = null
 let infiniteLoading = false
 let infiniteTimer = null
@@ -629,12 +628,29 @@ function setupInfinite() {
 }
 
 // Estúdio Instagram (admin): só gera o prompt do Top para o Gemini (sem gerar imagem).
-const studio = createInstagramStudio({
-  getOffers: () => S.offers, getMarkets: () => S.markets, marketName, money, esc,
-  todayISO, fmtDate, isValid, normalizeValidity, addDays: (n) => addDays(n),
-  groups, categoryOf, discountPct, priceVerdict, ghostOfferScore, toast,
-  render: () => render(),
-})
+// Estúdio (admin) fora do bundle inicial: só baixa ao abrir a tela.
+let studio = null, studioLoading = null
+function ensureStudio() {
+  if (studio) return Promise.resolve(studio)
+  if (!studioLoading) studioLoading = import('./instagram-studio.js').then(({ createInstagramStudio }) => {
+    studio = createInstagramStudio({
+      getOffers: () => S.offers, getMarkets: () => S.markets, marketName, money, esc,
+      todayISO, fmtDate, isValid, normalizeValidity, addDays: (n) => addDays(n),
+      groups, categoryOf, discountPct, priceVerdict, ghostOfferScore, toast,
+      render: () => render(),
+    })
+    if (view === 'estudio') render()
+    return studio
+  }).catch((e) => { studioLoading = null; console.error('estúdio falhou', e); toast('Não consegui abrir o Estúdio agora.'); return null })
+  return studioLoading
+}
+const studioView = () => {
+  if (!studio) { ensureStudio(); return `<h1>Estúdio Instagram</h1>
+    <div class="card" role="status" aria-label="Carregando o Estúdio">
+      <div class="skeleton-lines"><span></span><span></span><span></span></div>
+      <p class="small muted">Abrindo o Estúdio…</p></div>` }
+  return studio.viewHTML()
+}
 
 // ---------- comunidade: beta, sugestões, apoio e indicação ----------
 // Apoio integrado via Mercado Pago: a tela gera Pix único por apoiador
@@ -1538,9 +1554,7 @@ function emptyBox(title, text, btnLabel, target, mascot) {
 // ---------- landing page (primeira tela de quem não está logado) ----------
 function vLanding() {
   const valid = S.offers.filter(isValid).length
-  const anim = (name) => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ? `<img src="/anim/${name}.jpg" alt="">`
-    : `<video src="/anim/${name}.mp4" poster="/anim/${name}.jpg" autoplay muted loop playsinline preload="none" aria-hidden="true"></video>`
+  const anim = (name) => mascotAnim(name, 'landing-anim')
   return `<div class="landing">
     <div class="landing-hero">
       <img class="landing-logo" src="/logo.webp" alt="PriceLens.AI">
@@ -4176,10 +4190,10 @@ async function initSupabase() {
     // Sem render intermediário: perfil, dados, contadores do admin e o
     // contador de apoiadores chegam com a abertura ainda na tela.
     await loadProfile()
-    await Promise.all([loadRemote(), preloadSupportSummary()])
-    await loadAdminCounts()
-    await bootMinWait()
+    await loadRemote()
     dataReady = true
+    // Contadores/apoiadores não bloqueiam a primeira tela.
+    preloadSupportSummary(); loadAdminCounts()
     render()
     let bootAuthSeen = false
     sb.auth.onAuthStateChange(async (event, session) => {
@@ -4230,10 +4244,10 @@ const rowToHistory = (r) => ({ id: r.id, offerId: r.offer_id || '', productKey: 
 // Supabase devolve no máximo 1000 linhas por consulta: sem paginar, a
 // base "some" depois da milésima oferta e a sincronia ainda apagava o
 // que não tinha carregado. Toda leitura de tabela inteira pagina.
-async function fetchAllRows(table, orderCol = 'id', ascending = true) {
+async function fetchAllRows(table, orderCol = 'id', ascending = true, columns = '*') {
   const rows = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await sb.from(table).select('*')
+    const { data, error } = await sb.from(table).select(columns)
       .order(orderCol, { ascending }).range(from, from + 999)
     if (error) throw error
     rows.push(...(data || []))
@@ -4244,16 +4258,20 @@ async function fetchAllRows(table, orderCol = 'id', ascending = true) {
 async function loadPriceHistory() {
   if (!sb) return
   try {
-    const data = await fetchAllRows('price_history', 'recorded_at')
+    const data = await fetchAllRows('price_history', 'recorded_at', true, 'id,offer_id,product_key,product,brand,qty,unit,market_id,market_name,price,old_price,valid_from,valid_until,flyer_id,recorded_at')
     S.priceHistory = data.map(rowToHistory); save()
   } catch { /* mantém o histórico já carregado */ }
 }
 async function loadRemote() {
   if (!sb) return
   try {
+    const t0 = performance.now()
     const [mk, of, fl] = await Promise.all([
-      fetchAllRows('markets'), fetchAllRows('offers'),
-      fetchAllRows('flyers', 'created_at', false)])
+      fetchAllRows('markets', 'id', true, 'id,name,address,phone,whatsapp,instagram,lat,lng'),
+      fetchAllRows('offers', 'id', true, 'id,product,brand,qty,unit,price,old_price,condition,alert,market_id,valid_until,flyer_id,page_id,crop_url,created_at'),
+      fetchAllRows('flyers', 'created_at', false, 'id,market_id,title,valid_from,valid_until,address_read,source_url,pages,created_at'),
+      loadPriceHistory()])
+    console.debug(`[perf] loadRemote ${Math.round(performance.now() - t0)}ms · ${of.length} ofertas`)
     S.markets = mk.map((m) => ({ id: m.id, name: m.name, address: m.address || '',
       phone: m.phone || '', whatsapp: m.whatsapp || '', instagram: m.instagram || '',
       lat: m.lat, lng: m.lng }))
@@ -4269,7 +4287,6 @@ async function loadRemote() {
           unit: w.unit, maxPrice: w.max_price, note: w.note || '' }))
       } catch { /* lista/desejos ficam como estavam */ }
     }
-    await loadPriceHistory()
     sanitizeStateDates()
     supaError = ''
     save()
@@ -4653,7 +4670,7 @@ function authMsg(text, ok = false, target = '#auth-msg') {
 
 // ---------- render + eventos ----------
 const VIEWS = { landing: vLanding, inicio: vInicio, melhores: vMelhores, ofertas: vOfertas, folhetos: vFolhetos,
-  mercados: vMercados, lista: vLista, ceia: vCeia, estudio: () => studio.viewHTML(), novo: vNovo, conta: vConta }
+  mercados: vMercados, lista: vLista, ceia: vCeia, estudio: studioView, novo: vNovo, conta: vConta }
 function render() {
   try {
     // Enquanto a sessão está sendo conferida, nunca mostrar a landing (nem
@@ -4712,6 +4729,15 @@ function render() {
 // troca vídeo por poster nas funções de mascote.
 let videoObserver = null
 function setupVideoVisibility() {
+  // Fallback limpo: mídia que falha some com a moldura (nunca caixa preta).
+  document.querySelectorAll('.mascot-frame video, .mascot-frame img').forEach((m) => {
+    if (m.dataset.fallbackBound) return
+    m.dataset.fallbackBound = '1'
+    m.addEventListener('error', () => m.closest('.mascot-frame')?.remove(), { once: true })
+    if (m.tagName === 'VIDEO') setTimeout(() => {
+      if (m.readyState === 0 && !m.poster) m.closest('.mascot-frame')?.remove()
+    }, 6000)
+  })
   if (videoObserver) videoObserver.disconnect()
   const videos = document.querySelectorAll('video[autoplay]')
   if (!videos.length || !('IntersectionObserver' in window)) return
@@ -4756,7 +4782,7 @@ function bind() {
   pwa.bind() // convite de instalação (Dashboard) + aplicativo/avisos (conta)
   if (view === 'conta') { loadMySupporterBadge(); loadMySubscriptionInto($('#my-subscription-account')) }
   if (view === 'conta' && isAdmin()) { bindSuggestionAdmin(); loadSuggestions(); bindReportAdmin(); if (reportsState.status === 'idle') loadReports() }
-  if (view === 'estudio' && isAdmin()) studio.bind()
+  if (view === 'estudio' && isAdmin() && studio) studio.bind()
   document.querySelectorAll('[data-kpi]').forEach((b) => {
     b.onclick = () => {
       const k = b.dataset.kpi

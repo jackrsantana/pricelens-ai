@@ -3,48 +3,48 @@
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
 
-- **Última conta que trabalhou:** pricelens (pricelens.ai@gmail.com, a
-  principal) — Estúdio/terminologia, reconciliada sobre a main
-  32a41ab8 [pessoal] (paginação + trava, preservados).
-- **Quando:** 2026-12-22 de manhã
-- **O que mudou:** 1) Terminologia: "publicar" virou "subir para o
-  site" nos rótulos principais da fila da vigia, lote (botão,
-  confirmação, loading, toasts), revisão, destaque da vigia e
-  relatório do admin em `src/main.js`; publicar/postar só para rede
-  social (Estúdio: "nada é postado no Instagram automaticamente").
-  2) Estúdio (`src/instagram-studio.js`): bloco "0 · Tema do dia" com
-  calendário semanal no código (rotação do kit seg–dom + feira
-  hortifruti ter/qua, sugestão de um toque sem travar), blocos prontos
-  tema/critério/mascote, campo de tema superficial que foca o Top na
-  categoria quando há itens reais (>=3) e gera título/cabeçalho com a
-  quantidade real de ofertas (não sempre Top 10), botão regerar
-  título variando sugestões. 3) Rivalidade: item do Top com mesmo
-  tipo+quantidade vigente em outro mercado sem condição/alerta ganha
-  no prompt linhazinha de comparativo bem menor sob o preço em
-  destaque (ex.: Dalila R$ 2,99 · Serve Mais R$ 3,09), sem
-  sobreposição; sem rival confiável nada é inventado; legenda
-  evidencia o comparativo. Rodapé "Sistema em fase BETA" (não havia
-  "bete"), apoio link da bio, @pricelens.ai, validade nos cards,
-  medalhas 1–3, selo de novos 72h só se verdade, molde travado
-  2 anexos — mantidos/conferidos. Changelog audiência admin.
-- **Arquivos tocados:** `src/main.js`, `src/instagram-studio.js`,
-  `src/changelog.js`, `STATUS.md`
-- **Teste:** prompt gerado com dados de exemplo internos (harness):
-  título de feira com nº real, linha de rivalidade, rival
-  condicionado fora, BETA, validade/não especificada, medalha, selo
-  72h, comparativo na legenda, horário verbatim — tudo passou.
-  Screenshot logado do Estúdio NÃO feito (sem sessão admin aqui);
-  teste de Jackson: abrir Estúdio, tocar na sugestão de terça,
-  conferir título/itens e copiar o prompt.
+- **Última conta que trabalhou:** pessoal (jack.rsantana@gmail.com, a
+  reserva), chamada por Jackson para assumir — Estúdio minimalista +
+  performance, reconciliada sobre a main aa5dc49 [pricelens] (tema do
+  dia/rivalidade preservados no motor; a tela foi simplificada).
+- **Quando:** 2026-12-22 à noite
+- **O que mudou:** 1) Estúdio limpo: logo/paleta travadas; editável só
+  mascote, título, subtítulo, data, horário, rodapé/CTA, layout
+  Grade/Pilha, categoria temática (Hortifruti, Carnes, Limpeza,
+  Cuidados Pessoais, Fitness, Bebidas, Padaria & Café da Manhã,
+  Mercearia, Bombonière, Cesta Econômica) e seleção por checkbox com
+  filtro Novas ofertas (72h). Botão Sugerir texto isolado por campo
+  (sugestões locais determinísticas, sem backend novo). Critérios/
+  filtros/tema/relatório saíram da tela; motor de score/rivalidade
+  continua interno. 2) Card com preço + comparativo equivalente (mesmo
+  produto+quantidade, outro mercado vigente sem condição/alerta;
+  oculto sem match) e selo discreto de IA. Prompt do Gemini atualizado
+  (layout/categoria/data/hora) + prompt curto estruturado --ar 4:5.
+  3) Mascotes em moldura (borda da paleta, aspect-ratio, overflow
+  hidden, safe-padding, contain), sem zoom/scale que corte, sem PNG
+  balançando, fallback que remove a moldura em falha. 4) Performance:
+  Estúdio lazy (bundle inicial 382→323 kB, gzip 124→105 kB), fim das
+  esperas artificiais (loading/boot 1,8s, lote infinito 2,2s→0,3s),
+  loadRemote com colunas enxutas e price_history em paralelo,
+  contadores fora do boot, cache de estado versionado, SW com
+  stale-while-revalidate TTL 5 min só p/ tabelas públicas, headers
+  imutáveis p/ /anim e imagens, boot com preload do poster e vídeo
+  em metadata.
+- **Arquivos tocados:** `src/instagram-studio.js`, `src/main.js`,
+  `src/style.css`, `src/changelog.js`, `public/sw.js`, `index.html`,
+  `vercel.json`, `STATUS.md`
+- **Teste:** `vite build` ok; harness Node do Estúdio com dados de
+  exemplo (categoria, rival equivalente, vencido fora, 5 botões
+  Sugerir texto, categorias, Grade/Pilha, selo IA, prompt curto,
+  sem critérios/filtros na tela) passou. Screenshot logado desktop/
+  mobile NÃO feito nesta conta (sem navegador aqui); teste de Jackson:
+  abrir o Estúdio, trocar categoria/layout/mascote, marcar/desmarcar
+  ofertas, usar Sugerir texto em cada campo e copiar os dois prompts.
 - **Vercel conectada ao GitHub** desde 2026-12-20: push na `main`
   publica sozinho. Deploy manual não é o caminho.
 - **Espaço PriceLens.AI no Muse excluído** na conta principal em
   2026-12-20 por decisão de Jackson: foco total no site.
-- **Pendências conhecidas:** validade das 38 ofertas do Mirante no
-  sistema (folheto até 20/12, sem validade registrada); webhooks do
-  Mercado Pago (Planos e assinaturas + Pagamentos) e teste de
-  assinatura de R$ 1/mês; SMTP do Gmail no Supabase para templates em
-  português (ponte até domínio próprio + Resend); seguir manualmente
-  Paranaíba e Serve Mais no Instagram; vigia agora com 12 mercados
-  (entraram Paranaíba, Serve Mais, Mercadão do Sheik e Camargos em
-  2026-12-20).
+- **Pendências conhecidas:** validade das 38 ofertas do Mirante;
+  Camargos Especial de Aniversário aguardando validade da legenda
+  (não salvo); webhooks do Mercado Pago e teste de assinatura;
+  SMTP do Gmail no Supabase; vigia com 12 mercados.
