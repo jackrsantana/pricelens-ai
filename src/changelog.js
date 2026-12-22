@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'mascote-inteiro-maior-2026-12-22',
+    audience: 'todos',
+    at: '2026-12-22T20:15:00-03:00',
+    when: '22/12 · 20:15',
+    icon: '🔎',
+    title: 'Lupi inteiro na abertura, sem corte',
+    desc: 'A animação de abertura foi refeita sem a fase de zoom que cortava a etiqueta, os pés e o cabo da lupa: o Lupi aparece inteiro, maior, dentro da moldura com borda e respiro. Os mascotes animados da Dashboard também cresceram, mantendo a moldura e sem caixa preta.',
+  },
+  {
     id: 'estudio-minimalista-performance-2026-12-22',
     audience: 'admin',
     at: '2026-12-22T19:55:00-03:00',

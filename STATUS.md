@@ -4,11 +4,16 @@ Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
 
 - **Última conta que trabalhou:** pessoal (jack.rsantana@gmail.com, a
-  reserva), chamada por Jackson para assumir — Estúdio minimalista +
-  performance, reconciliada sobre a main aa5dc49 [pricelens] (tema do
-  dia/rivalidade preservados no motor; a tela foi simplificada).
+  reserva), chamada por Jackson para assumir — correção crítica das
+  animações do mascote sobre a main 41b254c [pessoal].
 - **Quando:** 2026-12-22 à noite
-- **O que mudou:** 1) Estúdio limpo: logo/paleta travadas; editável só
+- **O que mudou (mascote):** vídeo lupi-ampliando reencodado sem a
+  fase de zoom que cortava etiqueta/pés/cabo dentro do asset (trim
+  1,7–4,3s do trecho inteiro + pad preto + loop ping-pong, poster
+  novo, b64 em 4 partes); splash em moldura 210px com borda/respiro;
+  Dashboard maior (head 84px, veredito 116px, news 124px, loading
+  160px), contain em tudo, fallback sem caixa preta mantido.
+  Antes, no mesmo dia: 1) Estúdio limpo: logo/paleta travadas; editável só
   mascote, título, subtítulo, data, horário, rodapé/CTA, layout
   Grade/Pilha, categoria temática (Hortifruti, Carnes, Limpeza,
   Cuidados Pessoais, Fitness, Bebidas, Padaria & Café da Manhã,
@@ -30,9 +35,9 @@ Quem subir código atualiza este arquivo no mesmo push.
   stale-while-revalidate TTL 5 min só p/ tabelas públicas, headers
   imutáveis p/ /anim e imagens, boot com preload do poster e vídeo
   em metadata.
-- **Arquivos tocados:** `src/instagram-studio.js`, `src/main.js`,
-  `src/style.css`, `src/changelog.js`, `public/sw.js`, `index.html`,
-  `vercel.json`, `STATUS.md`
+- **Arquivos tocados:** `index.html`, `src/style.css`,
+  `src/changelog.js`, `assets/anim__lupi-ampliando.*`, `STATUS.md`
+  (e, antes no dia, Estúdio/performance)
 - **Teste:** `vite build` ok; harness Node do Estúdio com dados de
   exemplo (categoria, rival equivalente, vencido fora, 5 botões
   Sugerir texto, categorias, Grade/Pilha, selo IA, prompt curto,

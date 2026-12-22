@@ -1159,3 +1159,20 @@ button.kpi .num{font-size:clamp(1.25rem,4.5vw,1.75rem)}
 .studio-card .rival{display:block;font-size:.8rem;color:var(--muted);margin-top:4px;line-height:1.4}
 .studio-clean details{border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-top:12px}
 .studio-clean summary{cursor:pointer;font-weight:800;color:var(--yellow)}
+
+/* ===== 22/12 noite: mascote inteiro, maior, com respiro =====
+   O vídeo lupi-ampliando foi reencodado sem a fase de zoom que
+   cortava etiqueta/pés/cabo dentro do próprio asset (trim do trecho
+   com o personagem inteiro + pad preto + loop ping-pong). Aqui a
+   moldura cresce e o padding interno diminui: personagem maior,
+   borda e respiro preservados, contain em tudo, sem overflow. */
+.mascot-frame{padding:4px}
+.boot-splash .boot-anim{width:min(210px,58vw);height:min(210px,58vw)}
+.loading-card .loading-anim{width:160px;height:160px}
+.olivia-head .olivia-head-anim{width:84px;height:84px}
+.verdict-olivia .verdict-anim{width:116px;height:116px}
+.news-mascot{width:124px;height:124px}
+.landing-mascots .landing-anim{width:min(180px,30vw)}
+.empty-mascot.mascot-frame{width:160px;height:160px}
+.mascot-peek .peek-anim{width:88px;height:88px}
+@media(max-width:640px){.news-mascot{width:96px;height:96px}.loading-card .loading-anim{width:144px;height:144px}}
