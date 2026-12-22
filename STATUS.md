@@ -39,9 +39,14 @@ Quem subir código atualiza este arquivo no mesmo push.
   e jogou a Terça Verde Dalila de 22/12/2026 para 2025; agora só desce
   >45 dias. price_history do lote 1 ficou com valid_from/recorded em
   2027 e duplicatas: historyRecords repara e deduplica na leitura.
-  Pendente corrigir na base a Terça Verde 22/12 (flyer 5e974af1aaad +
-  20 ofertas) de volta para 2026. Lote 2 do Dalila importado: 7
-  folhetos, 141 ofertas/recortes, aviso histórico em todos.
+  Lote 2 do Dalila importado: 7 folhetos, 141 ofertas/recortes, aviso
+  histórico em todos. Lote 3: 7 folhetos, 126 ofertas/recortes.
+  Interface não edita vigência de folheto/oferta, então o reparo dos
+  4 folhetos de 22/12/2026 jogados para dez/2025 (Dalila, São João,
+  Super SSV, ABC Hortifruti; 78 ofertas) entrou em sanitizeStateDates
+  pela assinatura exata createdAt 2025-12-22 meio-dia + validade
+  dez/2025, subindo tudo de volta para 2026 na leitura; sincronia do
+  admin grava na base.
 - **Teste pendente de Jackson:** abrir a Dashboard logado e conferir a
   seção Inteligência econômica com os dados reais (a série do Dalila
   ainda está sendo importada em lotes; lote 1 = 107 ofertas).

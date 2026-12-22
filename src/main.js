@@ -160,7 +160,22 @@ const unFutureDateTime = (iso) => {
 // ofertas/folheto passa a ser o início da vigência, para o histórico de preços
 // ficar na época certa e a validade não ser "corrigida" depois.
 const isHistoricalValidity = (validUntil) => !!validUntil && validUntil < todayISO()
+// Reparo pontual (21/12/2026): o unFutureDate antigo desceu de ano os
+// folhetos vigentes de 22/12/2026 (Dalila, São João, Super SSV e ABC
+// Hortifruti) para dez/2025, com createdAt exatamente 2025-12-22 meio-dia.
+// Assinatura exata, sem tocar em histórico legítimo de 2025.
+const bumpYear = (iso) => { const d = dateOnly(iso); if (!d) return iso || ''
+  const [y, m, dd] = d.split('-'); return `${Number(y) + 1}-${m}-${dd}` }
+const isShiftedDec2025 = (createdAt, validUntil) =>
+  dateOnly(createdAt) === '2025-12-22' && String(validUntil || '').startsWith('2025-12-')
 function sanitizeStateDates() {
+  for (const o of S.offers) if (isShiftedDec2025(o.createdAt, o.validUntil)) {
+    o.createdAt = '2026-12-22T12:00:00.000Z'; o.validUntil = bumpYear(o.validUntil)
+  }
+  for (const f of S.flyers) if (isShiftedDec2025(f.createdAt, f.validUntil)) {
+    f.createdAt = '2026-12-22T12:00:00.000Z'
+    f.validFrom = bumpYear(f.validFrom); f.validUntil = bumpYear(f.validUntil)
+  }
   for (const o of S.offers) {
     o.createdAt = unFutureDateTime(o.createdAt)
     o.validUntil = normalizeValidity(o.validUntil, o.createdAt)
@@ -227,8 +242,12 @@ function historyRecords() {
   const seen = new Set()
   const rows = []
   for (const h0 of (S.priceHistory || [])) {
-    const h = { ...h0, recordedAt: unFutureDateTime(h0.recordedAt),
-      validFrom: unFutureDate(h0.validFrom) }
+    const shifted = isShiftedDec2025(h0.recordedAt, h0.validUntil)
+    const h = shifted
+      ? { ...h0, recordedAt: '2026-12-22T12:00:00.000Z',
+          validFrom: bumpYear(h0.validFrom), validUntil: bumpYear(h0.validUntil) }
+      : { ...h0, recordedAt: unFutureDateTime(h0.recordedAt),
+          validFrom: unFutureDate(h0.validFrom) }
     const k = `${h.offerId || ''}|${h.price}|${dateOnly(h.recordedAt)}|${h.marketId || ''}`
     if (seen.has(k)) continue
     seen.add(k); rows.push(h)
