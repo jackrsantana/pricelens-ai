@@ -126,15 +126,45 @@ function normalizeValidity(iso, refISO) {
     if (Date.parse(cand + 'T12:00:00Z') > refMs + 45 * 864e5) break
     d = cand
   }
+  // O contrário também acontece: folheto antigo (ex.: jul/2026 lido em
+  // dez/2026) volta da IA com ano seguinte (jul/2027), como se fosse a
+  // próxima ocorrência. Folheto não tem vigência a mais de 45 dias no
+  // futuro: desce o ano até ficar plausível.
+  for (let i = 0; i < 4 && Date.parse(d + 'T12:00:00Z') > refMs + 45 * 864e5; i++) {
+    const [y, m, dd] = d.split('-')
+    d = `${Number(y) - 1}-${m}-${dd}`
+  }
   return d
+}
+// Data de cadastro/início no futuro é ano lido errado: desce até hoje.
+// Repara também registros já salvos assim (série Dalila jul-ago/2026
+// entrou com createdAt/validFrom em 2027 e parecia vigente).
+function unFutureDate(iso) {
+  let d = dateOnly(iso); if (!d) return iso || ''
+  const today = todayISO()
+  for (let i = 0; i < 4 && d > today; i++) {
+    const [y, m, dd] = d.split('-')
+    d = `${Number(y) - 1}-${m}-${dd}`
+  }
+  return d
+}
+const unFutureDateTime = (iso) => {
+  const d = dateOnly(iso); if (!d) return iso || ''
+  const fixed = unFutureDate(d)
+  return fixed === d ? iso : `${fixed}T12:00:00.000Z`
 }
 // Folheto histórico: validade já passou. Ao salvar, a data de cadastro das
 // ofertas/folheto passa a ser o início da vigência, para o histórico de preços
 // ficar na época certa e a validade não ser "corrigida" depois.
 const isHistoricalValidity = (validUntil) => !!validUntil && validUntil < todayISO()
 function sanitizeStateDates() {
-  for (const o of S.offers) o.validUntil = normalizeValidity(o.validUntil, o.createdAt)
+  for (const o of S.offers) {
+    o.createdAt = unFutureDateTime(o.createdAt)
+    o.validUntil = normalizeValidity(o.validUntil, o.createdAt)
+  }
   for (const f of S.flyers) {
+    f.createdAt = unFutureDateTime(f.createdAt)
+    f.validFrom = unFutureDate(f.validFrom)
     f.validUntil = normalizeValidity(f.validUntil, f.createdAt)
     f.validFrom = normalizeValidity(f.validFrom, f.createdAt)
   }
@@ -3632,14 +3662,19 @@ function bindReview() {
     }
     let flyerId = ''
     const historical = isHistoricalValidity(validUntil)
+    let validFrom = review.validFrom || ''
+    while (validFrom && validUntil && validFrom > validUntil) {
+      const [y, m, dd] = validFrom.split('-')
+      validFrom = `${Number(y) - 1}-${m}-${dd}`
+    }
     const createdAt = historical
-      ? `${review.validFrom || validUntil}T12:00:00.000Z`
+      ? `${validFrom || validUntil}T12:00:00.000Z`
       : new Date().toISOString()
     const newOffers = rows.map((r) => ({ id: uid(), ...r, marketId, validUntil, createdAt }))
     if (review.source === 'folheto' && pendingPages.length) {
       flyerId = uid()
       S.flyers.unshift({ id: flyerId, marketId, title: pendingPages[0].name,
-        validFrom: review.validFrom || (historical ? validUntil : todayISO()), validUntil, addressRead: address,
+        validFrom: validFrom || (historical ? validUntil : todayISO()), validUntil, addressRead: address,
         pages: pendingPages.map((p) => ({ id: p.id, image: p.image, name: p.name, hash: p.hash || '',
           boxes: Object.fromEntries(newOffers
             .filter((o) => o.pageId === p.id && o.box).map((o) => [o.id, o.box])) })),

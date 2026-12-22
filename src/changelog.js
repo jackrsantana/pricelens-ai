@@ -20,11 +20,11 @@ export const CHANGELOG = [
   {
     id: 'folheto-historico-2026-12-21',
     audience: 'admin',
-    at: '2026-12-21T20:57:00-03:00',
+    at: '2026-12-21T21:22:00-03:00',
     when: '21/12 · à noite',
     icon: '🗂️',
     title: 'Importação de folheto antigo (histórico)',
-    desc: 'Folheto com validade já passada agora entra como histórico de verdade: a salvaguarda que corrigia ano lido errado pela IA não joga mais a validade de um folheto antigo para o ano seguinte, a revisão avisa que é folheto histórico e, ao salvar, ofertas e folheto ficam datados na época da vigência. Assim dá para povoar a base com panfletos antigos (ex.: série do Dalila de jul a dez/2026) para gráfico de menor preço e insights, sem poluir as ofertas vigentes.',
+    desc: 'Folheto com validade já passada agora entra como histórico de verdade: a salvaguarda que corrigia ano lido errado pela IA não joga mais a validade de um folheto antigo para o ano seguinte (nem aceita o ano seguinte que a IA às vezes devolve para folheto antigo), a revisão avisa que é folheto histórico e, ao salvar, ofertas e folheto ficam datados na época da vigência. Registro salvo com data de cadastro no futuro é reparado ao carregar. Assim dá para povoar a base com panfletos antigos (ex.: série do Dalila de jul a dez/2026) para gráfico de menor preço e insights, sem poluir as ofertas vigentes.',
   },
   {
     id: 'link-post-original-2026-12-21',

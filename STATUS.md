@@ -13,7 +13,14 @@ Quem subir código atualiza este arquivo no mesmo push.
   (ex.: 27/07/2026 não vira 27/07/2027). Na revisão, validade passada
   mostra aviso de folheto histórico; ao salvar, ofertas e folheto
   ganham `createdAt` no início da vigência, para o histórico de
-  preços ficar na época certa. Novidade admin no changelog.
+  preços ficar na época certa. Correção na mesma noite: a IA devolveu
+  o lote 1 do Dalila (7 folhetos, 107 ofertas) com vigência em 2027;
+  validade foi corrigida na revisão, mas createdAt/validFrom ficaram
+  em 2027 e as ofertas pareciam vigentes. Agora normalizeValidity
+  também desce ano futuro implausível (>45 dias), o salvamento alinha
+  validFrom ao ano da validade e sanitizeStateDates repara
+  createdAt/validFrom futuros ao carregar (sincronia do admin grava o
+  reparo). Novidade admin no changelog.
 - **Arquivos tocados:** `src/main.js`, `src/changelog.js`, `STATUS.md`
 - **Teste pendente de Jackson:** importar um folheto antigo e conferir
   que ele aparece vencido/histórico, fora das ofertas vigentes.
