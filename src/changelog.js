@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-tema-rivalidade-2026-12-22',
+    audience: 'admin',
+    at: '2026-12-22T10:33:00-03:00',
+    when: '22/12 · 10:33',
+    icon: '🥬',
+    title: 'Estúdio com tema do dia, comparativo entre mercados e "subir para o site"',
+    desc: 'Três mudanças só para o admin. 1) Terminologia: "publicar" agora é "subir para o site" em toda a fila da vigia, lote, revisão e relatório (publicar/postar fica só para rede social, como o Instagram). 2) Estúdio Instagram ganhou o bloco "0 · Tema do dia": sugestão pelo calendário da semana (terça/quarta é dia de feira/hortifruti, sexta última oportunidade, sábado cesta), blocos prontos de um toque (tema + critério + mascote) e campo de tema superficial — o título da arte é gerado sozinho com a quantidade real de ofertas (ex.: "DIA DE FEIRA: 7 ACHADOS DO HORTIFRUTI", nada de sempre Top 10), com botão para regerar título/cabeçalho variando as sugestões. 3) Rivalidade no card: quando o mesmo produto + quantidade está vigente em outro mercado sem condição/alerta, o prompt manda o preço do card em destaque e uma linhazinha bem menor com o comparativo (ex.: "Dalila R$ 2,99 · Serve Mais R$ 3,09"), sem sobreposição; sem rival confiável, nada é inventado, e a legenda evidencia o comparativo. Rodapé padronizado com "Sistema em fase BETA", apoio pelo link da bio, @pricelens.ai e validade nos cards.',
+  },
+  {
     id: 'paginacao-base-2026-12-21',
     audience: 'admin',
     at: '2026-12-21T22:35:00-03:00',

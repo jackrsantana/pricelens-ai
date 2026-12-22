@@ -16,6 +16,8 @@ export function createInstagramStudio(ctx) {
     topCriterion: 'automatico', // compat: primeiro critério marcado / automático
     criteria: [], // checkboxes de editorias/critérios combináveis (vazio = automático)
     sortBy: 'criterio', // ordenação separada da seleção
+    focusTheme: '', // tema/foco superficial (ex.: frutas e verduras) -> título automático
+    titleVariant: 0, // variação do título/cabeçalho gerado (botão regerar)
     customTitle: '', // título customizável da arte (fonte artística 3D no prompt)
     customSubtitle: '',
     mascotDesc: '', // descrição editável do mascote (vazio = oficial)
@@ -148,6 +150,124 @@ export function createInstagramStudio(ctx) {
     'papel higienico', 'sabonete', 'banana', 'tomate', 'batata', 'cebola']
   const normTxt = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 
+  // ---------- tema/foco, calendário da semana e título automático ----------
+  // Calendário achado no kit de critérios (rotação seg–dom) e trazido para
+  // o código, com o acréscimo de Jackson: terça/quarta é dia de feira
+  // (hortifruti muda o critério). É só sugestão de um toque, nunca trava.
+  const THEME_CATEGORY = [
+    [/hortifruti|fruta|verdura|legume|feira/, 'Hortifruti'],
+    [/carne|churrasco|frango|frios/, 'Carnes e frios'],
+    [/bebida|refrigerante|cerveja|suco/, 'Bebidas'],
+    [/limpeza/, 'Limpeza'], [/higiene|beleza/, 'Higiene'],
+    [/padaria|congelado/, 'Padaria e congelados'],
+    [/laticinio|leite|queijo|ovo/, 'Laticínios e ovos'],
+    [/mercearia|basico|cesta/, 'Mercearia'],
+  ]
+  const themeCategory = () => {
+    const t = normTxt(st.focusTheme)
+    return (THEME_CATEGORY.find(([re]) => re.test(t)) || [])[1] || ''
+  }
+  const THEME_PRESETS = [
+    { key: 'hortifruti', label: '🥬 Dia de feira · hortifruti', theme: 'frutas, verduras e legumes',
+      criteria: ['preco', 'batalha'], mascot: 'faro', category: 'Hortifruti' },
+    { key: 'batalha', label: '⚔️ Batalha dos mercados', theme: 'batalha dos mercados',
+      criteria: ['batalha'], mascot: 'faro', category: '' },
+    { key: 'cesta', label: '🧺 Cesta da semana', theme: 'cesta da semana',
+      criteria: ['cesta'], mascot: 'lupi', category: '' },
+    { key: 'queda', label: '📉 Queda comprovada', theme: 'queda comprovada no histórico',
+      criteria: ['queda'], mascot: 'olivia', category: '' },
+    { key: 'ultima', label: '⏰ Última oportunidade', theme: 'última oportunidade',
+      criteria: ['ultima'], mascot: 'lupi', category: '' },
+    { key: 'minima', label: '🏆 Menor preço já visto', theme: 'menor preço já visto',
+      criteria: ['minima'], mascot: 'olivia', category: '' },
+    { key: 'investigacao', label: '👀 Sob investigação', theme: 'descontos sob investigação',
+      criteria: ['investigacao'], mascot: 'olivia', category: '' },
+    { key: 'geral', label: '✨ Melhores do dia', theme: '',
+      criteria: [], mascot: 'lupi', category: '' },
+  ]
+  // 0=domingo … 6=sábado (rotação do kit + feira ter/qua)
+  const WEEK_PLAN = [
+    { preset: 'minima', note: 'domingo de autoridade: recorde ou investigação' },
+    { preset: 'queda', note: 'segunda provando economia de verdade' },
+    { preset: 'hortifruti', note: 'terça é dia de feira: hortifruti em batalha de preços' },
+    { preset: 'hortifruti', criteria: ['unidade', 'preco'], note: 'quarta de feira: hortifruti pelo preço por quantidade' },
+    { preset: 'geral', criteria: ['diferenca', 'radar'], theme: 'maior economia do dia', note: 'quinta da maior economia / fora do radar' },
+    { preset: 'ultima', note: 'sexta: última oportunidade antes do fim de semana' },
+    { preset: 'cesta', note: 'sábado é compra da semana: cesta econômica' },
+  ]
+  const WEEKDAY_NAMES = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
+  const dayPlan = () => {
+    const dow = new Date(baseDate() + 'T12:00:00Z').getUTCDay()
+    const plan = WEEK_PLAN[dow]
+    const preset = THEME_PRESETS.find((x) => x.key === plan.preset) || THEME_PRESETS[0]
+    return { dow, weekday: WEEKDAY_NAMES[dow], note: plan.note,
+      preset: { ...preset, criteria: plan.criteria || preset.criteria,
+        theme: plan.theme !== undefined ? plan.theme : preset.theme } }
+  }
+  // Título/cabeçalho automático a partir do tema superficial + quantidade
+  // REAL de ofertas do Top (nunca sempre "Top 10"). Regerar gira as opções.
+  function generatedHeadline(items) {
+    const n = items.length
+    const meta = criterionMeta()
+    const cat = themeCategory()
+    const theme = st.focusTheme.trim()
+    const pick = (arr) => arr[((st.titleVariant % arr.length) + arr.length) % arr.length]
+    if (cat === 'Hortifruti' || /feira/.test(normTxt(theme))) {
+      return { title: pick([
+          `DIA DE FEIRA: ${n} ACHADOS DO HORTIFRUTI`,
+          `${n} FRUTAS E VERDURAS PRA ECONOMIZAR HOJE`,
+          `HORTIFRUTI SEM SUSTO: ${n} PREÇOS QUE VALEM`,
+          `FEIRA BOA É FEIRA BARATA: ${n} OFERTAS`,
+          `OLHO VIVO NA FEIRA: ${n} PREÇOS CONFERIDOS`]),
+        subtitle: pick([
+          'Frutas, verduras e legumes dos folhetos vigentes de São Gotardo',
+          'Hortifruti conferido mercado a mercado, sem oferta falsa',
+          'Preço de feira com comparativo entre mercados']) }
+    }
+    if (theme) {
+      const T = theme.toUpperCase().slice(0, 38)
+      return { title: pick([
+          `${T}: ${n} OFERTAS PRA ECONOMIZAR`,
+          `${n} ACHADOS DE ${T} HOJE`,
+          `${T} SEM PAGAR CARO: ${n} PREÇOS`,
+          `OLHO VIVO: ${n} OFERTAS DE ${T}`]),
+        subtitle: pick([
+          `${meta.sub} de São Gotardo`,
+          'Conferido nos folhetos vigentes, mercado a mercado',
+          'Comparativo real entre mercados, sem oferta falsa']) }
+    }
+    const criterion = st.resolvedCriterion || 'desconto'
+    return { title: pick(criterion === 'investigacao'
+        ? [`TOP ${n} OFERTAS FANTASMAS?`, `${n} DESCONTOS SOB INVESTIGAÇÃO`, `OLHO VIVO: ${n} PREÇOS PRA CONFERIR`]
+        : [`TOP ${n} · ${meta.title}`, `${n} OFERTAS QUE VALEM A PENA HOJE`,
+           `${meta.title}: ${n} ACHADOS CONFERIDOS`, `ECONOMIA DE VERDADE: ${n} OFERTAS`]),
+      subtitle: pick([`${meta.sub} de São Gotardo`,
+        'Conferido nos folhetos vigentes, mercado a mercado',
+        'Comparativo real entre mercados, sem oferta falsa']) }
+  }
+  // Rivalidade (comparativo no card): mesmo tipo+quantidade em OUTROS
+  // mercados vigentes, sem condição/alerta (groups já exclui sinalizados;
+  // aqui reconfere). Sem rival confiável, retorna [] e nada é inventado.
+  function rivalsOf(r) {
+    if (!r.g || r.condition || r.alert || !(r.o.price > 0)) return []
+    const base = baseDate()
+    const byMarket = new Map()
+    for (const o of r.g.offers) {
+      if (o.marketId === r.o.marketId || !(o.price > 0)) continue
+      if (String(o.condition ?? o.condicao ?? '').trim()) continue
+      if (String(o.alert ?? o.alerta ?? '').trim()) continue
+      const valid = normalizeValidity(o.validUntil, o.createdAt)
+      if (valid && valid < base) continue
+      const cur = byMarket.get(o.marketId)
+      if (!cur || o.price < cur.price) byMarket.set(o.marketId, o)
+    }
+    return [...byMarket.values()].sort((a, b) => a.price - b.price).slice(0, 3)
+      .map((o) => ({ marketId: o.marketId, price: o.price }))
+  }
+  const rivalLine = (r) => (r.rivals && r.rivals.length)
+    ? [r.o, ...r.rivals].map((x) => `${marketName(x.marketId)} ${money(x.price)}`).join(' · ')
+    : ''
+
   function topPool() {
     const base = baseDate()
     const groupByOffer = new Map()
@@ -176,6 +296,7 @@ export function createInstagramStudio(ctx) {
           ghost: ghostOfferScore ? ghostOfferScore(r.o) : null,
           pubDaysAgo: pub ? Math.floor((Date.now() - pub.at) / 864e5) : null,
           pubPrice: pub ? pub.price : null,
+          rivals: rivalsOf({ o: r.o, g, condition: r.condition, alert: r.alert }),
           ageDays: r.o.createdAt ? Math.max(0, Math.floor((Date.now() - Date.parse(r.o.createdAt)) / 864e5)) : 99 }
       })
   }
@@ -503,7 +624,19 @@ export function createInstagramStudio(ctx) {
     return best
   }
   function top14Items() {
-    const pool = applyFilters(topPool())
+    let pool = applyFilters(topPool())
+    // Tema/foco: se o tema aponta uma categoria (ou termos de produto) com
+    // itens reais suficientes, o Top foca nela; senão o tema só orienta o
+    // título — nunca força oferta ruim nem inventa item do tema.
+    const cat = themeCategory()
+    if (cat && !st.fCategory) {
+      const focused = pool.filter((r) => r.category === cat)
+      if (focused.length >= 3) pool = focused
+    } else if (st.focusTheme.trim() && !cat) {
+      const terms = normTxt(st.focusTheme).split(/[^a-z0-9]+/).filter((t) => t.length > 3)
+      const focused = pool.filter((r) => terms.some((t) => normTxt(r.o.product).includes(t)))
+      if (focused.length >= 3) pool = focused
+    }
     const criterion = resolveCriterion(pool)
     st.resolvedCriterion = criterion
     const active = activeCriteria()
@@ -516,13 +649,17 @@ export function createInstagramStudio(ctx) {
   function top14Caption(items) {
     const meta = criterionMeta()
     const lines = items.map((r, i) =>
-      `${i + 1}. ${r.o.product} ${r.o.qty}${r.o.unit} — ${money(r.o.price)} no ${marketName(r.o.marketId)}${r.valid ? ` (até ${fmtDate(r.valid)})` : ''} · ${r.why}`)
+      `${i + 1}. ${r.o.product} ${r.o.qty}${r.o.unit} — ${money(r.o.price)} no ${marketName(r.o.marketId)}${r.valid ? ` (até ${fmtDate(r.valid)})` : ''} · ${r.why}${rivalLine(r) ? ` · ⚔️ comparativo: ${rivalLine(r)}` : ''}`)
     const parts = [
-      `🔎 ${st.customTitle.trim() || meta.title} — São Gotardo, ${fmtDate(baseDate())}!`,
+      `🔎 ${st.customTitle.trim() || generatedHeadline(items).title} — São Gotardo, ${fmtDate(baseDate())}!`,
       '',
       `${meta.sub}. O ${mascotName()} conferiu os folhetos vigentes e separou o que realmente ajuda você a economizar. 🛒💛`,
       '', ...lines, '',
     ]
+    const withRivals = items.filter((r) => rivalLine(r))
+    if (withRivals.length) {
+      parts.push(`⚔️ Comparativo de verdade: em ${withRivals.length} de ${items.length} itens o mesmo produto + quantidade está em outro mercado vigente — o preço de cada mercado está na lista acima, sem esconder ninguém. Quem ganha é o seu bolso.`, '')
+    }
     if (st.resolvedCriterion === 'cesta' && items.length) {
       parts.push(`🧺 Total da cesta com esses básicos: ${money(items.reduce((a, r) => a + r.o.price, 0))} (somando o menor preço de cada item).`, '')
     }
@@ -535,7 +672,7 @@ export function createInstagramStudio(ctx) {
     parts.push(
       'Isso é só um recorte: a comparação completa, com histórico e veredito de cada oferta, está no link da bio. 👇',
       '',
-      'O PriceLens.AI ainda está em fase beta: se ele te ajuda a economizar, apoie o projeto pelo link da bio e ajude a manter no ar. 💛',
+      'O PriceLens.AI ainda está em fase BETA: se ele te ajuda a economizar, apoie o projeto pelo link da bio e ajude a manter no ar. 💛',
       '',
       '#SãoGotardo #Ofertas #Economia #Supermercado #PriceLensAI')
     return parts.join('\n')
@@ -565,16 +702,14 @@ export function createInstagramStudio(ctx) {
     const meta = criterionMeta()
     const criterion = st.resolvedCriterion || 'desconto'
     const n = items.length
-    const defaultTitle = criterion === 'desconto' ? `TOP ${n} OFERTAS`
-      : criterion === 'investigacao' ? `TOP ${n} OFERTAS FANTASMAS?`
-      : `TOP ${n} · ${meta.title}`
-    const title = st.customTitle.trim() || defaultTitle
-    const subtitle = st.customSubtitle.trim() || `${meta.sub} de São Gotardo`
+    const headline = generatedHeadline(items)
+    const title = st.customTitle.trim() || headline.title
+    const subtitle = st.customSubtitle.trim() || headline.subtitle
     const criteriaLabels = activeCriteria().map((c) => TOP_CRITERIA[c]?.label).filter(Boolean)
     const reference = st.referenceFormat.trim() ||
       'imagem de referência anexada (Top aprovado): fundo preto com brilho dourado, logo no canto superior esquerdo, título gigante dourado 3D, faixa de subtítulo, cards escuros com moldura dourada em 2 colunas, medalhas ouro/prata/bronze nos 3 primeiros, selo pílula laranja, confetes só nas bordas e rodapé em faixa escura'
     const footer = st.footerText.trim() || [
-      'Sistema em fase beta • Apoie o projeto no link da bio e ajude a manter no ar',
+      'Sistema em fase BETA • Apoie o projeto no link da bio e ajude a manter no ar',
       '@pricelens.ai • tinyurl.com/pricelens-ai',
       'No site tem muito mais ofertas e formas de economizar — entra lá e compara!',
       'Preços dos folhetos vigentes, confira a validade no site. Imagens com selo IA são meramente ilustrativas.',
@@ -609,6 +744,7 @@ export function createInstagramStudio(ctx) {
         bits.push(`badge laranja do card: "${r.badge}"`)
       }
       if (r.why && whyCount[r.why] === 1 && !r.why.startsWith('de R$')) bits.push(`linha pequena do porquê (só neste card): "${r.why}"`)
+      if (rivalLine(r)) bits.push(`COMPARATIVO entre mercados, em linha BEM MENOR abaixo do preço, sem sobrepor nada: "${rivalLine(r)}" — o preço em destaque continua sendo o do mercado do card; os outros mercados entram só nessa linhazinha, exatamente com esses valores`)
       bits.push('imagem ilustrativa do produto com selo "IA" pequeno no canto SUPERIOR DIREITO da imagem, igual em todos os cards')
       return '- ' + bits.join(' · ')
     })
@@ -644,6 +780,7 @@ export function createInstagramStudio(ctx) {
       '- Com preço anterior: "De: R$ X" pequeno e riscado, preço atual grande em amarelo e badge laranja de desconto no canto superior direito do card.',
       '- Sem preço anterior: mesmo layout, mesmo lugar e mesmo tamanho do preço atual, sem inventar "De:" e sem badge de desconto nem etiqueta laranja com o preço repetido.',
       '- Selo "IA" pequeno sempre no canto SUPERIOR DIREITO da imagem do produto, igual em todos os cards.',
+      ...(items.some((r) => rivalLine(r)) ? ['- Card com COMPARATIVO indicado no item: o melhor preço do card fica em destaque e, logo abaixo, uma linha bem menor (fonte pequena, sem sobrepor preço, validade, badge ou borda) mostra o mesmo produto + quantidade nos outros mercados, exatamente como escrito no item (ex.: "Dalila R$ 2,99 · Serve Mais R$ 3,09"). Card sem comparativo indicado NÃO ganha essa linha e nenhum preço de outro mercado pode ser inventado.'] : []),
       '- NENHUMA sobreposição de texto sobre texto, borda ou qualquer elemento; nenhum texto vazando do card; contraste forte; decoração nunca atrás de logo, preço, validade ou link; números centralizados nos selos e medalhas.',
       '- Preços, descontos, mercados, quantidades e validades EXATAMENTE como listados abaixo: não inventar, não arredondar, não trocar nenhum número.',
       ...(items.some((r) => !r.valid) ? ['- Há item(ns) cujo folheto NÃO especifica data de vigência/validade: nesses cards escreva "validade não especificada no folheto" no lugar da data — nunca inventar validade.'] : []),
@@ -671,10 +808,11 @@ export function createInstagramStudio(ctx) {
       `[ ] Exatamente ${n} cards, na ordem, nenhum item a mais ou a menos.`,
       '[ ] Todos os preços, descontos, mercados, quantidades e validades verbatim, sem número inventado ou arredondado.',
       '[ ] Validade em todos os cards (ou "validade não especificada no folheto" onde indicado) e condição escrita onde houver preço condicionado.',
+      ...(items.some((r) => rivalLine(r)) ? ['[ ] Linhazinha de comparativo só nos cards indicados, bem menor que o preço em destaque, sem sobreposição e com os valores verbatim.'] : []),
       '[ ] Selo "IA" no canto superior direito de cada imagem de produto; nenhuma sobreposição; nada cortado.',
       '[ ] Rodapé completo e verbatim, com @pricelens.ai e tinyurl.com/pricelens-ai legíveis.',
       '',
-      'Contexto: o PriceLens.AI é um sistema em desenvolvimento (beta) que compara preços dos mercados de São Gotardo/MG com foco em economia real; agradecemos o apoio de quem usa e divulga. Não adicionar nenhum outro texto, preço, produto ou mercado além dos listados acima.',
+      'Contexto: o PriceLens.AI é um sistema em desenvolvimento (BETA) que compara preços dos mercados de São Gotardo/MG com foco em economia real; agradecemos o apoio de quem usa e divulga. Não adicionar nenhum outro texto, preço, produto ou mercado além dos listados acima.',
     ].join('\n')
   }
 
@@ -691,7 +829,7 @@ export function createInstagramStudio(ctx) {
     for (const o of offers) h = (h * 31 + String(o.id).length + Math.round((o.price || 0) * 100) + String(o.validUntil || '').length) >>> 0
     return [h, st.baseOffset, st.topCount, st.sortBy, st.criteria.join(','), st.fMinDiscount,
       st.fMinSaving, st.fCategory, st.fMarket, st.fMaxPrice, st.fValidityDays, st.fHistory,
-      st.fBrand, st.avoidRepeat].join('|')
+      st.fBrand, st.avoidRepeat, st.focusTheme].join('|')
   }
   function viewHTML() {
     const key = studioKey()
@@ -708,7 +846,7 @@ export function createInstagramStudio(ctx) {
     <p class="muted">Prompt do Top do <b>@pricelens.ai</b> a partir das ofertas reais cadastradas.
       Escolha o <b>critério</b> e o <b>mascote</b>, copie o <b>prompt pronto para o Gemini</b> e cole lá
       junto da imagem de referência aprovada — o Gemini gera a arte com os dados reais do critério escolhido.
-      Só você, admin, vê esta tela. Nada é publicado automaticamente.</p>
+      Só você, admin, vê esta tela. Nada é postado no Instagram automaticamente.</p>
     ${validCount === 0 ? `<div class="notice">Nenhuma oferta vigente hoje (${fmtDate(todayISO())}).
       Cadastre um folheto novo para montar o Top — sem inventar oferta.</div>` : ''}
     <div class="studio-grid">
@@ -736,7 +874,7 @@ export function createInstagramStudio(ctx) {
         <div class="card" style="margin-top:14px">
           <h3 style="margin-top:0">Itens deste Top (${items.length})</h3>
           ${items.length ? items.map((r, i) => `<p style="margin:.45em 0"><b>${i + 1}. ${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
-            — ${money(r.o.price)}${r.condition ? ` <span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''} <span class="muted small">${esc(marketName(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · ⚠️ validade não especificada no folheto'} · ${esc(r.why || '')} · score ${r.opp?.total ?? ''}/100</span></p>`).join('')
+            — ${money(r.o.price)}${r.condition ? ` <span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''} <span class="muted small">${esc(marketName(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · ⚠️ validade não especificada no folheto'} · ${esc(r.why || '')} · score ${r.opp?.total ?? ''}/100${rivalLine(r) ? `<br>⚔️ comparativo: ${esc(rivalLine(r))}` : ''}</span></p>`).join('')
           : '<p class="small muted">Nenhum item elegível nessa modalidade hoje — troque o critério ou cadastre folhetos novos.</p>'}
         </div>
         <div class="card" style="margin-top:14px">
@@ -748,6 +886,24 @@ export function createInstagramStudio(ctx) {
 
       <section class="studio-controls">
         <div class="card">
+          <h3 style="margin-top:0">0 · Tema do dia (um toque)</h3>
+          ${(() => { const plan = dayPlan(); return `<p class="small muted">Calendário da semana — hoje é <b>${plan.weekday}</b>: ${esc(plan.note)}.
+            Terça/quarta é dia de feira (hortifruti muda o critério); sábado, cesta; sexta, última oportunidade.</p>
+          <button class="btn narrow" data-studio-day-suggestion>✨ Usar a sugestão de ${plan.weekday}: ${esc(plan.preset.label)}</button>` })()}
+          <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">
+            ${THEME_PRESETS.map((x) => `<button class="chip ${st.focusTheme === x.theme && x.theme ? 'on' : ''}" data-studio-preset="${x.key}">${esc(x.label)}</button>`).join('')}
+          </div>
+          <label>Tema / foco (superficial mesmo: ex.: frutas, verduras e legumes · Dia do Hortifruti)</label>
+          <input id="studio-focus-theme" value="${esc(st.focusTheme)}" maxlength="60"
+            placeholder="Escreva o tema e saia do campo: título e foco se ajustam sozinhos">
+          <p class="small muted">Título automático com a quantidade real deste Top:
+            <b>${esc(st.customTitle.trim() || generatedHeadline(items).title)}</b><br>
+            Subtítulo: ${esc(st.customSubtitle.trim() || generatedHeadline(items).subtitle)} • atualizado em ${fmtDate(baseDate())}</p>
+          <button class="btn ghost narrow" id="studio-regen-title">🎲 Regerar título/cabeçalho</button>
+          <span class="small muted">Um toque num bloco pronto preenche tema, critério, mascote e título. Nada fica travado: dá para ajustar tudo abaixo.</span>
+        </div>
+
+        <div class="card" style="margin-top:14px">
           <h3 style="margin-top:0">1 · Critérios / editorias (checkboxes)</h3>
           <p class="small muted">Marque um ou vários: o Top combina os critérios marcados.
             Nenhum marcado = automático do dia. Se não houver itens bons o bastante,
@@ -806,10 +962,10 @@ export function createInstagramStudio(ctx) {
           <h3 style="margin-top:0">2 · Título, mascote, referência e rodapé</h3>
           <label>Título da arte (quase uma logo: fonte artística 3D no prompt)</label>
           <input id="studio-custom-title" value="${esc(st.customTitle)}" maxlength="60"
-            placeholder="Vazio = título do critério (ex.: TOP 10 OFERTAS)">
+            placeholder="Vazio = título automático do tema (com a quantidade real de ofertas)">
           <label>Subtítulo da faixa</label>
           <input id="studio-custom-subtitle" value="${esc(st.customSubtitle)}" maxlength="90"
-            placeholder="Vazio = subtítulo do critério + São Gotardo">
+            placeholder="Vazio = subtítulo automático do tema/critério">
           <label>Mascote do folheto</label>
           <div class="row" style="gap:6px">
             <button class="chip ${st.mascot === 'lupi' ? 'on' : ''}" data-studio-mascot="lupi">🔎 Lupi</button>
@@ -824,7 +980,7 @@ export function createInstagramStudio(ctx) {
           <label>Referência do formato do panfleto</label>
           <textarea id="studio-reference" rows="4" placeholder="Vazio = manter exatamente a imagem de referência anexada (Top aprovado, preto/dourado, cards em 2 colunas, medalhas, rodapé em faixa)">${esc(st.referenceFormat)}</textarea>
           <label>Rodapé (beta, Instagram/site, convite e apoio — uma linha por linha)</label>
-          <textarea id="studio-footer" rows="5" placeholder="Vazio = padrão: sistema em beta + apoio, @pricelens.ai • tinyurl.com/pricelens-ai, convite a entrar no site onde há mais ofertas e nota das imagens ilustrativas">${esc(st.footerText)}</textarea>
+          <textarea id="studio-footer" rows="5" placeholder="Vazio = padrão: sistema em fase BETA + apoio, @pricelens.ai • tinyurl.com/pricelens-ai, convite a entrar no site onde há mais ofertas e nota das imagens ilustrativas">${esc(st.footerText)}</textarea>
           <p class="small muted">As ofertas entram logo abaixo do título e do mascote, na ordem final,
             cada uma com o porquê e o score de oportunidade — sempre com número real do cadastro/histórico.</p>
         </div>
@@ -846,7 +1002,44 @@ export function createInstagramStudio(ctx) {
   const rerender = () => ctx.render()
   const refresh = () => { st.captionDirty = false; st.promptDirty = false; rerender() }
 
+  function applyPreset(preset) {
+    st.focusTheme = preset.theme || ''
+    st.criteria = [...(preset.criteria || [])]
+    st.topCriterion = activeCriteria()[0] || 'automatico'
+    st.mascot = preset.mascot || st.mascot
+    st.fCategory = preset.category || ''
+    st.titleVariant = 0
+    st.customTitle = ''
+    st.customSubtitle = ''
+    refresh()
+    toast(`Tema aplicado: ${preset.label} — título gerado com as ofertas reais ✨`)
+  }
   function bind() {
+    document.querySelectorAll('[data-studio-preset]').forEach((b) => {
+      b.onclick = () => {
+        const preset = THEME_PRESETS.find((x) => x.key === b.dataset.studioPreset)
+        if (preset) applyPreset(preset)
+      }
+    })
+    const dayBtn = document.querySelector('[data-studio-day-suggestion]')
+    if (dayBtn) dayBtn.onclick = () => applyPreset(dayPlan().preset)
+    const focusTheme = document.querySelector('#studio-focus-theme')
+    if (focusTheme) focusTheme.onchange = () => {
+      st.focusTheme = focusTheme.value
+      st.titleVariant = 0
+      st.customTitle = ''
+      st.customSubtitle = ''
+      refresh()
+    }
+    const regenTitle = document.querySelector('#studio-regen-title')
+    if (regenTitle) regenTitle.onclick = () => {
+      st.titleVariant += 1
+      const headline = generatedHeadline(top14Items())
+      st.customTitle = headline.title
+      st.customSubtitle = headline.subtitle
+      refresh()
+      toast('Novo título/cabeçalho gerado 🎲')
+    }
     document.querySelectorAll('[data-studio-base]').forEach((b) => {
       b.onclick = () => { st.baseOffset = Number(b.dataset.studioBase); refresh() }
     })
