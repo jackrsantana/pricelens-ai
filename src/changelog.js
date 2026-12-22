@@ -27,6 +27,15 @@ export const CHANGELOG = [
     desc: 'A animação de abertura foi refeita sem a fase de zoom que cortava a etiqueta, os pés e o cabo da lupa: o Lupi aparece inteiro, maior, dentro da moldura com borda e respiro. Os mascotes animados da Dashboard também cresceram, mantendo a moldura e sem caixa preta.',
   },
   {
+    id: 'acabamento-mobile-estudio-2026-12-22',
+    audience: 'admin',
+    at: '2026-12-22T20:10:00-03:00',
+    when: '22/12 · 20:10',
+    icon: '📱',
+    title: 'Acabamento no celular: barra inferior, data/hora e Sugerir texto',
+    desc: 'Correções da verificação real no celular. A navegação inferior agora cabe inteira na largura (rótulos curtos, sem rolar nem cortar à esquerda) e o conteúdo ganhou respiro para não ficar sob ela. Data e horário do Estúdio ficaram legíveis no tema escuro (color-scheme dark, texto claro e ícone dourado) e ganharam largura de verdade, com o botão Sugerir texto abaixo do campo. Título e subtítulo viraram caixas com quebra de linha, sem corte horizontal. A moldura do mascote assumiu o mesmo preto do fundo embutido da animação, então o quadrado preto some dentro do card, sem corte nem zoom. O botão Sugerir texto agora sempre troca o texto já no primeiro clique, nos 5 campos. A abertura ficou mais direta: perfil e dados carregam em paralelo, push não segura a tela e Novidades abre sem espera artificial (a tela de carregamento continua só enquanto sessão e dados reais chegam).',
+  },
+  {
     id: 'estudio-minimalista-performance-2026-12-22',
     audience: 'admin',
     at: '2026-12-22T19:55:00-03:00',

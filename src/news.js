@@ -133,13 +133,11 @@ export function createNews({ getSb, getUser, isAdmin, esc, userName, onSeen }) {
       if (!sentinel || loadingMore || shown >= items.length) return
       loadingMore = true
       sentinel.innerHTML = `${newsAnim(mascots[shown % mascots.length])}<span>Buscando novidades mais antigas… ${shown} de ${items.length}</span>`
-      setTimeout(() => {
-        shown = Math.min(items.length, shown + NEWS_BATCH)
-        list.innerHTML = itemsHTML(items.slice(0, shown)) +
-          (shown < items.length ? '<div class="news-more" data-news-more role="status"></div>' : '')
-        loadingMore = false
-        observe()
-      }, 900)
+      shown = Math.min(items.length, shown + NEWS_BATCH)
+      list.innerHTML = itemsHTML(items.slice(0, shown)) +
+        (shown < items.length ? '<div class="news-more" data-news-more role="status"></div>' : '')
+      loadingMore = false
+      observe()
     }
     let observer = null
     const observe = () => {
@@ -163,14 +161,15 @@ export function createNews({ getSb, getUser, isAdmin, esc, userName, onSeen }) {
     const seenAt = await readSeenAt(user)
     const unseen = visibleItems().filter((item) => item.at > seenAt)
     if (!unseen.length) return
-    // Não atropela o carregamento central nem outro modal aberto.
+    // Não atropela o carregamento central nem outro modal aberto, mas sem
+    // espera artificial: abre assim que a tela estiver livre.
     const wait = () => {
       if (document.querySelector('.loading-overlay, .history-modal, .celebrate-overlay')) {
-        setTimeout(wait, 600); return
+        setTimeout(wait, 300); return
       }
       if (getUser()?.id === user.id) open(unseen.slice(0, Math.max(MAX_AUTO_ITEMS, unseen.length)))
     }
-    setTimeout(wait, 700)
+    wait()
   }
 
   // Acesso manual para rever (Minha conta → Novidades): tudo que a

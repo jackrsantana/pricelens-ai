@@ -755,10 +755,24 @@ export function createInstagramStudio(ctx) {
   // ---------- "Sugerir texto" isolado por campo ----------
   // Sugestões locais determinísticas (sem backend novo): cada botão gira
   // só o seu campo, usando categoria/quantidade reais da seleção.
-  function suggest(field, items) {
+  function suggest(field, items, current = '') {
     const n = items.length, cat = st.themeSel
-    const i = (st.suggestIdx[field] = (st.suggestIdx[field] || 0) + 1) - 1
-    const pick = (arr) => arr[i % arr.length]
+    // Cada clique entrega sugestão DIFERENTE da vigente no campo (inclui o
+    // placeholder visível quando o campo está vazio): sem isso o 1º clique
+    // repetia o texto já mostrado e parecia que o botão não fez nada.
+    const normCmp = (v) => String(v || '').trim().toLowerCase()
+    const pick = (arr) => {
+      const start = st.suggestIdx[field] || 0
+      for (let k = 0; k < arr.length; k++) {
+        const cand = arr[(start + k) % arr.length]
+        if (normCmp(cand) !== normCmp(current)) {
+          st.suggestIdx[field] = start + k + 1
+          return cand
+        }
+      }
+      st.suggestIdx[field] = start + 1
+      return arr[start % arr.length]
+    }
     if (field === 'title') return pick([
       `${cat.toUpperCase()}: ${n} OFERTAS PRA ECONOMIZAR`,
       `TOP ${n} · ${cat.toUpperCase()} EM SÃO GOTARDO`,
@@ -1005,12 +1019,12 @@ export function createInstagramStudio(ctx) {
             <select id="studio-theme">${THEME_CATEGORIES.map((c) =>
               `<option ${st.themeSel === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
           <div class="studio-field"><label>Título da oferta</label>
-            <div class="row"><input id="studio-custom-title" value="${esc(st.customTitle)}" maxlength="60"
-              placeholder="${esc(suggestPreviewTitle(items))}">${suggestBtn('title')}</div></div>
+            <div class="row"><textarea id="studio-custom-title" rows="2" maxlength="60"
+              placeholder="${esc(suggestPreviewTitle(items))}">${esc(st.customTitle)}</textarea>${suggestBtn('title')}</div></div>
           <div class="studio-field"><label>Subtítulo / chamada</label>
-            <div class="row"><input id="studio-custom-subtitle" value="${esc(st.customSubtitle)}" maxlength="90"
-              placeholder="${esc(st.themeSel)} conferido nos folhetos vigentes">${suggestBtn('subtitle')}</div></div>
-          <div class="row">
+            <div class="row"><textarea id="studio-custom-subtitle" rows="2" maxlength="90"
+              placeholder="${esc(st.themeSel)} conferido nos folhetos vigentes">${esc(st.customSubtitle)}</textarea>${suggestBtn('subtitle')}</div></div>
+          <div class="studio-datetime">
             <div class="studio-field"><label>Data</label>
               <div class="row"><input id="studio-date" type="date" value="${esc(baseDate())}">${suggestBtn('date')}</div></div>
             <div class="studio-field"><label>Horário</label>
@@ -1133,7 +1147,15 @@ export function createInstagramStudio(ctx) {
     document.querySelectorAll('[data-studio-suggest]').forEach((b) => {
       b.onclick = () => {
         const field = b.dataset.studioSuggest
-        const value = suggest(field, currentItems())
+        const items = currentItems()
+        // Valor vigente visível (campo vazio = placeholder/valor efetivo).
+        const current = {
+          title: st.customTitle.trim() || suggestPreviewTitle(items),
+          subtitle: st.customSubtitle.trim() || `${st.themeSel} conferido nos folhetos vigentes`,
+          footer: st.footerText.trim(),
+          date: baseDate(), time: artTime(),
+        }[field] || ''
+        const value = suggest(field, items, current)
         if (field === 'title') st.customTitle = value
         else if (field === 'subtitle') st.customSubtitle = value
         else if (field === 'footer') st.footerText = value

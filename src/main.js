@@ -538,10 +538,14 @@ let view = 'landing'
 let ui = { q: '', offersQ: '', offersMarket: '', offersSort: 'economia', onlyValid: true, offersMode: 'grade',
   bestQ: '', bestCat: '', bestMarket: '', bestSort: 'pct', bestCount: 0, bestLimit: 24, offersLimit: 30, onlyDiscount: false, flyerQ: '', flyerMarket: '', newTab: 'foto',
   marketFilter: '', listQ: '', authTab: 'google', authMode: 'entrar', people: 2, recipeMode: 'contendo', noBeefFish: true }
+// 4º item = rótulo curto da barra inferior mobile (9 itens do admin
+// precisam caber na largura do celular sem rolar nem cortar).
 const NAV = [
-  ['inicio', 'inicio', 'Dashboard'], ['melhores', 'trofeu', 'Melhores'], ['ofertas', 'etiqueta', 'Ofertas'],
-  ['folhetos', 'camera', 'Folhetos'], ['mercados', 'loja', 'Merc.'], ['lista', 'lista', 'Lista'],
-  ['ceia', 'ceia', 'Ceia'], ['estudio', 'instagram', 'Insta'], ['novo', 'mais', 'Novo'],
+  ['inicio', 'inicio', 'Dashboard', 'Início'], ['melhores', 'trofeu', 'Melhores', 'Top'],
+  ['ofertas', 'etiqueta', 'Ofertas', 'Ofertas'], ['folhetos', 'camera', 'Folhetos', 'Folhetos'],
+  ['mercados', 'loja', 'Merc.', 'Merc.'], ['lista', 'lista', 'Lista', 'Lista'],
+  ['ceia', 'ceia', 'Ceia', 'Ceia'], ['estudio', 'instagram', 'Insta', 'Insta'],
+  ['novo', 'mais', 'Novo', 'Novo'],
 ]
 // Visitante (sem login): acesso extremamente restrito para induzir o
 // cadastro — só Dashboard resumido com poucas ofertas em destaque e a
@@ -1528,22 +1532,14 @@ function sidebar() {
 function nav() {
   const extra = isVisitor()
     ? `<button data-go="conta" aria-current="${view === 'conta' ? 'page' : 'false'}" class="${view === 'conta' ? 'on' : ''}">
-      <span class="ic">${icon('usuario')}</span>Entrar</button>` : ''
-  return `<nav class="bottom" aria-label="Navegação principal">${visibleNav().map(([v, ic, label]) =>
-    `<button data-go="${v}" aria-current="${view === v ? 'page' : 'false'}" class="${view === v ? 'on' : ''} ${v === 'novo' ? 'plus' : ''}">
-      <span class="ic">${icon(ic)}</span>${label}</button>`).join('')}${extra}</nav>`
+      <span class="ic">${icon('usuario')}</span><span class="nav-label">Entrar</span></button>` : ''
+  return `<nav class="bottom" aria-label="Navegação principal">${visibleNav().map(([v, ic, label, short]) =>
+    `<button data-go="${v}" aria-label="${label}" aria-current="${view === v ? 'page' : 'false'}" class="${view === v ? 'on' : ''} ${v === 'novo' ? 'plus' : ''}">
+      <span class="ic">${icon(ic)}</span><span class="nav-label">${short || label}</span></button>`).join('')}${extra}</nav>`
 }
-// Barra inferior mobile rolável: traz o item ativo para o centro da barrinha
-// (sem rolar a página) quando ele estiver fora da área visível dela.
-function centerActiveNav() {
-  const bar = document.querySelector('nav.bottom')
-  const active = bar?.querySelector('button.on')
-  if (!bar || !active || window.innerWidth >= 900) return
-  const target = active.offsetLeft - (bar.clientWidth - active.offsetWidth) / 2
-  if (Math.abs(bar.scrollLeft - target) > 4) {
-    bar.scrollTo({ left: Math.max(0, target), behavior: 'smooth' })
-  }
-}
+// Barra inferior mobile: todos os itens cabem na largura (flex igual,
+// rótulo curto), sem rolagem lateral nem item cortado à esquerda.
+function centerActiveNav() { /* nada a centralizar: a barra não rola mais */ }
 function emptyBox(title, text, btnLabel, target, mascot) {
   const showBtn = btnLabel && (target !== 'novo' || isAdmin())
   return `<div class="card empty">${mascot ? (mascot.startsWith('anim:') ? mascotAnim(mascot.slice(5), 'empty-mascot') : `<img class="empty-mascot" src="${mascot}" alt="">`) : ''}<h3>${title}</h3><p class="muted">${text}</p>
@@ -4134,12 +4130,7 @@ let sb = null, currentUser = null, currentRole = null, supaError = '', authReady
 // Antes, authReady liberava o Dashboard com dados locais e cada chegada
 // (perfil, ofertas, contadores, apoiadores) redesenhava a página na frente
 // do usuário. Mínimo de exibição igual ao loading de troca de telas.
-let dataReady = false
-const bootStartedAt = Date.now()
-const bootMinWait = async () => {
-  const wait = LOADING_MIN_MS() - (Date.now() - bootStartedAt)
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait))
-}
+let dataReady = false // splash só enquanto sessão/perfil/dados reais carregam
 // PWA instalável + push + avisos (permissão só ao tocar em ativar).
 const pwa = createPwa({ getSb: () => sb, getUser: () => currentUser, getView: () => view, toast, render: () => render(), esc })
 // Dispara o motor de avisos no servidor (dedupe lá evita spam).
@@ -4187,10 +4178,9 @@ async function initSupabase() {
     const { data } = await sb.auth.getSession()
     currentUser = data.session?.user || null
     authReady = true
-    // Sem render intermediário: perfil, dados, contadores do admin e o
-    // contador de apoiadores chegam com a abertura ainda na tela.
-    await loadProfile()
-    await loadRemote()
+    // Sem render intermediário: perfil e dados em paralelo com a abertura
+    // na tela (splash = carregamento real, sem espera artificial).
+    await Promise.all([loadProfile(), loadRemote()])
     dataReady = true
     // Contadores/apoiadores não bloqueiam a primeira tela.
     preloadSupportSummary(); loadAdminCounts()
@@ -5315,8 +5305,13 @@ bindReview = function () {
     await load()
     render()
     await initSupabase()
-    await pwa.refresh()
-    render()
+    // Push/notificações não seguram a abertura nem o diálogo de Novidades:
+    // atualiza em segundo plano e só redesenha se ninguém estiver digitando.
+    pwa.refresh().then(() => {
+      const tag = document.activeElement?.tagName
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT'
+        && !document.querySelector('.news-overlay, .history-modal')) render()
+    }).catch(() => {})
     // Volta do checkout da assinatura no Mercado Pago (?apoio=assinatura):
     // abre o apoio já reconciliando o status com o Mercado Pago.
     if (new URLSearchParams(location.search).get('apoio') === 'assinatura') {
