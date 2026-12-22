@@ -141,8 +141,11 @@ function normalizeValidity(iso, refISO) {
 // entrou com createdAt/validFrom em 2027 e parecia vigente).
 function unFutureDate(iso) {
   let d = dateOnly(iso); if (!d) return iso || ''
-  const today = todayISO()
-  for (let i = 0; i < 4 && d > today; i++) {
+  // Só desce se estiver longe no futuro (>45 dias): folheto de amanhã ou
+  // da semana que vem é legítimo e não pode virar ano passado.
+  const limit = new Date(Date.parse(todayISO() + 'T12:00:00Z') + 45 * 864e5)
+    .toISOString().slice(0, 10)
+  for (let i = 0; i < 4 && d > limit; i++) {
     const [y, m, dd] = d.split('-')
     d = `${Number(y) - 1}-${m}-${dd}`
   }
@@ -218,8 +221,18 @@ function historyRecords() {
   const key = `${S.offers.length}|${(S.priceHistory || []).length}|${S.offers[0]?.id || ''}|${S.offers[S.offers.length - 1]?.id || ''}`
   if (_histCache && _histKey === key) return _histCache
   _histKey = key; _verdictCache = new Map()
-  const rows = [...(S.priceHistory || [])]
-  const seen = new Set(rows.map((h) => `${h.offerId || ''}|${h.price}|${dateOnly(h.recordedAt)}|${h.marketId || ''}`))
+  // Repara registros com data futura implausível (lote histórico salvo
+  // com ano seguinte) e deduplica: a mesma oferta/preço/dia/mercado
+  // conta uma vez só como evidência.
+  const seen = new Set()
+  const rows = []
+  for (const h0 of (S.priceHistory || [])) {
+    const h = { ...h0, recordedAt: unFutureDateTime(h0.recordedAt),
+      validFrom: unFutureDate(h0.validFrom) }
+    const k = `${h.offerId || ''}|${h.price}|${dateOnly(h.recordedAt)}|${h.marketId || ''}`
+    if (seen.has(k)) continue
+    seen.add(k); rows.push(h)
+  }
   // Reserva local (sem Supabase / antes da 1ª sincronização): a oferta atual
   // também é um registro de preço, sem duplicar o que já veio do banco.
   for (const o of S.offers) {

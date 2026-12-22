@@ -3,10 +3,9 @@
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
 
-- **Última conta que trabalhou:** pricelens (pricelens.ai@gmail.com, a
-  principal) — regra do refrigerante, reconciliada com os commits
-  [pessoal] da mesma noite (histórico do Dalila + Fase 1 da
-  inteligência econômica, preservados abaixo).
+- **Última conta que trabalhou:** pessoal (jack.rsantana@gmail.com, a
+  reserva) — correção de datas reconciliada sobre o commit [pricelens]
+  da regra do refrigerante da mesma noite (preservada abaixo).
 - **Quando:** 2026-12-21 à noite
 - **O que mudou:** importação histórica de folheto. `normalizeValidity`
   só sobe o ano (ano lido errado pela IA) se o resultado ficar até 45
@@ -36,6 +35,13 @@ Quem subir código atualiza este arquivo no mesmo push.
   `insightsSummary()` (IA) incluem esses números. Sem tabela nova:
   usa `price_history` + ofertas. Próximas fases combinadas: cesta
   comparativa, calendário editorial, Estúdio consumindo a inteligência.
+- **Correção 22h (pessoal):** unFutureDate descia qualquer data futura
+  e jogou a Terça Verde Dalila de 22/12/2026 para 2025; agora só desce
+  >45 dias. price_history do lote 1 ficou com valid_from/recorded em
+  2027 e duplicatas: historyRecords repara e deduplica na leitura.
+  Pendente corrigir na base a Terça Verde 22/12 (flyer 5e974af1aaad +
+  20 ofertas) de volta para 2026. Lote 2 do Dalila importado: 7
+  folhetos, 141 ofertas/recortes, aviso histórico em todos.
 - **Teste pendente de Jackson:** abrir a Dashboard logado e conferir a
   seção Inteligência econômica com os dados reais (a série do Dalila
   ainda está sendo importada em lotes; lote 1 = 107 ofertas).
