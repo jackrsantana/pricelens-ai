@@ -1683,6 +1683,108 @@ function dashboardChartsHTML(valid, comp, wins, catSaving, byCat) {
   </div>`
 }
 
+
+// ---------- inteligência econômica (Fase 1) ----------
+// Análise determinística do histórico: cada produto é comparado com ele
+// mesmo no mesmo mercado (mediana, mínima, recorrência do preço
+// promocional) antes de qualquer conclusão. Sem base (>= 3 registros
+// anteriores no mesmo mercado), classifica como histórico insuficiente e
+// não acusa nada. A IA só interpreta estes números, nunca os inventa.
+function economicIntel() {
+  const valid = S.offers.filter(isValid)
+  const hist = historyRecords()
+  const byKeyMarket = new Map()
+  for (const h of hist) {
+    const k = `${groupKey(h)}|${h.marketId || ''}`
+    if (!byKeyMarket.has(k)) byKeyMarket.set(k, [])
+    byKeyMarket.get(k).push(h)
+  }
+  const rows = valid.map((o) => {
+    const prior = (byKeyMarket.get(`${groupKey(o)}|${o.marketId}`) || [])
+      .filter((h) => !(h.offerId && h.offerId === o.id && Number(h.price) === Number(o.price)))
+    const prices = prior.map((h) => Number(h.price)).filter((v) => v > 0)
+    const median = medianOf(prices)
+    const minPrior = prices.length ? Math.min(...prices) : 0
+    const recurrence = prices.length
+      ? prices.filter((v) => Math.abs(v - o.price) <= o.price * 0.05).length / prices.length : 0
+    const vsMedianPct = median ? ((median - o.price) / median) * 100 : 0
+    const announced = discountPct(o)
+    let cls = 'Histórico insuficiente'
+    if (prices.length >= 3) {
+      if (o.price < minPrior * 0.999) cls = 'Nova mínima histórica'
+      else if (announced >= 10 && recurrence >= 0.5 && o.price >= median * 0.95) cls = 'Promoção recorrente'
+      else if (o.price <= median * 0.9) cls = 'Abaixo do habitual'
+      else if (o.price <= median * 1.05) cls = 'Preço habitual'
+      else cls = 'Acima do habitual'
+    }
+    return { o, prior: prices.length, median, minPrior, recurrence, vsMedianPct, announced, cls }
+  })
+  const counts = {}
+  rows.forEach((r) => { counts[r.cls] = (counts[r.cls] || 0) + 1 })
+  const drops = rows.filter((r) => r.prior >= 3 && r.vsMedianPct >= 5)
+    .sort((a, b) => b.vsMedianPct - a.vsMedianPct).slice(0, 8)
+  const recurring = rows.filter((r) => r.cls === 'Promoção recorrente')
+    .sort((a, b) => b.recurrence - a.recurrence || b.announced - a.announced).slice(0, 8)
+  const recurringByMarket = {}
+  rows.filter((r) => r.cls === 'Promoção recorrente')
+    .forEach((r) => { const m = marketName(r.o.marketId); recurringByMarket[m] = (recurringByMarket[m] || 0) + 1 })
+  const months = {}
+  hist.forEach((h) => { const d = dateOnly(h.recordedAt); if (d) months[d.slice(0, 7)] = (months[d.slice(0, 7)] || 0) + 1 })
+  const monthData = Object.entries(months).sort().slice(-8)
+    .map(([m, v]) => ({ label: `${m.slice(5)}/${m.slice(2, 4)}`, value: v }))
+  const tracked = new Set(hist.map((h) => groupKey(h))).size
+  return { rows, counts, drops, recurring, recurringByMarket, monthData,
+    records: hist.length, tracked,
+    opportunities: (counts['Nova mínima histórica'] || 0) + (counts['Abaixo do habitual'] || 0) }
+}
+function economicIntelHTML() {
+  const e = economicIntel()
+  const order = ['Nova mínima histórica', 'Abaixo do habitual', 'Preço habitual',
+    'Promoção recorrente', 'Acima do habitual', 'Histórico insuficiente']
+  const classData = order.filter((c) => e.counts[c]).map((c) => ({ label: c, value: e.counts[c] }))
+  const recMarketData = Object.entries(e.recurringByMarket).sort((a, b) => b[1] - a[1])
+    .map(([label, value]) => ({ label, value }))
+  const rowHTML = (r, right) => `
+    <button class="dash-row" data-history="${r.o.id}"><div class="row">
+      <span><b>${esc(r.o.product)}</b> ${r.o.qty}${esc(r.o.unit)}
+      <span class="muted small">${esc(marketName(r.o.marketId))}</span><br>
+      <span class="small"><b class="price" style="font-size:1rem">${money(r.o.price)}</b>
+      <span class="muted">mediana no mercado ${money(r.median)} · ${r.prior} registro(s) anterior(es)</span></span></span>
+      <span class="narrow" style="font-weight:800">${right}</span>
+    </div></button>`
+  return `<section class="dash-sec"><h2>🧠 Inteligência econômica</h2>
+  <p class="muted small">Cada oferta vigente comparada com o histórico dela mesma no mesmo mercado — é assim que a gente separa desconto de verdade de promoção que vive se repetindo. Sem histórico suficiente, o sistema diz que não sabe, em vez de chutar.</p>
+  <div class="grid kpis">
+    <div class="card kpi"><span class="lbl">Registros de preço</span><span class="num">${e.records}</span>
+      <span class="lbl">${e.tracked} produto(s) acompanhado(s) no histórico</span></div>
+    <div class="card kpi"><span class="lbl">Oportunidades reais</span><span class="num">${e.opportunities}</span>
+      <span class="lbl">nova mínima ou abaixo do habitual, com base histórica</span></div>
+    <div class="card kpi"><span class="lbl">Promoções recorrentes</span><span class="num">${e.counts['Promoção recorrente'] || 0}</span>
+      <span class="lbl">desconto anunciado, mas preço igual ao habitual do mercado</span></div>
+    <div class="card kpi"><span class="lbl">Sem base ainda</span><span class="num">${e.counts['Histórico insuficiente'] || 0}</span>
+      <span class="lbl">oferta(s) com menos de 3 registros anteriores no mercado</span></div>
+  </div>
+  <div class="dash-charts">
+    ${chartCard('🎯 Classificação das ofertas vigentes', 'Contra o histórico do próprio mercado: oportunidade, habitual ou promoção recorrente.',
+      classData.length ? chartDonut(classData) : chartEmpty('Sem ofertas vigentes para classificar ainda.'))}
+    ${chartCard('🗂️ Registros de preço por mês', 'A base que alimenta a análise — folheto antigo importado entra no mês da vigência dele.',
+      e.monthData.length ? chartBars(e.monthData) : chartEmpty('Nenhum registro de preço ainda.'))}
+    ${chartCard('🔁 Promoções recorrentes por mercado', 'Onde o “desconto” mais se repete no mesmo preço habitual.',
+      recMarketData.length ? chartHBars(recMarketData, (v) => `${v} oferta(s)`)
+        : chartEmpty('Nenhuma promoção recorrente detectada com base suficiente — ou ainda falta histórico para afirmar.'))}
+  </div>
+  <div class="dash-grid">
+    ${e.drops.length ? `<section class="dash-sec"><h2>📉 Quedas reais contra o habitual</h2>
+    <div class="card">${e.drops.map((r) => rowHTML(r,
+      `<span style="color:var(--green)">−${r.vsMedianPct.toFixed(0)}% vs mediana</span>`)).join('')}
+      <p class="small muted">Toque num produto para ver a evolução completa do preço.</p></div></section>` : ''}
+    ${e.recurring.length ? `<section class="dash-sec"><h2>🔁 Promoção que vive se repetindo</h2>
+    <div class="card">${e.recurring.map((r) => rowHTML(r,
+      `<span style="color:var(--orange,#ff7a1a)">−${r.announced.toFixed(0)}% anunciado · ${(r.recurrence * 100).toFixed(0)}% das vezes neste preço</span>`)).join('')}
+      <p class="small muted">Não é acusação: é o histórico mostrando que o preço atual é o habitual daquele mercado, mesmo com desconto no folheto. Compare pelo preço, não pelo percentual.</p></div></section>` : ''}
+  </div></section>`
+}
+
 function vInicioVisitante() {
   const valid = S.offers.filter(isValid)
   const comp = comparedGroups()
@@ -1743,6 +1845,9 @@ function insights() {
   if (leader && leader[1] > 0) out.push(`O <b>${esc(marketName(leader[0]))}</b> é o mais barato em ${leader[1]} produto(s) comparado(s) — vale começar a lista por ele.`)
   const expiring = S.offers.filter((o) => isValid(o) && o.validUntil && o.validUntil <= addDays(3))
   if (expiring.length) out.push(`${expiring.length} oferta(s) vencem em até 3 dias. Aproveite enquanto estão vigentes.`)
+  const intel = economicIntel()
+  if (intel.opportunities) out.push(`<b>${intel.opportunities} oportunidade(s) real(is)</b> contra o histórico do próprio mercado: nova mínima ou preço abaixo do habitual, com base de registros anteriores.`)
+  if (intel.counts['Promoção recorrente']) out.push(`<b>${intel.counts['Promoção recorrente']} promoção(ões) recorrente(s)</b>: desconto anunciado, mas o preço é o habitual daquele mercado na maioria dos registros. Compare pelo preço, não pelo percentual.`)
   const expired = S.offers.filter((o) => !isValid(o)).length
   if (expired) out.push(`${expired} oferta(s) já venceram e saíram das contas do comparativo.`)
   if (!out.length) out.push('Quando houver folhetos de pelo menos dois mercados, os insights de economia aparecem aqui, calculados só com os preços cadastrados — sem número inventado.')
@@ -1785,6 +1890,17 @@ function insightsSummary() {
       preco: o.price, vence: normalizeValidity(o.validUntil, o.createdAt) })),
     maisBaratas: dedupeOffers([...valid].sort((a, b) => a.price - b.price)).slice(0, 15).map((o) => ({
       produto: `${o.product} ${o.qty}${o.unit}`, mercado: marketName(o.marketId), preco: o.price })),
+    inteligenciaEconomica: (() => { const e = economicIntel(); return {
+      registrosHistoricos: e.records, produtosAcompanhados: e.tracked,
+      classificacao: e.counts,
+      quedasReais: e.drops.map((r) => ({ produto: `${r.o.product} ${r.o.qty}${r.o.unit}`,
+        mercado: marketName(r.o.marketId), preco: r.o.price, medianaNoMercado: Number(r.median.toFixed(2)),
+        quedaVsMedianaPct: Number(r.vsMedianPct.toFixed(1)), registrosAnteriores: r.prior, classe: r.cls })),
+      promocoesRecorrentes: e.recurring.map((r) => ({ produto: `${r.o.product} ${r.o.qty}${r.o.unit}`,
+        mercado: marketName(r.o.marketId), preco: r.o.price, descontoAnunciadoPct: Number(r.announced.toFixed(1)),
+        medianaNoMercado: Number(r.median.toFixed(2)), recorrenciaPct: Number((r.recurrence * 100).toFixed(0)),
+        registrosAnteriores: r.prior })),
+    } })(),
   }
 }
 const hashStr = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) >>> 0; return h.toString(36) }
@@ -1914,6 +2030,8 @@ function vInicio() {
 
 
   ${dashboardChartsHTML(valid, comp, wins, catSaving, byCat)}
+
+  ${economicIntelHTML()}
 
   <div class="dash-grid">
   ${(() => { const deals = dedupeOffers(valid.filter((o) => discountPct(o) >= 1 || realDiscountPct(o) >= 5)

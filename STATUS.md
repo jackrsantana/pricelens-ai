@@ -4,8 +4,8 @@ Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
 
 - **Última conta que trabalhou:** pessoal (jack.rsantana@gmail.com, a
-  reserva) — Jackson chamou para assumir, ajustar o histórico e
-  importar a série de panfletos antigos do Dalila.
+  reserva) — Jackson chamou para assumir: histórico do Dalila e Fase 1
+  da inteligência econômica na Dashboard.
 - **Quando:** 2026-12-21 à noite
 - **O que mudou:** importação histórica de folheto. `normalizeValidity`
   só sobe o ano (ano lido errado pela IA) se o resultado ficar até 45
@@ -22,8 +22,22 @@ Quem subir código atualiza este arquivo no mesmo push.
   createdAt/validFrom futuros ao carregar (sincronia do admin grava o
   reparo). Novidade admin no changelog.
 - **Arquivos tocados:** `src/main.js`, `src/changelog.js`, `STATUS.md`
-- **Teste pendente de Jackson:** importar um folheto antigo e conferir
-  que ele aparece vencido/histórico, fora das ofertas vigentes.
+- **Fase 1 inteligência econômica (mesma noite):** seção nova na
+  Dashboard (logado) com `economicIntel()` determinístico em
+  `src/main.js`: classificação de cada oferta vigente contra o
+  histórico do próprio mercado (nova mínima, abaixo do habitual,
+  habitual, promoção recorrente = desconto anunciado >=10% com >=50%
+  dos registros anteriores na faixa do preço atual e preço >=95% da
+  mediana, acima do habitual, histórico insuficiente <3 registros),
+  KPIs, donut de classificação, registros por mês, recorrentes por
+  mercado, listas de quedas reais e promoções recorrentes com
+  evidência e toque para o gráfico do produto. Insights locais e
+  `insightsSummary()` (IA) incluem esses números. Sem tabela nova:
+  usa `price_history` + ofertas. Próximas fases combinadas: cesta
+  comparativa, calendário editorial, Estúdio consumindo a inteligência.
+- **Teste pendente de Jackson:** abrir a Dashboard logado e conferir a
+  seção Inteligência econômica com os dados reais (a série do Dalila
+  ainda está sendo importada em lotes; lote 1 = 107 ofertas).
 - **Observação:** a revisão individual da fila (`openQueueReview`)
   não carrega o `source_url` para o folheto publicado — só o lote
   carrega. Não mexido; avaliar se vale igualar.

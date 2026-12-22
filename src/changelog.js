@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'inteligencia-economica-2026-12-21',
+    audience: 'todos',
+    at: '2026-12-21T21:40:00-03:00',
+    when: '21/12 · à noite',
+    icon: '🧠',
+    title: 'Inteligência econômica na Dashboard',
+    desc: 'Nova seção na Dashboard que compara cada oferta vigente com o histórico dela mesma no mesmo mercado: KPIs de registros, oportunidades reais e promoções recorrentes, gráfico de classificação das ofertas, registros de preço por mês, promoções recorrentes por mercado, lista de quedas reais contra a mediana habitual e lista de promoções que vivem se repetindo no mesmo preço, sempre com a evidência (mediana e número de registros). Sem histórico suficiente, o sistema classifica como histórico insuficiente em vez de chutar. Os insights da Olívia e o resumo enviado à IA passaram a usar esses números calculados.',
+  },
+  {
     id: 'folheto-historico-2026-12-21',
     audience: 'admin',
     at: '2026-12-21T21:22:00-03:00',
