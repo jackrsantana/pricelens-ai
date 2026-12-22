@@ -13,7 +13,7 @@ const isValidOffer = (o) => !o.valid_until || String(o.valid_until).slice(0, 10)
 function wishMatchesOffer(w, o) {
   if (!isValidOffer(o)) return false
   const term = canonicalProduct(w.term)
-  if (!term || !canonicalProduct(o.product, o.brand).includes(term)) return false
+  if (!term || !canonicalProduct(o.product, o.brand, o.qty, o.unit).includes(term)) return false
   if (w.qty) {
     const a = canonicalQty(w.qty, w.unit || 'un')
     const b = canonicalQty(o.qty, o.unit)

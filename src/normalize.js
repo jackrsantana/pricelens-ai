@@ -78,18 +78,42 @@ export function splitBrand(rawProduct, rawBrand = '') {
 }
 
 // Nome canônico do tipo de produto (sem marca, sem sabor de bebida, sem ruído).
-export function canonicalProduct(rawProduct, rawBrand = '') {
-  let { product } = splitBrand(rawProduct, rawBrand)
+// Fruta/hortifruti com nome de sabor (uva, cereja, manga, abacaxi...) NÃO
+// vira refrigerante só pelo sabor (correção 21/12: ABC Hortifruti teve
+// cereja/manga/uva/abacaxi renomeados). Só é refrigerante com contexto de
+// bebida: palavra refrigerante/refri, marca de refrigerante conhecida, ou
+// sabor sozinho acompanhado de volume de bebida (2L, 1,5L, 600ml, lata,
+// garrafa PET). Peso (g/kg) ou unidade = fruta/item original. Suco é suco.
+const SODA_BRANDS = ['pepsi', 'coca cola', 'coca-cola', 'fanta', 'sprite',
+  'kuat', 'sukita', 'dolly', 'schweppes', 'antarctica', 'guarana antarctica']
+const UNIT_WORDS = new Set(['kg', 'g', 'gr', 'grama', 'gramas', 'ml', 'l',
+  'litro', 'litros', 'unidade', 'unidades', 'un'])
+export function canonicalProduct(rawProduct, rawBrand = '', qty = null, unit = '') {
+  let { product, brand } = splitBrand(rawProduct, rawBrand)
+  const rawNorm = norm(rawProduct)
   product = product.replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
   let words = product.split(' ').filter(Boolean)
+    .filter((w) => !/^\d+(?:[.,]\d+)?(kg|g|gr|ml|l|lt|un)?$/.test(w) && !UNIT_WORDS.has(w))
+  if (words.includes('suco')) {
+    return words.filter((w) => !STOP.has(w)).join(' ') || 'suco'
+  }
   const generic = GENERIC_TYPES.find((t) => words.includes(t))
   if (generic) return generic
-  // "guarana antarctica" sem a palavra refrigerante: a marca saiu e sobrou o sabor
-  if (words.length === 1 && FLAVOR_WORDS.includes(words[0])) return 'refrigerante'
+  const sodaBrand = SODA_BRANDS.includes(norm(brand))
+  const u = norm(unit).replace(/\.$/, '')
+  const beverageVolume = ['l', 'lt', 'litro', 'litros', 'ml'].includes(u)
+    || /\b\d+(?:[.,]\d+)?\s*(l|lt|litros?|ml)\b/.test(rawNorm)
+    || /\b(lata|garrafa|pet)\b/.test(rawNorm)
+  const solidQty = ['kg', 'g', 'gr', 'grama', 'gramas', 'un', 'unidade', 'unidades'].includes(u)
+    || /\b\d+(?:[.,]\d+)?\s*(kg|g|gr)\b/.test(rawNorm)
+  // Sabor sozinho + contexto de bebida ("Guaraná 2L"): refrigerante.
+  // Sabor sozinho com peso/unidade ou sem contexto: é a fruta mesmo.
+  if (words.length === 1 && FLAVOR_WORDS.includes(words[0])) {
+    if (!solidQty && (beverageVolume || sodaBrand)) return 'refrigerante'
+    return words[0]
+  }
   // Só a marca de refrigerante ("Pepsi 2 litros"): o tipo é refrigerante.
-  const { brand } = splitBrand(rawProduct, rawBrand)
-  const SODA = ['pepsi', 'coca cola', 'coca-cola', 'fanta', 'sprite', 'kuat', 'sukita', 'dolly', 'schweppes', 'antarctica', 'guarana antarctica']
-  if (SODA.includes(norm(brand)) && !words.some((w) => /[a-z]{3}/.test(w) && !['litro', 'litros'].includes(w))) return 'refrigerante'
+  if (sodaBrand && !words.some((w) => /[a-z]{3}/.test(w))) return 'refrigerante'
   words = words.filter((w) => !STOP.has(w))
   return words.join(' ') || product
 }
@@ -108,12 +132,12 @@ export function canonicalQty(qty, unit) {
 
 export function comparisonKey(offer) {
   const c = canonicalQty(offer.qty, offer.unit)
-  return `${canonicalProduct(offer.product, offer.brand)}|${c.qty}|${c.unit}`
+  return `${canonicalProduct(offer.product, offer.brand, offer.qty, offer.unit)}|${c.qty}|${c.unit}`
 }
 
 // Nome de exibição limpo, com inicial maiúscula, mantendo o tipo do produto.
-export function displayProduct(rawProduct, rawBrand = '') {
-  const canonical = canonicalProduct(rawProduct, rawBrand)
+export function displayProduct(rawProduct, rawBrand = '', qty = null, unit = '') {
+  const canonical = canonicalProduct(rawProduct, rawBrand, qty, unit)
   if (GENERIC_TYPES.includes(canonical)) return canonical.charAt(0).toUpperCase() + canonical.slice(1)
   // Preserva acentos e caixa do texto original, só removendo a marca e expandindo abreviação.
   const { brand } = splitBrand(rawProduct, rawBrand)
@@ -134,7 +158,7 @@ export function normalizeOffer(o) {
   const { brand } = splitBrand(o.product, o.brand)
   return {
     ...o,
-    product: displayProduct(o.product, o.brand),
+    product: displayProduct(o.product, o.brand, o.qty, o.unit),
     brand: brand || o.brand || '',
     qty: Number(o.qty) || 1,
     unit: o.unit === 'l' || o.unit === 'lt' ? 'L' : (o.unit || 'un'),

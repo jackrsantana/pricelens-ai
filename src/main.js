@@ -333,7 +333,7 @@ const CATEGORIES = [
   ['Carnes e frios', ['carne', 'frango', 'peixe', 'linguica', 'presunto', 'queijo', 'bacon', 'salsicha', 'mortadela', 'file', 'costela', 'picanha', 'acem', 'patinho', 'tilapia', 'salmao', 'camarao', 'pernil', 'lombo']],
   ['Mercearia', ['arroz', 'feijao', 'macarrao', 'farinha', 'acucar', 'cafe', 'oleo', 'azeite', 'sal', 'molho', 'extrato', 'milho', 'ervilha', 'atum', 'sardinha', 'biscoito', 'bolacha', 'chocolate', 'leite condensado', 'creme de leite', 'fermento', 'aveia', 'granola']],
   ['Laticínios e ovos', ['leite', 'iogurte', 'manteiga', 'margarina', 'requeijao', 'ovo', 'ovos', 'nata', 'coalhada']],
-  ['Bebidas', ['refrigerante', 'suco', 'cerveja', 'vinho', 'agua', 'energetico', 'cha', 'coca', 'guarana', 'vodka', 'whisky', 'espumante']],
+  ['Bebidas', ['refrigerante', 'suco', 'cerveja', 'vinho', 'agua', 'energetico', 'cha', 'coca', 'vodka', 'whisky', 'espumante']],
   ['Limpeza', ['detergente', 'sabao', 'amaciante', 'desinfetante', 'agua sanitaria', 'esponja', 'papel higienico', 'alcool', 'limpador', 'veja', 'omo']],
   ['Higiene', ['shampoo', 'sabonete', 'creme dental', 'desodorante', 'fralda', 'absorvente', 'escova', 'condicionador', 'protetor solar']],
   ['Padaria e congelados', ['pao', 'bolo', 'pizza', 'lasanha congelada', 'sorvete', 'hamburguer', 'nuggets', 'batata frita', 'croissant', 'rosca']],
@@ -367,7 +367,7 @@ const potentialSaving = () => comparedGroups().reduce((a, g) => a + g.saving, 0)
 
 function wishMatches(w) {
   const term = canonicalProduct(w.term)
-  return S.offers.filter((o) => isValid(o) && isComparable(o) && canonicalProduct(o.product, o.brand).includes(term)
+  return S.offers.filter((o) => isValid(o) && isComparable(o) && canonicalProduct(o.product, o.brand, o.qty, o.unit).includes(term)
     && (!w.qty || Number(o.qty) === Number(w.qty))
     && (!w.maxPrice || o.price <= Number(w.maxPrice)))
     .sort((a, b) => a.price - b.price)
@@ -2947,7 +2947,7 @@ const CEIA = [
 ]
 function bestOfferFor(term) {
   const t = canonicalProduct(term)
-  return S.offers.filter((o) => isValid(o) && canonicalProduct(o.product, o.brand).includes(t))
+  return S.offers.filter((o) => isValid(o) && canonicalProduct(o.product, o.brand, o.qty, o.unit).includes(t))
     .filter(isComparable).sort((a, b) => unitPrice(a) - unitPrice(b))[0] || null
 }
 function ingredientRow(term, qtyKg, have) {

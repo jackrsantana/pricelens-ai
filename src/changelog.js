@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'fruta-nao-e-refrigerante-2026-12-21',
+    audience: 'admin',
+    at: '2026-12-21T21:40:00-03:00',
+    when: '21/12 · à noite',
+    icon: '🍍',
+    title: 'Fruta com nome de sabor não vira mais refrigerante',
+    desc: 'A normalização renomeava fruta de hortifruti para "Refrigerante" só pelo nome do sabor — cereja, manga, uva e abacaxi do ABC Hortifruti entraram assim e foram corrigidos na mão. Agora fruta só vira refrigerante com contexto de bebida (ref./refrigerante, marca de refrigerante ou volume em litro/ml); com peso ou unidade, mantém o nome da fruta. Suco continua suco. Na base, 4 ofertas históricas do Dalila que estavam como Refrigerante foram corrigidas pelos recortes: abacaxi graúdo (2x), maracujá kg e morango bandeja 250g.',
+  },
+  {
     id: 'inteligencia-economica-2026-12-21',
     audience: 'todos',
     at: '2026-12-21T21:40:00-03:00',

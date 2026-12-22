@@ -31,6 +31,7 @@ Regras:
 - Extraia TODAS as ofertas com preço visível na página. Não invente preço, produto nem validade: o que não estiver legível, omita a oferta.
 - product é o TIPO do produto para comparar entre mercados ignorando a marca: "Ref. Guaraná Antarctica 2L" vira product "Refrigerante", brand "Guaraná Antarctica", qty 2, unit "L". "Coca-Cola 2L" vira product "Refrigerante", brand "Coca-Cola".
 - Expanda abreviações de folheto (ref. = refrigerante, pct = pacote, un = unidade).
+- Fruta/hortifruti com nome de sabor NÃO é refrigerante: "Uva Vitória 500g", "Cereja BJ 250g", "Manga Palmer kg" e "Abacaxi un" mantêm o nome da fruta como product. Só vira "Refrigerante" com contexto de bebida (ref./refrigerante, marca de refrigerante, garrafa/lata com volume em L/ml). "Suco de uva 1L" é product "Suco de uva", nunca refrigerante.
 - Mantenha variantes que mudam o produto (leite integral x desnatado, arroz tipo 1 x tipo 2, café torrado e moído x solúvel).
 - qty e unit são da embalagem anunciada (500g = qty 500 unit g; 2 litros = qty 2 unit L; dúzia de ovos = qty 12 unit un).
 - price é o preço promocional atual, número em reais com ponto decimal (8.99), sem "R$".

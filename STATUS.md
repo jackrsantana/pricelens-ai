@@ -3,9 +3,10 @@
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
 
-- **Última conta que trabalhou:** pessoal (jack.rsantana@gmail.com, a
-  reserva) — Jackson chamou para assumir: histórico do Dalila e Fase 1
-  da inteligência econômica na Dashboard.
+- **Última conta que trabalhou:** pricelens (pricelens.ai@gmail.com, a
+  principal) — regra do refrigerante, reconciliada com os commits
+  [pessoal] da mesma noite (histórico do Dalila + Fase 1 da
+  inteligência econômica, preservados abaixo).
 - **Quando:** 2026-12-21 à noite
 - **O que mudou:** importação histórica de folheto. `normalizeValidity`
   só sobe o ano (ano lido errado pela IA) se o resultado ficar até 45
@@ -38,6 +39,19 @@ Quem subir código atualiza este arquivo no mesmo push.
 - **Teste pendente de Jackson:** abrir a Dashboard logado e conferir a
   seção Inteligência econômica com os dados reais (a série do Dalila
   ainda está sendo importada em lotes; lote 1 = 107 ofertas).
+- **Regra do refrigerante (pricelens, mesma noite):** fruta/hortifruti
+  com nome de sabor (uva, cereja, manga, abacaxi, laranja, limão,
+  morango, maracujá, guaraná fruta) só vira "Refrigerante" com
+  contexto de bebida (ref./refrigerante, marca de refrigerante ou
+  volume em L/ml/lata/garrafa PET); com peso/unidade mantém a fruta.
+  Suco é suco. `canonicalProduct` recebe qty/unit; chamadores passam
+  a quantidade; prompt de extração com a mesma regra. Base auditada:
+  4 ofertas históricas do Dalila corrigidas pelos recortes (abacaxi
+  graúdo 1un x2, maracujá 1kg, morango bandeja 250g), incluindo
+  price_history. Arquivos: `src/normalize.js`, `src/main.js`,
+  `api/extract-flyer.js`, `api/notify.js`, `src/changelog.js`.
+- **Teste pendente (regra do refrigerante):** próximo folheto de
+  hortifruti, conferir que as frutas entram com o nome da fruta.
 - **Observação:** a revisão individual da fila (`openQueueReview`)
   não carrega o `source_url` para o folheto publicado — só o lote
   carrega. Não mexido; avaliar se vale igualar.
