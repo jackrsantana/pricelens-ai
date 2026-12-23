@@ -167,7 +167,7 @@ export function createNews({ getSb, getUser, isAdmin, esc, userName, onSeen }) {
       if (document.querySelector('.loading-overlay, .history-modal, .celebrate-overlay')) {
         setTimeout(wait, 300); return
       }
-      if (getUser()?.id === user.id) open(unseen.slice(0, Math.max(MAX_AUTO_ITEMS, unseen.length)))
+      if (getUser()?.id === user.id) open(unseen.slice(0, MAX_AUTO_ITEMS))
     }
     wait()
   }

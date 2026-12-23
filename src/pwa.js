@@ -354,7 +354,7 @@ export function createPwa({ getSb, getUser, getView, toast, render, esc }) {
       ${installSteps().map((step) => `<li><span>${step}</span></li>`).join('')}
     </ol>
     <p class="small muted install-after">Depois de instalar, abra o PriceLens.AI pelo ícone: ele abre em tela cheia,
-    mais rápido, e mostra as últimas ofertas até sem internet dentro do mercado.</p>`
+    e mostra as ofertas da última atualização guardada neste aparelho, mesmo sem internet dentro do mercado. Confira a validade, porque sem internet o preço pode ter mudado.</p>`
 
   async function installNow() {
     if (state.installed) { toast('O PriceLens.AI já está instalado neste aparelho.'); return }
@@ -399,7 +399,7 @@ export function createPwa({ getSb, getUser, getView, toast, render, esc }) {
       <img class="install-mascot" src="/lupi-ofertas.png" alt="">
       <div class="install-copy">
         <h2>Instalar o PriceLens.AI 📲</h2>
-        <p>Ícone na tela inicial, abre em tela cheia e mostra as últimas ofertas até sem internet no mercado.</p>
+        <p>Ícone na tela inicial, abre em tela cheia e mostra as ofertas da última atualização neste aparelho, mesmo sem internet no mercado.</p>
         <div class="install-actions">
           ${canOneTap
             ? `<button class="btn narrow" data-pwa-install ${state.installBusy ? 'disabled' : ''}>${state.installBusy ? 'Instalando…' : 'Instalar agora'}</button>`
@@ -423,7 +423,7 @@ export function createPwa({ getSb, getUser, getView, toast, render, esc }) {
           <div class="install-settings-head">
             <img class="install-mascot small" src="/lupi-ofertas.png" alt="">
             <div><b>Instalar o PriceLens.AI neste aparelho</b>
-            <p class="small muted">Ícone na tela inicial, tela cheia e últimas ofertas até sem internet no mercado.</p></div>
+            <p class="small muted">Ícone na tela inicial, tela cheia e ofertas da última atualização neste aparelho, mesmo sem internet.</p></div>
           </div>
           ${state.installPrompt
             ? `<button class="btn narrow" data-pwa-install ${state.installBusy ? 'disabled' : ''}>📲 ${state.installBusy ? 'Instalando…' : 'Instalar agora — um toque'}</button>`
@@ -448,7 +448,8 @@ export function createPwa({ getSb, getUser, getView, toast, render, esc }) {
         <button class="btn narrow" id="push-enable" ${state.busy ? 'disabled' : ''}>🔔 Ativar avisos push</button>`
     }
     const list = state.notifications.length ? `
-      <h4 style="margin:14px 0 6px">Seus avisos ${unread() ? `<span class="badge warn">${pl(unread(),'novo','novos')}</span>` : ''}</h4>
+      <h4 style="margin:14px 0 6px">Seus avisos ${unread() ? `<span class="badge warn">${pl(unread(),'novo','novos')} entre os recentes</span>` : ''}</h4>
+      <p class="small muted">Mostrando os ${state.notifications.length} avisos mais recentes (até 20).</p>
       ${state.notifications.map((n) => `
         <div class="radio-card ${n.read_at ? '' : 'on'}" style="margin-bottom:8px">
           <b>${esc(n.title)}</b>

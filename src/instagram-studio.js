@@ -559,7 +559,7 @@ export function createInstagramStudio(ctx) {
         return diff > 0 ? { score: diff * 2 + r.disc * 0.3, badge: `-${money(diff)}`,
           why: `economia de ${money(diff)} no folheto` } : null
       case 'preco':
-        return { score: 60 - o.price, badge: money(o.price), why: 'um dos menores preços vigentes' }
+        return { score: 60 - o.price, badge: money(o.price), why: '' }
       case 'vencendo':
         return r.valid ? { score: 60 - r.daysLeft * 8 + r.disc * 0.4,
           badge: r.daysLeft <= 0 ? 'vence hoje' : `vence em ${r.daysLeft}d`,
@@ -839,7 +839,8 @@ export function createInstagramStudio(ctx) {
       if (criterion === 'automatico') continue
       const items = selectCriterion(pool, criterion, st.topCount)
       if (items.length < Math.min(5, st.topCount)) continue
-      const markets = new Set(items.map((r) => r.o.marketId)).size
+      const markets = new Set(items.flatMap((r) => [r.o.marketId, ...(r.rivals || []).map((x) => x.marketId)])).size
+    const maxDiscItem = items.reduce((a, r) => ((r.disc || 0) > (a?.disc || 0) ? r : a), null)
       const cats = new Set(items.map((r) => r.category)).size
       const avgDisc = items.reduce((a, r) => a + Math.min(r.disc, 45), 0) / items.length
       let v = items.length * 10 + markets * 4 + cats * 3 + avgDisc * 0.6
@@ -889,7 +890,7 @@ export function createInstagramStudio(ctx) {
     const parts = [
       `🔎 ${st.customTitle.trim() || suggestPreviewTitle(items)} — São Gotardo, ${fmtDate(baseDate())} às ${artTime()}!`,
       '',
-      `${st.customSubtitle.trim() || meta.sub}. O ${mascotName()} conferiu os folhetos vigentes e separou o que realmente ajuda você a economizar. 🛒💛`,
+      `${st.customSubtitle.trim() || `${st.themeSel} conferido mercado a mercado em São Gotardo`}. O ${mascotName()} conferiu os folhetos e separou o que realmente ajuda você a economizar; a validade de cada item está no card e na lista. 🛒💛`,
       '', ...lines, '',
     ]
     const withRivals = items.filter((r) => rivalLine(r))
@@ -978,7 +979,8 @@ export function createInstagramStudio(ctx) {
       (r.rivals && r.rivals.length) ? r.rivals[0].price - r.o.price : 0), 0)
     const maxDisc = items.reduce((a, r) => Math.max(a, r.disc || 0), 0)
     const expiring = items.filter((r) => r.valid && r.valid === baseDate()).length
-    const markets = new Set(items.map((r) => r.o.marketId)).size
+    const markets = new Set(items.flatMap((r) => [r.o.marketId, ...(r.rivals || []).map((x) => x.marketId)])).size
+    const maxDiscItem = items.reduce((a, r) => ((r.disc || 0) > (a?.disc || 0) ? r : a), null)
     const rivals = items.filter((r) => r.rivals && r.rivals.length).length
     const plan = dayPlan()
     const month = Number(baseDate().slice(5, 7))
@@ -988,7 +990,7 @@ export function createInstagramStudio(ctx) {
       : /p[aá]scoa/i.test(st.themeSel) ? 'Páscoa'
       : /junina/i.test(st.themeSel) || month === 6 ? 'Festa Junina'
       : /black friday/i.test(st.themeSel) || month === 11 ? 'Black Friday' : ''
-    return { n, total, saving, maxDisc, expiring, markets, rivals,
+    return { n, total, saving, maxDisc, maxDiscItem, expiring, markets, rivals,
       weekday: plan.weekday, seasonal, voice: MASCOT_VOICE[st.mascot] || MASCOT_VOICE.lupi,
       cat: st.themeSel, CAT: st.themeSel.toUpperCase() }
   }
@@ -1008,12 +1010,10 @@ export function createInstagramStudio(ctx) {
       `${c.weekday.toUpperCase()} DE ECONOMIA: ${c.n} ACHADOS`,
       c.seasonal ? `${c.seasonal.toUpperCase()} SEM PAGAR CARO: ${c.n} OFERTAS` : '',
       c.seasonal ? `ESPECIAL DE ${c.seasonal.toUpperCase()}: ${c.CAT} EM ${c.n} PREÇOS` : '',
-      moneyBit ? `${c.CAT}: ${c.n} ITENS POR ${moneyBit}` : '',
-      saveBit ? `ESCOLHENDO CERTO, SOBRAM ${saveBit}` : '',
-      c.maxDisc >= 10 ? `ATÉ ${Math.round(c.maxDisc)}% OFF EM ${c.CAT}` : '',
-      c.expiring ? `CORRE: ${c.expiring} ${c.expiring === 1 ? 'OFERTA VENCE' : 'OFERTAS VENCEM'} HOJE` : '',
-      c.rivals ? `BATALHA DE PREÇOS: ${c.n} COMPARATIVOS` : '',
-      c.markets > 1 ? `${c.markets} MERCADOS, ${c.n} PREÇOS, UM VENCEDOR` : '',
+      c.maxDisc >= 10 && c.maxDiscItem ? `${Math.round(c.maxDisc)}% OFF ANUNCIADO: ${c.maxDiscItem.o.product.toUpperCase()} ${c.maxDiscItem.o.qty}${c.maxDiscItem.o.unit}` : '',
+      c.expiring ? `CORRE: ${c.expiring} DE ${c.n} OFERTAS VENCEM HOJE` : '',
+      c.rivals ? `BATALHA DE PREÇOS: ${c.rivals} DE ${c.n} ITENS COM COMPARATIVO` : '',
+      c.markets > 1 ? `${c.markets} MERCADOS COMPARADOS, ${c.n} ITENS` : '',
       `${c.voice.name.toUpperCase()} CONFERIU: ${c.n} OFERTAS BOAS`,
       `PREÇO BAIXO TEM NOME: ${c.CAT} HOJE`,
       `SEU BOLSO PEDIU, A GENTE ACHOU: ${c.n}`,
@@ -1028,17 +1028,18 @@ export function createInstagramStudio(ctx) {
   function subtitleOptions(items) {
     const c = suggestContext(items)
     return uniq([
-      `${c.cat} conferido nos folhetos vigentes de São Gotardo`,
+      `${c.cat} conferido nos folhetos de São Gotardo, validade no card`,
       'Comparativo real entre mercados, sem oferta falsa',
       'Preço conferido mercado a mercado, com validade no card',
       'Quem ganha na comparação é o seu bolso',
       `${c.voice.name}, ${c.voice.tag}, separou só o que vale a pena`,
-      c.rivals ? 'Melhor preço em destaque e rival em letra menor, pra comparar sem esforço' : '',
-      c.expiring ? `${c.expiring} ${c.expiring === 1 ? 'oferta vence' : 'ofertas vencem'} hoje: confira a validade no card` : '',
-      c.markets > 1 ? `Preços de ${c.markets} mercados lado a lado, sem letra miúda escondida` : '',
-      c.saving >= 1 ? `Escolhendo o mercado certo, a diferença soma ${money(c.saving)}` : '',
+      c.rivals ? `Em ${c.rivals} de ${c.n} itens, 1º menor preço contra o 2º, mercados nomeados` : '',
+      c.expiring ? `${c.expiring} de ${c.n} ofertas vencem hoje (${fmtDate(baseDate())}): confira a validade no card` : '',
+      c.markets > 1 ? `Preços comparados entre ${c.markets} mercados, item a item` : '',
+      c.saving >= 1 ? `Contra o 2º menor preço de cada item, a diferença soma ${money(c.saving)} (1 un. de cada)` : '',
+      c.total > 0 ? `1 un. de cada um dos ${c.n} itens no menor preço soma ${money(c.total)} (mercados podem diferir)` : '',
       c.seasonal ? `Especial de ${c.seasonal} com preço conferido, não só enfeite` : '',
-      `${c.weekday} com economia de verdade, direto dos folhetos vigentes`,
+      `${c.weekday} com economia de verdade, direto dos folhetos conferidos`,
       `${c.voice.hooks[1]}: seleção conferida item a item`,
       'Oferta boa é oferta com validade, mercado e preço claros',
       'Se o preço não convence, não entra na arte',
@@ -1239,7 +1240,7 @@ export function createInstagramStudio(ctx) {
       `- Subtitle band, verbatim in Portuguese: "${subtitle} • atualizado em ${stamp}"`,
       `- Thematic category of this edition: ${st.themeSel}. Card layout: ${st.layout === 'pilha' ? 'STACK (1 column, stacked cards)' : 'GRID (2 columns)'}. Fixed PriceLens.AI logo and locked graphite/black, gold and orange/amber palette — do not change. Discreet "conteúdo assistido por IA" badge visible in the artwork. The item order below is final, do not reorder.`,
       showBanner
-        ? `- Orange badge/band at the top, in the same place as the current artwork, verbatim in Portuguese: "Novos mercados e ofertas incluídos!" (recent offers came in from: ${recentMarkets.join(', ')}).`
+        ? `- Orange badge/band at the top, in the same place as the current artwork, verbatim in Portuguese: "Novas ofertas incluídas nas últimas 72h!" (recent offers came in from: ${recentMarkets.join(', ')}; do NOT claim new markets, only new offers).`
         : '- No new-markets badge in this edition (no recent inclusion): draw no badge at the top.',
       '',
       `TOP ${n} ITEMS (in order, verbatim Portuguese text):`,
@@ -1839,9 +1840,9 @@ export function createInstagramStudio(ctx) {
     const hashtags = captionHashtags({ themes: drafts.map((d) => d.theme || d.title || ''),
       mascot: drafts.map((d) => d.mascot).join('-'), date: drafts[0]?.art_date || '' })
     const blocks = drafts.map((d, i) => {
-      const valids = (Array.isArray(d.items) ? d.items : [])
-        .map((x) => x.validUntil).filter(Boolean).sort()
-      const validity = valids.length ? `⏳ válido até ${fmtDate(valids[0])}`
+      const validItems = (Array.isArray(d.items) ? d.items : []).filter((x) => x.validUntil)
+        .sort((a, b) => String(a.validUntil).localeCompare(String(b.validUntil)))
+      const validity = validItems.length ? `⏳ primeira validade a vencer entre os ${d.items.length} itens: ${fmtDate(validItems[0].validUntil)} (${validItems[0].product} no ${validItems[0].market})`
         : (String(d.caption || '').match(/at[ée] (\d{2}\/\d{2})/i)
           ? `⏳ ofertas até ${RegExp.$1} — confira a validade de cada item` : '')
       return [
