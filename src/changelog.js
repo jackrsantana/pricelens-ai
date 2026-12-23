@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'ux-estudio-passos-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T20:05:00-03:00',
+    when: '23/12 · 20:05',
+    icon: '🧭',
+    title: 'Estúdio em 5 passos, sem coluna espremida',
+    desc: 'O editor do Estúdio virou fluxo numerado: 1 Tema e categoria, 2 Formato, páginas e quantidade, 3 Seleção e prévia lado a lado usando a largura do desktop, 4 Arte, mascote e textos, 5 Gerar pacote. As contagens agora se explicam na tela (selecionadas para a arte, candidatas automáticas no tema e ofertas disponíveis na categoria, sem o teto artificial de 24 candidatas) e a auditoria de quantidade e classificação saiu de dentro da seleção para um banner recolhível separado, fora da arte até conferir. Botões de quantidade não quebram mais na vertical e o KPI de mais vitórias no comparativo não corta mais o nome do mercado.',
+  },
+  {
     id: 'taxonomia-cascata-distribuicao-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T19:45:00-03:00',

@@ -1084,7 +1084,7 @@ export function createInstagramStudio(ctx) {
   // vigente, sem trava e sem quarentena.
   const themePool = (theme = st.themeSel) => cachedPool().filter((r) =>
     themeMatch(r, theme) && (!st.onlyNew || isNewOffer(r)))
-  function candidates(excludeKeys = null, count = 24, theme = st.themeSel) {
+  function candidates(excludeKeys = null, count = 999, theme = st.themeSel) {
     return cascadeSelect(themePool(theme), count, excludeKeys).items
   }
   // Prévia da cascata de um slide: pool por degrau, quantos entram e
@@ -1790,9 +1790,9 @@ export function createInstagramStudio(ctx) {
       .filter((x) => x.issues.length)
       .sort((a, b) => issueRank(a.issues) - issueRank(b.issues) || a.o.price - b.o.price)
     const auditStripHTML = auditSuspects.length ? `
-          <div class="notice err" style="margin:10px 0">
-            <b>🔎 Auditoria de quantidade e classificação: ${pl(auditSuspects.length,'oferta vigente para conferir','ofertas vigentes para conferir')}</b>
-            <span class="small" style="display:block;margin-top:2px">Quantidade do nome/texto divergente da gravada, variante sumida ou embalado com marca em 1kg. Oferta com alerta ou divergência fica TRAVADA: fora de top, seleção automática, comparativo e arte até você auditar no folheto e aprovar a correção (ou confirmar que está certo e limpar o alerta). Suspeita de 1kg com marca, sozinha, só lista aqui para conferir.</span>
+          <details class="card studio-audit-banner">
+            <summary>🔎 Auditoria de quantidade e classificação: ${pl(auditSuspects.length,'oferta vigente para conferir','ofertas vigentes para conferir')} <span class="small muted">(fora da arte até conferir; toque para abrir)</span></summary>
+            <span class="small" style="display:block;margin-top:6px">Fila de conferência separada da seleção: quantidade divergente, variante sumida, embalado com marca em 1kg ou quarentena de classificação. Oferta travada fica fora de seleção automática, comparativo e arte até você auditar no folheto e aprovar a correção.</span>
             <div class="studio-audit-list">
             ${auditSuspects.slice(0, 15).map(({ o, issues }) => `
               <div class="studio-audit-item">
@@ -1865,27 +1865,22 @@ export function createInstagramStudio(ctx) {
         copie ou baixe prompt, legenda e kit de referências direto da lista, sem abrir, e marque como postado depois de publicar no Instagram.</p>
       ${draftsHTML()}
     </div>
+    ${auditStripHTML}
     <div class="studio-clean">
-      <section>
-        <div class="card">
-          <h3 style="margin-top:0">Arte</h3>
-          <div class="row studio-mascot-row">
-            <span class="mascot-frame studio-mascot-preview">
-              <img src="/anim/${mascotAnimFile}.jpg" alt="${esc(mascotName())}" decoding="async">
-            </span>
-            <div>
-              <label style="margin-top:0">Mascote</label>
-              <div>
-                <button class="chip ${st.mascot === 'lupi' ? 'on' : ''}" data-studio-mascot="lupi">🔎 Lupi</button>
-                <button class="chip ${st.mascot === 'faro' ? 'on' : ''}" data-studio-mascot="faro">🦊 Faro</button>
-                <button class="chip ${st.mascot === 'olivia' ? 'on' : ''}" data-studio-mascot="olivia">🦉 Olívia</button>
-              </div>
-              <label>Layout</label>
-              <div>
-                <button class="chip ${st.layout === 'grade' ? 'on' : ''}" data-studio-layout="grade">Grade</button>
-                <button class="chip ${st.layout === 'pilha' ? 'on' : ''}" data-studio-layout="pilha">Pilha</button>
-              </div>
-              <label>Formato</label>
+      <section class="card studio-step"><div class="step-head"><span class="step-num">1</span><div><h3>Tema e categoria</h3><p class="small muted">Escolha o assunto do post. Cada oferta tem uma categoria principal; Natal e Páscoa são etiqueta de ocasião. <span class="tip" title="Quarentena: oferta sem classificação fica fora da arte até ser classificada. Cascata: comparativo entre mercados, depois desconto do folheto, depois preço por unidade/kg.">ⓘ</span></p></div></div>
+                  <div class="studio-field"><label>Categoria principal da arte ou etiqueta de ocasião</label>
+            <p class="small muted" style="margin:2px 0 6px">Pelo calendário, hoje combina com
+              <button type="button" class="chip" data-studio-seasonal="${esc(seasonalTheme())}">${esc(seasonalTheme())}</button></p>
+            <select id="studio-theme">${THEME_CATEGORIES.map((c) =>
+              `<option ${normalizeCategoryTheme(st.themeSel) === c ? 'selected' : ''}>${esc(c)} (${catCounts[c] || 0})</option>`).join('')}</select>
+            <p class="small muted" style="margin:4px 0 0">Um produto, uma categoria principal: a que mais se adequa a ele. Chester é Carnes e Aves com etiqueta Natal; panetone é Padaria e Congelados com etiqueta Natal; farofa é Mercearia, nunca Hortifruti. A mesma associação vale na lista, na fila, na prévia, no prompt, na legenda e na aba Ofertas. Sem classificação, cai em quarentena e fica fora da arte.</p></div>
+          <div class="studio-field"><label>Critério primário da cascata (explícito)</label>
+            <div>${SELECTION_CRITERION_KEYS.map((k) =>
+              `<button type="button" class="chip ${selectionCriterion() === k ? 'on' : ''}" data-studio-criterion="${k}">${esc(SELECTION_CRITERIA[k].label)}</button>`).join('')}</div>
+            <p class="small muted" style="margin:4px 0 0">${esc(criterionDeclaration(items))}. A cascata preenche na ordem a partir do primário escolhido e cada card rotula o motivo de estar ali; comparativo só acima do piso de R$ 0,50 e 2% contra o 2º menor preço e a soma é só dos itens com comparativo.</p></div>
+</section>
+      <section class="card studio-step"><div class="step-head"><span class="step-num">2</span><div><h3>Formato, páginas e quantidade</h3><p class="small muted">Post único é uma imagem. Carrossel distribui o total de ofertas entre as páginas; capa e CTA são slides extras, contados à parte.</p></div></div>
+                      <label>Formato</label>
               <div>
                 <button class="chip ${st.format === 'unico' ? 'on' : ''}" data-studio-format="unico">Post único</button>
                 <button class="chip ${st.format === 'carrossel' ? 'on' : ''}" data-studio-format="carrossel">Carrossel</button>
@@ -1895,7 +1890,7 @@ export function createInstagramStudio(ctx) {
                 <button type="button" class="chip" data-studio-total-step="-1" ${st.totalOffers <= 1 ? 'disabled' : ''} aria-label="Diminuir total">−</button>
                 <input type="number" min="1" max="50" step="1" value="${st.totalOffers}" data-studio-total-input style="width:64px" aria-label="Total de ofertas">
                 <button type="button" class="chip" data-studio-total-step="1" ${st.totalOffers >= 50 ? 'disabled' : ''} aria-label="Aumentar total">+</button>
-                ${ART_COUNTS.map((n) => `<button type="button" class="chip ${st.totalOffers === n ? 'on' : ''}" data-studio-total="${n}">${n} no total</button>`).join('')}
+                ${ART_COUNTS.map((n) => `<button type="button" class="chip ${st.totalOffers === n ? 'on' : ''}" data-studio-total="${n}">${n} ofertas</button>`).join('')}
               </div>
               ${st.format === 'carrossel' ? `<label>Páginas de ofertas</label>
               <div class="row" style="align-items:center;gap:6px;flex-wrap:wrap">
@@ -1908,54 +1903,12 @@ export function createInstagramStudio(ctx) {
                 ? `Distribuição: <b>${items.length} ofertas em ${carouselPlan(items.length).length} páginas de ofertas (${carouselPlan(items.length).map((p) => p.end - p.start).join('/')})</b>${packageExtras() ? `, mais ${packageExtras()} slide${packageExtras() > 1 ? 's' : ''} de capa/CTA, total ${carouselPlan(items.length).length + packageExtras()} slides na numeração` : ''}.`
                 : `A arte mostra ${items.length} de ${st.totalOffers} ofertas pedidas${leftOut ? `; ${leftOut} marcada${leftOut > 1 ? 's ficam' : ' fica'} de fora` : ''}.`}</p>
               ${st.selectedIds === null && items.length < st.totalOffers ? `<div class="notice err" style="margin:8px 0"><b>⚠️ Quantidade pedida não alcançada:</b> a cascata inteira achou ${items.length} de ${st.totalOffers} ofertas em ${esc(st.themeSel)} sem repetir produto. Reduza o total, junte categorias ou troque o tema — nada é inventado para preencher.</div>` : ''}
-            </div>
-          </div>
-          <div class="studio-field"><label>Referência de layout (anexo 1 do Gemini)</label>
-            <img class="studio-ref-preview" src="${st.customRef?.dataUrl || '/studio-ref-layout.jpg'}"
-              alt="Referência de layout ${st.customRef ? 'personalizada' : 'padrão aprovada'}" decoding="async">
-            <p class="small muted" style="margin:2px 0 6px">${st.customRef
-              ? `Usando a referência anexada${st.customRef.name ? ` (${esc(st.customRef.name)})` : ''}: só a diagramação muda no prompt; mascote, logo, paleta grafite/dourado/laranja e a proposta atual ficam.`
-              : 'Layout padrão aprovado. Anexe outra diagramação (ex.: uma referência do Pinterest) para o prompt incorporá-la mantendo mascote, logo, paleta e a proposta atual.'}</p>
-            <div class="studio-ref-actions">
-              <input type="file" id="studio-ref-file" accept="image/*" aria-label="Anexar nova referência de layout">
-              ${st.customRef ? '<button type="button" class="btn ghost narrow" id="studio-ref-reset">Restaurar padrão</button>' : ''}
-            </div></div>
-          <div class="studio-field"><label>Categoria principal da arte ou etiqueta de ocasião</label>
-            <p class="small muted" style="margin:2px 0 6px">Pelo calendário, hoje combina com
-              <button type="button" class="chip" data-studio-seasonal="${esc(seasonalTheme())}">${esc(seasonalTheme())}</button></p>
-            <select id="studio-theme">${THEME_CATEGORIES.map((c) =>
-              `<option ${normalizeCategoryTheme(st.themeSel) === c ? 'selected' : ''}>${esc(c)} (${catCounts[c] || 0})</option>`).join('')}</select>
-            <p class="small muted" style="margin:4px 0 0">Um produto, uma categoria principal: a que mais se adequa a ele. Chester é Carnes e Aves com etiqueta Natal; panetone é Padaria e Congelados com etiqueta Natal; farofa é Mercearia, nunca Hortifruti. A mesma associação vale na lista, na fila, na prévia, no prompt, na legenda e na aba Ofertas. Sem classificação, cai em quarentena e fica fora da arte.</p></div>
-          <div class="studio-field"><label>Critério primário da cascata (explícito)</label>
-            <div>${SELECTION_CRITERION_KEYS.map((k) =>
-              `<button type="button" class="chip ${selectionCriterion() === k ? 'on' : ''}" data-studio-criterion="${k}">${esc(SELECTION_CRITERIA[k].label)}</button>`).join('')}</div>
-            <p class="small muted" style="margin:4px 0 0">${esc(criterionDeclaration(items))}. A cascata preenche na ordem a partir do primário escolhido e cada card rotula o motivo de estar ali; comparativo só acima do piso de R$ 0,50 e 2% contra o 2º menor preço e a soma é só dos itens com comparativo.</p></div>
-          <div class="row" style="align-items:center;gap:8px;margin:4px 0 2px">
-            <button type="button" class="btn ghost narrow" data-studio-suggest-all>🎲 Sugerir conjunto</button>
-            <span class="small muted">título + subtítulo + rodapé combinando com tema, mascote e ofertas reais; cada campo também gira sozinho</span></div>
-          <div class="studio-field"><label>Título da oferta</label>
-            <div class="row"><textarea id="studio-custom-title" class="auto-grow" rows="1" maxlength="60"
-              placeholder="${esc(suggestPreviewTitle(items))}">${esc(st.customTitle)}</textarea>${suggestBtn('title')}</div></div>
-          <div class="studio-field"><label>Subtítulo / chamada</label>
-            <div class="row"><textarea id="studio-custom-subtitle" class="auto-grow" rows="1" maxlength="90"
-              placeholder="${esc(effectiveSubtitle(items, subtitleOptions(items)[0] || ''))}">${esc(st.customSubtitle)}</textarea>${suggestBtn('subtitle')}</div>
-            <p class="small muted" style="margin:4px 0 0">Subtítulo que vai para a arte: ${esc(effectiveSubtitle(items, st.customSubtitle.trim() || subtitleOptions(items)[0] || ''))}</p></div>
-          <div class="studio-datetime">
-            <div class="studio-field"><label>Data</label>
-              <div class="row"><input id="studio-date" type="date" value="${esc(baseDate())}">${suggestBtn('date')}</div></div>
-            <div class="studio-field"><label>Horário</label>
-              <div class="row"><input id="studio-time" type="time" value="${esc(artTime())}">${suggestBtn('time')}</div></div>
-          </div>
-          <div class="studio-field"><label>Rodapé / CTA</label>
-            <div class="row"><textarea id="studio-footer" class="auto-grow" rows="1"
-              placeholder="@pricelens.ai • tinyurl.com/pricelens-ai">${esc(st.footerText)}</textarea>${suggestBtn('footer')}</div></div>
-          <p class="small muted">Logo e paleta grafite/dourado/laranja são fixas. Preços, mercados e
-            validades vêm das ofertas vigentes; comparativo só com mesmo produto + quantidade em outro mercado.</p>
-        </div>
-
-        <div class="card" style="margin-top:14px">
-          <h3 style="margin-top:0">Ofertas da arte (${items.length} de ${cands.length}${leftOut ? ` · ${leftOut} marcada${leftOut > 1 ? 's' : ''} fora da arte` : ''})</h3>
-          <div class="studio-field"><label>Categoria (filtro principal)</label>
+            </section>
+      <section class="studio-step"><div class="step-head"><span class="step-num">3</span><div><h3>Seleção e prévia</h3><p class="small muted">À esquerda, as ofertas disponíveis e as marcadas. À direita, exatamente os cards que vão para a arte, na ordem da cascata.</p></div></div>
+        <div class="studio-step3">        <div class="card">
+          <h3 style="margin-top:0">Ofertas selecionadas para a arte: ${items.length}</h3>
+          <p class="small muted" style="margin-top:0"><b>${items.length} selecionadas</b> de <b>${cands.length} candidatas automáticas</b> no tema (elegíveis na cascata, sem trava de auditoria, sem quarentena e sem repetir produto). A categoria tem <b>${catCounts[normalizeCategoryTheme(st.themeSel)] || 0} ofertas disponíveis</b> no pool vigente deduplicado; a diferença são ofertas fora da cascata automática ou repetidas do mesmo produto+quantidade.${leftOut ? ` ${leftOut} marcada${leftOut > 1 ? 's ficam' : ' fica'} fora da arte pela quantidade escolhida.` : ''}</p>
+          <div class="studio-field"><label>Filtrar a lista por categoria (não muda o tema do passo 1)</label>
             <select id="studio-list-cat">
               <option value="" ${activeListCat() === '' ? 'selected' : ''}>Todas as categorias (${pool.length})</option>
               ${THEME_CATEGORIES.map((c) =>
@@ -1983,8 +1936,7 @@ export function createInstagramStudio(ctx) {
               Novas ofertas (incluídas há até 72h)</label>
             <button type="button" class="btn ghost narrow" id="studio-list-clear">Limpar filtros</button>
           </div>
-          ${auditStripHTML}
-          ${lockedManual.length ? `<div class="notice err" style="margin:10px 0"><b>🔒 Oferta travada na auditoria na seleção manual:</b>
+                    ${lockedManual.length ? `<div class="notice err" style="margin:10px 0"><b>🔒 Oferta travada na auditoria na seleção manual:</b>
             ${lockedManual.map((o) => `<span style="display:block;margin-top:4px"><b>${esc(o.product)} ${o.qty}${esc(o.unit)}</b>${o.brand ? ' ' + esc(o.brand) : ''} — ${esc(lockOf(o).alert || lockOf(o).issues[0]?.message || 'divergência para auditar')} ${auditBtn(o)} <button type="button" class="chip" data-studio-remove-locked="${o.id}">Tirar da seleção</button></span>`).join('')}
             <span class="small" style="display:block;margin-top:4px">Ela NÃO entra no prompt nem na arte até você auditar no folheto e limpar a trava. Copiar prompt, salvar rascunho e baixar pacote ficam bloqueados enquanto ela estiver selecionada, para nada sair faltando em silêncio.</span></div>` : ''}
           ${repeated.length ? `<div class="notice err" style="margin:10px 0"><b>⚠️ Produto repetido na seleção manual:</b> ${repeated.map((r) => `${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}`).join(', ')} aparece mais de uma vez (mesmo produto+quantidade, marca/mercado não importam). Seleção automática nunca repete; se foi de propósito, confira os slides antes de gerar — nas repetições o destaque fica como você escolheu e pode não ser o menor preço do equivalente.</div>` : ''}
@@ -2007,11 +1959,9 @@ export function createInstagramStudio(ctx) {
             </label>`).join('')
           : `<p class="small muted">Nenhuma oferta vigente com esses filtros${activeListCat() ? ` em ${esc(activeListCat())}` : ''}${st.onlyNew ? ' nas últimas 72h' : ''} — nada é inventado para preencher. Limpe os filtros para ver tudo.</p>`}
         </div>
-      </section>
-
       <section class="studio-out">
         <div class="card">
-          <h3 style="margin-top:0">Prévia dos cards <span class="ai-badge">IA</span></h3>
+          <h3 style="margin-top:0">Prévia: cards que vão para a arte <span class="ai-badge">IA</span></h3>
           ${items.length ? (st.format === 'carrossel' && carouselPlan(items.length).length + packageExtras() > 1
             ? [
                 ...(st.coverSlide ? [`<p class="small muted" style="margin:8px 0 4px"><b>Slide 1/${carouselPlan(items.length).length + packageExtras()} (capa inicial com ${esc(MASCOT_NAME[coverMascotOf()])})</b> — apresentação da edição, sem ofertas; deslize para ver</p>${footerPreview(false)}`] : []),
@@ -2023,7 +1973,61 @@ export function createInstagramStudio(ctx) {
               ].join('')
             : `<div class="studio-cards ${st.layout}">${items.map((r, i) => previewCard(r, i)).join('')}</div>${footerPreview(true)}`)
             : '<p class="small muted">Nenhuma oferta elegível na categoria/etiqueta escolhida pela cascata, sem trava de auditoria e sem quarentena — nada é inventado para preencher. Troque o critério/categoria ou marque manualmente na lista.</p>'}
-          <label>Prompt para o Gemini (instruções em inglês, textos da arte em português; anexos: ${st.customRef ? 'layout personalizado' : 'layout aprovado'} + folha do mascote${st.format === 'carrossel' ? '; carrossel vem em blocos, cole um bloco por slide' : ''})</label>
+        </div>
+      </section>
+</div></section>
+      <section class="card studio-step"><div class="step-head"><span class="step-num">4</span><div><h3>Arte, mascote e textos</h3><p class="small muted">Mascote, diagramação e textos do post. Logo e paleta são fixas.</p></div></div>
+          <div class="row studio-mascot-row">
+            <span class="mascot-frame studio-mascot-preview">
+              <img src="/anim/${mascotAnimFile}.jpg" alt="${esc(mascotName())}" decoding="async">
+            </span>
+            <div>
+              <label style="margin-top:0">Mascote</label>
+              <div>
+                <button class="chip ${st.mascot === 'lupi' ? 'on' : ''}" data-studio-mascot="lupi">🔎 Lupi</button>
+                <button class="chip ${st.mascot === 'faro' ? 'on' : ''}" data-studio-mascot="faro">🦊 Faro</button>
+                <button class="chip ${st.mascot === 'olivia' ? 'on' : ''}" data-studio-mascot="olivia">🦉 Olívia</button>
+              </div>
+              <label>Layout</label>
+              <div>
+                <button class="chip ${st.layout === 'grade' ? 'on' : ''}" data-studio-layout="grade">Grade</button>
+                <button class="chip ${st.layout === 'pilha' ? 'on' : ''}" data-studio-layout="pilha">Pilha</button>
+              </div></div></div>
+
+          <div class="studio-field"><label>Referência de layout (anexo 1 do Gemini)</label>
+            <img class="studio-ref-preview" src="${st.customRef?.dataUrl || '/studio-ref-layout.jpg'}"
+              alt="Referência de layout ${st.customRef ? 'personalizada' : 'padrão aprovada'}" decoding="async">
+            <p class="small muted" style="margin:2px 0 6px">${st.customRef
+              ? `Usando a referência anexada${st.customRef.name ? ` (${esc(st.customRef.name)})` : ''}: só a diagramação muda no prompt; mascote, logo, paleta grafite/dourado/laranja e a proposta atual ficam.`
+              : 'Layout padrão aprovado. Anexe outra diagramação (ex.: uma referência do Pinterest) para o prompt incorporá-la mantendo mascote, logo, paleta e a proposta atual.'}</p>
+            <div class="studio-ref-actions">
+              <input type="file" id="studio-ref-file" accept="image/*" aria-label="Anexar nova referência de layout">
+              ${st.customRef ? '<button type="button" class="btn ghost narrow" id="studio-ref-reset">Restaurar padrão</button>' : ''}
+            </div></div>
+          <div class="row" style="align-items:center;gap:8px;margin:4px 0 2px">
+            <button type="button" class="btn ghost narrow" data-studio-suggest-all>🎲 Sugerir conjunto</button>
+            <span class="small muted">título + subtítulo + rodapé combinando com tema, mascote e ofertas reais; cada campo também gira sozinho</span></div>
+          <div class="studio-field"><label>Título da oferta</label>
+            <div class="row"><textarea id="studio-custom-title" class="auto-grow" rows="1" maxlength="60"
+              placeholder="${esc(suggestPreviewTitle(items))}">${esc(st.customTitle)}</textarea>${suggestBtn('title')}</div></div>
+          <div class="studio-field"><label>Subtítulo / chamada</label>
+            <div class="row"><textarea id="studio-custom-subtitle" class="auto-grow" rows="1" maxlength="90"
+              placeholder="${esc(effectiveSubtitle(items, subtitleOptions(items)[0] || ''))}">${esc(st.customSubtitle)}</textarea>${suggestBtn('subtitle')}</div>
+            <p class="small muted" style="margin:4px 0 0">Subtítulo que vai para a arte: ${esc(effectiveSubtitle(items, st.customSubtitle.trim() || subtitleOptions(items)[0] || ''))}</p></div>
+          <div class="studio-datetime">
+            <div class="studio-field"><label>Data</label>
+              <div class="row"><input id="studio-date" type="date" value="${esc(baseDate())}">${suggestBtn('date')}</div></div>
+            <div class="studio-field"><label>Horário</label>
+              <div class="row"><input id="studio-time" type="time" value="${esc(artTime())}">${suggestBtn('time')}</div></div>
+          </div>
+          <div class="studio-field"><label>Rodapé / CTA</label>
+            <div class="row"><textarea id="studio-footer" class="auto-grow" rows="1"
+              placeholder="@pricelens.ai • tinyurl.com/pricelens-ai">${esc(st.footerText)}</textarea>${suggestBtn('footer')}</div></div>
+          <p class="small muted">Logo e paleta grafite/dourado/laranja são fixas. Preços, mercados e
+            validades vêm das ofertas vigentes; comparativo só com mesmo produto + quantidade em outro mercado.</p>
+      </section>
+      <section class="card studio-step"><div class="step-head"><span class="step-num">5</span><div><h3>Gerar pacote</h3><p class="small muted">Copie o prompt para o Gemini ou baixe o pacote. No carrossel, gere um slide por vez, na ordem dos arquivos.</p></div></div>
+                  <label>Prompt para o Gemini (instruções em inglês, textos da arte em português; anexos: ${st.customRef ? 'layout personalizado' : 'layout aprovado'} + folha do mascote${st.format === 'carrossel' ? '; carrossel vem em blocos, cole um bloco por slide' : ''})</label>
           <textarea id="studio-gemini-prompt" rows="14">${esc(st.geminiPrompt)}</textarea>
           <div class="community-actions" style="margin-top:10px">
             <button class="btn narrow" id="studio-copy-prompt" ${lockedManual.length ? 'disabled title="Oferta travada na auditoria na seleção"' : ''}>Copiar prompt</button>
@@ -2043,8 +2047,7 @@ export function createInstagramStudio(ctx) {
               <button class="btn ghost narrow" id="studio-regen-caption">Regerar legenda</button>
             </div>
           </details>
-        </div>
-      </section>
+</section>
     </div>`
   }
 

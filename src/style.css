@@ -1403,3 +1403,25 @@ th:first-child,td:first-child{min-width:130px}
   .audit-panel{width:auto;flex:1;border-left:0;border-top:1px solid var(--line)}
   .audit-crop{max-height:170px}
 }
+
+/* UX Estúdio em passos (23/12): largura útil no desktop, seleção e
+   prévia lado a lado, sem coluna espremida nem texto vertical. */
+@media(min-width:1100px){.wrap:has(.studio-clean){max-width:1340px}}
+.studio-clean{display:grid;gap:14px}
+.studio-step{min-width:0}
+.step-head{display:flex;gap:12px;align-items:flex-start;margin-bottom:8px}
+.step-num{flex:none;width:34px;height:34px;border-radius:50%;background:var(--yellow);color:#141000;
+  font-weight:900;display:flex;align-items:center;justify-content:center;font-size:1.05rem}
+.step-head h3{margin:2px 0 2px}
+.step-head p{margin:0}
+.tip{cursor:help;color:var(--yellow);font-weight:800}
+.studio-step3{display:grid;gap:14px;align-items:start;min-width:0}
+@media(min-width:1000px){.studio-step3{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}
+  .studio-step3 .studio-out{position:sticky;top:14px}}
+.studio-clean .chip{white-space:nowrap}
+.studio-audit-banner{margin-bottom:14px;border-color:#5a3a08}
+.studio-audit-banner summary{cursor:pointer;font-weight:800;color:var(--yellow)}
+.studio-cards.grade{grid-template-columns:repeat(auto-fill,minmax(min(180px,100%),1fr))}
+.studio-card,.studio-pick{overflow-wrap:break-word}
+button.kpi .small-num{font-size:clamp(1rem,2.2vw,1.3rem);line-height:1.3;min-height:0;
+  overflow-wrap:break-word;hyphens:none}

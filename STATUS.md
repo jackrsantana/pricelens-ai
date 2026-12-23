@@ -2,6 +2,17 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **UX do Estúdio em passos + KPI (23/12, conta [pessoal]):** editor
+  reorganizado em 5 passos numerados (tema/categoria; formato,
+  páginas e quantidade juntos; seleção e prévia lado a lado em
+  grade ampla no desktop, empilhando no mobile; arte/mascote/textos;
+  gerar pacote), com instrução curta e tooltip de cascata/quarentena.
+  Contagens reconciliadas na tela e teto artificial de 24 candidatas
+  removido; auditoria virou banner recolhível fora da seleção;
+  chips sem quebra vertical; KPI mais vitórias sem truncar mercado.
+  Arquivos: src/instagram-studio.js, src/style.css, src/changelog.js,
+  STATUS.md. Próximo: Jackson conferir no desktop e no aparelho.
+
 - **Taxonomia enxuta sem Outros + cascata + distribuição (23/12,
   sobre c9d305b, conta [pessoal]):** categoria principal única e
   obrigatória em 13 corredores (offer-categories.js reescrito:
