@@ -49,6 +49,8 @@ export function createInstagramStudio(ctx) {
     acceptShortSlides: false, // aceitar slide menor que o pedido, sabendo
     coverSlide: false, // capa inicial genérica do carrossel (opcional)
     ctaSlide: false, // slide final de CTA do carrossel (opcional)
+    coverMascot: 'lupi', // mascote da capa (padrão: Lupi apresenta)
+    ctaMascot: 'olivia', // mascote do CTA final (padrão: Olívia fecha)
     themeSel: 'Mercearia', // categoria ÚNICA da arte (uma por oferta)
     selectionCriterion: 'economia', // economia | desconto | unidade (explícito, na tela)
     customDate: '', // AAAA-MM-DD (vazio = data-base)
@@ -1005,11 +1007,11 @@ export function createInstagramStudio(ctx) {
     const pkgTotal = plan.length + packageExtras()
     const lines = paginated
       ? [
-          ...(st.coverSlide ? [`🎠 Slide 1/${pkgTotal} (capa inicial) — apresentação da edição, sem ofertas; deslize para ver.`, ''] : []),
+          ...(st.coverSlide ? [`🎠 Slide 1/${pkgTotal} (capa inicial com ${MASCOT_NAME[coverMascotOf()]}) — apresentação da edição, sem ofertas; deslize para ver.`, ''] : []),
           ...plan.flatMap((p, si) => [
             `🎠 Slide ${si + 1 + packageOffset()}/${pkgTotal} — itens ${p.start + 1} a ${p.end} de ${items.length}:`,
             ...items.slice(p.start, p.end).map((r, i) => lineOf(r, p.start + i)), '']),
-          ...(st.ctaSlide ? [`🎠 Slide ${pkgTotal}/${pkgTotal} (final) — curta, comenta, compartilha e salva para quando precisar; confira o comparativo e o folheto original no site.`] : []),
+          ...(st.ctaSlide ? [`🎠 Slide ${pkgTotal}/${pkgTotal} (final com ${MASCOT_NAME[ctaMascotOf()]}) — curta, comenta, compartilha e salva para quando precisar; confira o comparativo e o folheto original no site.`] : []),
         ]
       : items.map(lineOf)
     const parts = [
@@ -1165,6 +1167,14 @@ export function createInstagramStudio(ctx) {
   // numeração X/N; sem eles, o comportamento é o de antes.
   const packageExtras = () => (st.coverSlide ? 1 : 0) + (st.ctaSlide ? 1 : 0)
   const packageOffset = () => (st.coverSlide ? 1 : 0)
+  const validMascot = (m, fallback = 'lupi') =>
+    (['lupi', 'faro', 'olivia'].includes(m) ? m : fallback)
+  const coverMascotOf = () => validMascot(st.coverMascot, 'lupi')
+  const ctaMascotOf = () => validMascot(st.ctaMascot, 'olivia')
+  // Nome base ordenável e plano do slide no ZIP (sem subpastas):
+  // 01-capa-lupi, 02-natal-lupi, 05-cta-olivia...
+  const slideBaseName = (index, kind, mascot, theme = '') =>
+    `${String(index + 1).padStart(2, '0')}-${kind}${theme ? `-${slugify(theme)}` : ''}-${validMascot(mascot)}`
   const artItems = (items) => items.slice(0, st.totalOffers)
   const postItems = (items) => st.format === 'carrossel' ? items : artItems(items)
   // Comparativo equivalente: mesmo produto+quantidade (grupo já validado)
@@ -1469,7 +1479,7 @@ export function createInstagramStudio(ctx) {
         const blocks = [
           ...(st.coverSlide ? [[
             `===== BLOCK 1 OF ${total} — INTRO COVER (no offers) =====`,
-            specialSlidePrompt('intro', { ...meta, index: 0, total }),
+            specialSlidePrompt('intro', { ...meta, mascot: coverMascotOf(), index: 0, total }),
           ].join('\n')] : []),
           ...plan.map((p, i) => [
             `===== BLOCK ${i + 1 + packageOffset()} OF ${total} — ${p.role === 'cover' && !st.coverSlide ? 'COVER' : p.role === 'last' ? 'LAST OFFER SLIDE' : 'OFFER SLIDE'} (items ${p.start + 1}-${p.end} of ${items.length}) =====`,
@@ -1477,7 +1487,7 @@ export function createInstagramStudio(ctx) {
           ].join('\n')),
           ...(st.ctaSlide ? [[
             `===== BLOCK ${total} OF ${total} — FINAL CTA (no offers) =====`,
-            specialSlidePrompt('cta', { ...meta, index: total - 1, total }),
+            specialSlidePrompt('cta', { ...meta, mascot: ctaMascotOf(), index: total - 1, total }),
           ].join('\n')] : []),
         ]
         return [
@@ -1819,7 +1829,17 @@ export function createInstagramStudio(ctx) {
                 <label class="check studio-check"><input type="checkbox" data-studio-cta-slide ${st.ctaSlide ? 'checked' : ''}>
                   Slide final de CTA (curta, comenta, compartilha, salva)</label>
               </div>
-              <p class="small muted" style="margin:4px 0 0">Capa e CTA entram na numeração dos slides e no ZIP único; sem bolinhas desenhadas, o Instagram mostra as dele.</p>`
+              <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">
+                <label class="small">Mascote da capa
+                  <select data-studio-cover-mascot ${st.coverSlide ? '' : 'disabled'}>
+                    ${[['lupi','🔎 Lupi'],['faro','🦊 Faro'],['olivia','🦉 Olívia']].map(([v,l]) => `<option value="${v}" ${coverMascotOf() === v ? 'selected' : ''}>${l}</option>`).join('')}
+                  </select></label>
+                <label class="small">Mascote do CTA final
+                  <select data-studio-cta-mascot ${st.ctaSlide ? '' : 'disabled'}>
+                    ${[['lupi','🔎 Lupi'],['faro','🦊 Faro'],['olivia','🦉 Olívia']].map(([v,l]) => `<option value="${v}" ${ctaMascotOf() === v ? 'selected' : ''}>${l}</option>`).join('')}
+                  </select></label>
+              </div>
+              <p class="small muted" style="margin:4px 0 0">Capa e CTA entram na numeração dos slides e no ZIP único (arquivos soltos na raiz, nomes ordenáveis); sem bolinhas desenhadas, o Instagram mostra as dele.</p>`
     const footerPreview = (full) => `<p class="small muted" style="margin:4px 0 8px">Rodapé ${full ? 'completo' : 'curto'} deste slide: ${full
       ? `Sistema em fase BETA • Apoie o projeto no link da bio · @pricelens.ai • tinyurl.com/pricelens-ai · ${esc(HISTORY_NOTE)} · Conteúdo assistido por IA: imagens ilustrativas.`
       : '@pricelens.ai • tinyurl.com/pricelens-ai'}</p>`
@@ -1994,12 +2014,12 @@ export function createInstagramStudio(ctx) {
           <h3 style="margin-top:0">Prévia dos cards <span class="ai-badge">IA</span></h3>
           ${items.length ? (st.format === 'carrossel' && carouselPlan(items.length).length + packageExtras() > 1
             ? [
-                ...(st.coverSlide ? [`<p class="small muted" style="margin:8px 0 4px"><b>Slide 1/${carouselPlan(items.length).length + packageExtras()} (capa inicial)</b> — apresentação da edição, sem ofertas; deslize para ver</p>${footerPreview(false)}`] : []),
+                ...(st.coverSlide ? [`<p class="small muted" style="margin:8px 0 4px"><b>Slide 1/${carouselPlan(items.length).length + packageExtras()} (capa inicial com ${esc(MASCOT_NAME[coverMascotOf()])})</b> — apresentação da edição, sem ofertas; deslize para ver</p>${footerPreview(false)}`] : []),
                 ...carouselPlan(items.length).map((p, si) => `
               <p class="small muted" style="margin:8px 0 4px"><b>Slide ${si + 1 + packageOffset()}/${carouselPlan(items.length).length + packageExtras()}</b> — itens ${p.start + 1} a ${p.end} de ${items.length}</p>
               <div class="studio-cards ${st.layout}">${items.slice(p.start, p.end).map((r, i) => previewCard(r, p.start + i)).join('')}</div>
               ${footerPreview(!st.ctaSlide && si === carouselPlan(items.length).length - 1)}`),
-                ...(st.ctaSlide ? [`<p class="small muted" style="margin:8px 0 4px"><b>Slide ${carouselPlan(items.length).length + packageExtras()}/${carouselPlan(items.length).length + packageExtras()} (CTA final)</b> — curta, comenta, compartilha e salva; confira comparativo e folheto original no site</p>${footerPreview(true)}`] : []),
+                ...(st.ctaSlide ? [`<p class="small muted" style="margin:8px 0 4px"><b>Slide ${carouselPlan(items.length).length + packageExtras()}/${carouselPlan(items.length).length + packageExtras()} (CTA final com ${esc(MASCOT_NAME[ctaMascotOf()])})</b> — curta, comenta, compartilha e salva; confira comparativo e folheto original no site</p>${footerPreview(true)}`] : []),
               ].join('')
             : `<div class="studio-cards ${st.layout}">${items.map((r, i) => previewCard(r, i)).join('')}</div>${footerPreview(true)}`)
             : '<p class="small muted">Nenhuma oferta elegível na categoria/etiqueta escolhida pela cascata, sem trava de auditoria e sem quarentena — nada é inventado para preencher. Troque o critério/categoria ou marque manualmente na lista.</p>'}
@@ -2122,7 +2142,17 @@ export function createInstagramStudio(ctx) {
           <label class="check studio-check"><input type="checkbox" data-studio-cta-slide ${st.ctaSlide ? 'checked' : ''}>
             Slide final de CTA (curta, comenta, compartilha, salva)</label>
         </div>
-        <p class="small muted" style="margin:4px 0 0">Capa e CTA entram na numeração e no ZIP único do carrossel; sem bolinhas desenhadas.</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">
+          <label class="small">Mascote da capa
+            <select data-studio-cover-mascot ${st.coverSlide ? '' : 'disabled'}>
+              ${[['lupi','🔎 Lupi'],['faro','🦊 Faro'],['olivia','🦉 Olívia']].map(([v,l]) => `<option value="${v}" ${coverMascotOf() === v ? 'selected' : ''}>${l}</option>`).join('')}
+            </select></label>
+          <label class="small">Mascote do CTA final
+            <select data-studio-cta-mascot ${st.ctaSlide ? '' : 'disabled'}>
+              ${[['lupi','🔎 Lupi'],['faro','🦊 Faro'],['olivia','🦉 Olívia']].map(([v,l]) => `<option value="${v}" ${ctaMascotOf() === v ? 'selected' : ''}>${l}</option>`).join('')}
+            </select></label>
+        </div>
+        <p class="small muted" style="margin:4px 0 0">Capa e CTA entram na numeração e no ZIP único do carrossel (arquivos soltos na raiz, nomes ordenáveis); sem bolinhas desenhadas.</p>
       </div>
       <div class="community-actions" style="margin:8px 0">
         <button type="button" class="btn ghost narrow" id="studio-queue-preset">🎠 Preset: Lupi Natal + Faro Carnes + Olívia Hortifruti</button>
@@ -2287,7 +2317,7 @@ export function createInstagramStudio(ctx) {
         <button type="button" class="btn ghost narrow" id="studio-carousel-caption" ${canPackage ? '' : 'disabled'}>Copiar legenda do carrossel</button>
         ${sel.length ? '<button type="button" class="btn ghost narrow" id="studio-carousel-clear">Limpar seleção</button>' : ''}
       </div>
-      <p class="small muted" style="margin:4px 0 10px">Um ZIP só com todos os slides numerados na ordem${st.coverSlide ? ', capa inicial' : ''}${st.ctaSlide ? ' e CTA final' : ''}, prompt de cada slide, referências, legenda única e leia-me. No Instagram, suba as artes geradas na mesma ordem: as bolinhas de paginação aparecem sozinhas.</p>`
+      <p class="small muted" style="margin:4px 0 10px">Um ZIP só, arquivos soltos na raiz com nomes ordenáveis, todos os slides numerados na ordem${st.coverSlide ? ', capa inicial' : ''}${st.ctaSlide ? ' e CTA final' : ''}, prompt de cada slide, referências, legenda única e leia-me. No Instagram, suba as artes geradas na mesma ordem: as bolinhas de paginação aparecem sozinhas.</p>`
     return carouselBar + st.drafts.map((d) => `
       <label class="check studio-check" style="margin:8px 0 0">
         <input type="checkbox" data-draft-carousel="${d.id}" ${sel.includes(d.id) ? 'checked' : ''}>
@@ -2542,7 +2572,7 @@ export function createInstagramStudio(ctx) {
       `🎠 ${drafts.length} conjunto${drafts.length === 1 ? '' : 's'} de ofertas num post só, em ${pkgTotal} slides — deslize e compare! 🔎`,
       ...(dupNames.length ? [`⚠️ Atenção: produto repetido entre slides neste agrupamento manual: ${dupNames.join(', ')}.`] : []),
       '',
-      ...(st.coverSlide ? [`1/${pkgTotal} 🎠 Capa — apresentação da edição; deslize para ver as ofertas.`, ''] : []),
+      ...(st.coverSlide ? [`1/${pkgTotal} 🎠 Capa com ${MASCOT_NAME[coverMascotOf()]} — apresentação da edição; deslize para ver as ofertas.`, ''] : []),
       blocks.join('\n\n'),
       ...(st.ctaSlide ? ['', `${pkgTotal}/${pkgTotal} 💛 Curta, comenta, compartilha e salva para quando precisar; confira o comparativo e o folheto original no site.`] : []),
       '',
@@ -2560,7 +2590,7 @@ export function createInstagramStudio(ctx) {
   // layout + folha do mascote + prompt, mais legenda única e leia-me.
   // Serve para a fila de categorias e para rascunhos agrupados; o
   // carrossel paginado do editor usa downloadEditorPackageZip, com a
-  // mesma estrutura de pastas.
+  // mesma estrutura plana, sem subpastas.
   const draftMeta = (d, offerCount) => ({
     title: d.title || '', subtitle: d.subtitle || '', theme: d.theme || '',
     mascot: ['lupi', 'faro', 'olivia'].includes(d.mascot) ? d.mascot : 'lupi',
@@ -2573,7 +2603,8 @@ export function createInstagramStudio(ctx) {
     return new Uint8Array(await res.arrayBuffer())
   }
   async function packageFiles(slides, caption, readmeLines) {
-    // slides: [{dir, mascot, prompt}]
+    // slides: [{base, mascot, prompt}] — arquivos SOLTOS na raiz do
+    // ZIP, sem subpastas, nome ordenável por slide (pedido de 23/12).
     const enc = new TextEncoder()
     const layoutBytes = st.customRef?.dataUrl
       ? Uint8Array.from(atob(st.customRef.dataUrl.split(',')[1] || ''), (c) => c.charCodeAt(0))
@@ -2584,9 +2615,9 @@ export function createInstagramStudio(ctx) {
       const mascot = ['lupi', 'faro', 'olivia'].includes(slide.mascot) ? slide.mascot : 'lupi'
       if (!mascotCache[mascot]) mascotCache[mascot] = await fetchBytes(`/studio-mascote-${mascot}.jpg`)
       files.push(
-        { name: `${slide.dir}/1-layout-aprovado.jpg`, bytes: layoutBytes },
-        { name: `${slide.dir}/2-mascote-${mascot}.jpg`, bytes: mascotCache[mascot] },
-        { name: `${slide.dir}/3-prompt.txt`, bytes: enc.encode(slide.prompt || '') },
+        { name: `${slide.base}-layout.jpg`, bytes: layoutBytes },
+        { name: `${slide.base}-mascote.jpg`, bytes: mascotCache[mascot] },
+        { name: `${slide.base}-prompt.txt`, bytes: enc.encode(slide.prompt || '') },
       )
     }
     files.push(
@@ -2600,9 +2631,13 @@ export function createInstagramStudio(ctx) {
     '',
     ...labels,
     '',
-    '1) Para cada slide, na ordem das pastas, anexe no Gemini 1-layout-aprovado.jpg e 2-mascote, nessa ordem, e cole o 3-prompt.txt da pasta do slide. Gere uma imagem por slide, sem juntar slides.',
-    '2) Confira cada arte: mesmo molde, numeração do slide, deslize fora do último e nenhum texto sobreposto. Não desenhe bolinhas de paginação: o Instagram mostra as dele.',
-    '3) No Instagram, crie um post em carrossel e selecione as artes geradas na ordem das pastas (slide-01, slide-02, ...).',
+    'Os arquivos vêm soltos na raiz deste ZIP, sem subpastas, com nomes ordenáveis: 01-capa-lupi-layout.jpg, 01-capa-lupi-mascote.jpg, 01-capa-lupi-prompt.txt, 02-... e assim por diante, mais legenda-carrossel.txt e este leia-me.txt.',
+    '',
+    'IMPORTANTE: gere UM slide por vez no Gemini. Ele não gera várias imagens automaticamente de uma vez: cada slide é uma geração separada, na ordem dos números.',
+    '',
+    '1) Para cada slide, na ordem dos números (01, 02, 03...), anexe no Gemini o arquivo -layout.jpg e o -mascote.jpg daquele slide, nessa ordem, e cole o conteúdo do -prompt.txt do mesmo número. Gere uma imagem por slide, sem juntar slides e sem colar todos os prompts de uma vez.',
+    '2) Aprove o primeiro slide antes de seguir; nos próximos, mantenha a mesma identidade do slide aprovado. Confira cada arte: mesmo molde, numeração do slide, deslize fora do último e nenhum texto sobreposto. Não desenhe bolinhas de paginação: o Instagram mostra as dele.',
+    '3) No Instagram, crie um post em carrossel e selecione as artes geradas na ordem dos números (01, 02, 03...).',
     '4) Cole a legenda-carrossel.txt como legenda única do post.',
   ]
   async function downloadCarouselZip() {
@@ -2614,29 +2649,29 @@ export function createInstagramStudio(ctx) {
         a + (Array.isArray(d.items) ? d.items.length : 0), 0)
       const slides = [
         ...(st.coverSlide ? [{
-          dir: `slide-01-capa-${draftMeta(drafts[0]).mascot}-${slugify(drafts[0].theme)}`,
-          mascot: draftMeta(drafts[0]).mascot,
+          base: slideBaseName(0, 'capa', coverMascotOf()),
+          mascot: coverMascotOf(),
           prompt: specialSlidePrompt('intro',
-            { ...draftMeta(drafts[0], offerCount), index: 0, total }),
+            { ...draftMeta(drafts[0], offerCount), mascot: coverMascotOf(), index: 0, total }),
         }] : []),
         ...drafts.map((d, i) => {
           const mascot = draftMeta(d).mascot
           const idx = i + packageOffset()
           return {
-            dir: `slide-${String(idx + 1).padStart(2, '0')}-${mascot}-${slugify(d.theme)}`,
+            base: slideBaseName(idx, slugify(d.theme), mascot),
             mascot,
             prompt: carouselPrompt(d, idx, total),
           }
         }),
         ...(st.ctaSlide ? [{
-          dir: `slide-${String(total).padStart(2, '0')}-cta-final-${draftMeta(drafts[drafts.length - 1]).mascot}`,
-          mascot: draftMeta(drafts[drafts.length - 1]).mascot,
+          base: slideBaseName(total - 1, 'cta', ctaMascotOf()),
+          mascot: ctaMascotOf(),
           prompt: specialSlidePrompt('cta',
-            { ...draftMeta(drafts[drafts.length - 1], offerCount), index: total - 1, total }),
+            { ...draftMeta(drafts[drafts.length - 1], offerCount), mascot: ctaMascotOf(), index: total - 1, total }),
         }] : []),
       ]
       const labels = slides.map((slide, i) =>
-        `Slide ${i + 1}/${total}: pasta ${slide.dir}`)
+        `Slide ${i + 1}/${total}: arquivos ${slide.base}-layout.jpg, ${slide.base}-mascote.jpg e ${slide.base}-prompt.txt`)
       const files = await packageFiles(slides, carouselCaption(drafts), packageReadme(labels))
       downloadBlob(makeZip(files), carouselZipName(drafts))
       toast('ZIP único do carrossel baixado: gere cada slide no Gemini e poste na ordem 🎠')
@@ -2657,25 +2692,25 @@ export function createInstagramStudio(ctx) {
         mascot: st.mascot, offerCount: items.length }
       const slides = [
         ...(st.coverSlide ? [{
-          dir: `slide-01-capa-${st.mascot}-${slugify(st.themeSel)}`,
-          mascot: st.mascot,
-          prompt: specialSlidePrompt('intro', { ...meta, index: 0, total }),
+          base: slideBaseName(0, 'capa', coverMascotOf()),
+          mascot: coverMascotOf(),
+          prompt: specialSlidePrompt('intro', { ...meta, mascot: coverMascotOf(), index: 0, total }),
         }] : []),
         ...plan.map((pl, i) => {
           const idx = i + packageOffset()
           return {
-            dir: `slide-${String(idx + 1).padStart(2, '0')}-ofertas-${pl.start + 1}-a-${pl.end}-${st.mascot}-${slugify(st.themeSel)}`,
+            base: slideBaseName(idx, slugify(st.themeSel), st.mascot),
             mascot: st.mascot,
             prompt: buildGeminiPrompt(items, { slide: { ...pl, index: idx, total } }),
           }
         }),
         ...(st.ctaSlide ? [{
-          dir: `slide-${String(total).padStart(2, '0')}-cta-final-${st.mascot}`,
-          mascot: st.mascot,
-          prompt: specialSlidePrompt('cta', { ...meta, index: total - 1, total }),
+          base: slideBaseName(total - 1, 'cta', ctaMascotOf()),
+          mascot: ctaMascotOf(),
+          prompt: specialSlidePrompt('cta', { ...meta, mascot: ctaMascotOf(), index: total - 1, total }),
         }] : []),
       ]
-      const labels = slides.map((slide, i) => `Slide ${i + 1}/${total}: pasta ${slide.dir}`)
+      const labels = slides.map((slide, i) => `Slide ${i + 1}/${total}: arquivos ${slide.base}-layout.jpg, ${slide.base}-mascote.jpg e ${slide.base}-prompt.txt`)
       const caption = st.captionDirty ? st.caption : top14Caption(items)
       const files = await packageFiles(slides, caption, packageReadme(labels))
       downloadBlob(makeZip(files),
@@ -3071,6 +3106,12 @@ export function createInstagramStudio(ctx) {
     document.querySelectorAll('[data-studio-cta-slide]').forEach((box) => {
       box.onchange = () => { st.ctaSlide = box.checked; refresh() }
     })
+    document.querySelectorAll('[data-studio-cover-mascot]').forEach((sel) => {
+      sel.onchange = () => { st.coverMascot = validMascot(sel.value, 'lupi'); refresh() }
+    })
+    document.querySelectorAll('[data-studio-cta-mascot]').forEach((sel) => {
+      sel.onchange = () => { st.ctaMascot = validMascot(sel.value, 'olivia'); refresh() }
+    })
     const packageBtn = document.querySelector('#studio-download-package')
     if (packageBtn) packageBtn.onclick = () => {
       if (lockedManualOffers().length) { toast('Oferta travada na auditoria na seleção: audite e limpe, ou tire da seleção, antes de baixar.'); return }
@@ -3274,7 +3315,7 @@ export function createInstagramStudio(ctx) {
 
   return { viewHTML, bind, suggestSet, titleOptions, subtitleOptions, footerOptions, themesOf, themeMatch,
     _test: { st, auditOfferIssues, carouselPlan, buildGeminiPrompt, buildShortPrompt, top14Caption,
-      carouselCaption, carouselPrompt, specialSlidePrompt, clampArtCount, makeZip,
+      carouselCaption, carouselPrompt, specialSlidePrompt, clampArtCount, makeZip, slideBaseName, coverMascotOf, ctaMascotOf, packageReadme,
       candidates, selectedItems, lockedManualOffers, repeatedProducts,
       criterionDeclaration, effectiveSubtitle, comparisonSummary,
       eligibleForCriterion, sortByCriterion, poolRows, categoryCounts,

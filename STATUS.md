@@ -35,7 +35,15 @@ Quem subir código atualiza este arquivo no mesmo push.
   api/extract-flyer.js, supabase/offer-category.sql (novo),
   src/changelog.js, STATUS.md. Próximo: Jackson testar no
   aparelho e aplicar offer-category.sql quando quiser a correção
-  manual gravada.
+  manual gravada. Acréscimo na mesma entrega: ZIP do carrossel
+  PLANO, arquivos soltos na raiz com nome ordenável por slide
+  (01-capa-lupi-layout/mascote/prompt, 02-natal-lupi-...),
+  legenda-carrossel.txt e leia-me.txt mandando gerar um slide por
+  vez no Gemini (ele não gera várias imagens automaticamente);
+  seletores de mascote da capa (padrão Lupi) e do CTA final
+  (padrão Olívia) no editor e na fila, refletidos em prévia,
+  prompt, nomes e legenda. Harness da estrutura plana e da troca
+  de mascotes verde.
 - **Trilha de auditoria: diagnóstico + SQL pronto (23/12, sobre
   c1ccfd0, conta [pessoal]):** as 3 correções auditadas salvaram e
   foram verificadas (Avivar desfiado 400g, queijo coalho 100g,
