@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-cta-legenda-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T06:30:00-03:00',
+    when: '23/12 · 06:30',
+    icon: '👉',
+    title: 'Estúdio: CTA de seguir, salvar e compartilhar na legenda',
+    desc: 'As legendas geradas (post único e carrossel) agora trazem chamada para ação completa: conferir a lista completa no site pelo link da bio, seguir @pricelens.ai, salvar o post, compartilhar com quem ama economizar e apoiar o projeto em fase BETA. A arte já trazia @pricelens.ai e o link no rodapé.',
+  },
+  {
     id: 'estudio-carrossel-rascunhos-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T06:24:00-03:00',

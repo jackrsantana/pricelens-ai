@@ -835,6 +835,8 @@ export function createInstagramStudio(ctx) {
     parts.push(
       'Isso é só um recorte: a comparação completa, com histórico e veredito de cada oferta, está no link da bio. 👇',
       '',
+      '👉 Siga @pricelens.ai pra não perder as próximas ofertas, salve este post e compartilhe com quem ama economizar!',
+      '',
       'O PriceLens.AI ainda está em fase BETA: se ele te ajuda a economizar, apoie o projeto pelo link da bio e ajude a manter no ar. 💛',
       '',
       '#SãoGotardo #Ofertas #Economia #Supermercado #PriceLensAI')
@@ -1628,6 +1630,7 @@ export function createInstagramStudio(ctx) {
       blocks.join('\n\n'),
       '',
       '👉 Arraste para ver todos os slides e confira a lista completa, com validade de cada oferta, no site pelo link da bio: @pricelens.ai',
+      '📌 Siga @pricelens.ai pra não perder as próximas ofertas, salve este post e compartilhe com quem ama economizar!',
       '💛 Estamos em fase BETA: apoie pelo link da bio e ajude o PriceLens.AI a crescer.',
       '',
       [...hashtags].slice(0, 8).join(' '),

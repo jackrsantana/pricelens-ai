@@ -7,6 +7,17 @@ Quem subir código atualiza este arquivo no mesmo push.
   principal), reconciliada sobre a main 378cc901 [pessoal] da reserva
   (13 commits de 22/12 à noite preservados), sem reverter nada.
 - **Quando:** 2026-12-23 de manhã
+- **O que mudou (CTA nas legendas):** Jackson pediu CTA sempre nas
+  artes/legendas incentivando Instagram e site. Arte já tinha
+  @pricelens.ai + link no rodapé e legenda tinha link da bio/apoio;
+  faltava seguir/salvar/compartilhar — adicionado à legenda do post
+  único e à legenda única do carrossel. Guia de analytics/CTA para
+  Jackson em ~/workspace/proactivity/analytics-cta-23-12/guia.md
+  (fora do repo): nenhum rastreamento instalado no site hoje
+  (sem GA4/pixel/Vercel Analytics no código), pacote mínimo
+  recomendado GA4 gratuito + UTM, aguardando aprovação dele para
+  criar conta/instalar. Arquivos: src/instagram-studio.js,
+  src/changelog.js, STATUS.md.
 - **O que mudou (carrossel de rascunhos):** Jackson quer postar os 3
   mascotes/categorias em carrossel. Rascunhos salvos ganharam seleção
   ordenada de 2-3 slides (checkbox por rascunho com posição X/N, barra
