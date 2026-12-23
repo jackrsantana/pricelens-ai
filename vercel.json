@@ -70,7 +70,7 @@
       ]
     },
     {
-      "source": "/(.*\\.(?:png|jpg|jpeg|webp|mp4))",
+      "source": "/(.*\\.(?:png|jpg|jpeg|webp))",
       "headers": [
         {
           "key": "Cache-Control",
