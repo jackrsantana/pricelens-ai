@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-validade-colada-destaque-2026-12-22',
+    audience: 'admin',
+    at: '2026-12-22T23:58:00-03:00',
+    when: '22/12 · 23:58',
+    icon: '🗓️',
+    title: 'Estúdio: validade colada no destaque, comparativo separado',
+    desc: 'A validade do card agora vai colada no mercado em destaque e no preço principal, nunca abaixo do comparativo. O comparativo virou linhazinha separada no rodapé do card, rotulada "Comparativo:" e só com o mercado rival; se o rival tiver validade diferente, ela aparece junto dele, rotulada. Prompt, prompt curto e prévia do Estúdio atualizados.',
+  },
+  {
     id: 'estudio-destaque-mais-barato-2026-12-22',
     audience: 'admin',
     at: '2026-12-22T23:55:00-03:00',

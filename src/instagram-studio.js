@@ -371,10 +371,14 @@ export function createInstagramStudio(ctx) {
       if (!cur || o.price < cur.price) byMarket.set(o.marketId, o)
     }
     return [...byMarket.values()].sort((a, b) => a.price - b.price).slice(0, 3)
-      .map((o) => ({ marketId: o.marketId, price: o.price, o }))
+      .map((o) => ({ marketId: o.marketId, price: o.price, o, valid: normalizeValidity(o.validUntil, o.createdAt) }))
   }
+  // Comparativo rotulado e SÓ do rival (repetir o destaque na linhazinha
+  // confundia a validade, que parecia do rival): validade do rival só
+  // entra, rotulada, quando difere da validade do destaque.
   const rivalLine = (r) => (r.rivals && r.rivals.length)
-    ? [r.o, ...r.rivals].map((x) => `${marketName(x.marketId)} ${money(x.price)}`).join(' · ') +
+    ? 'Comparativo: ' + r.rivals.map((x) => `${marketName(x.marketId)} ${money(x.price)}` +
+        (x.valid && x.valid !== r.valid ? ` (válido até ${fmtDate(x.valid)})` : '')).join(' · ') +
       (() => { const d = r.rivals[0].price - r.o.price
         return d > 0 ? ` — economize ${money(d)} (${(d / r.rivals[0].price * 100).toFixed(0)}%)` : '' })()
     : ''
@@ -915,8 +919,8 @@ export function createInstagramStudio(ctx) {
     const offers = items.map((r, i) => {
       const rival = rivalBest(r)
       return `${i + 1}. ${r.o.product} ${r.o.qty}${r.o.unit} — ${money(r.o.price)} at ${shortMarket(r.o.marketId)}` +
-        (rival ? ` (equivalent at ${shortMarket(rival.marketId)}: ${money(rival.price)})` : '') +
-        (r.valid ? `, valid until ${fmtDate(r.valid)}` : ', validity not specified in flyer')
+        (r.valid ? `, validity glued to highlighted market: valid until ${fmtDate(r.valid)}` : ', validity not specified in flyer, glued to highlighted market') +
+        (rival ? ` (separate labeled comparison at card bottom: Comparativo: ${shortMarket(rival.marketId)} ${money(rival.price)}${rival.valid && rival.valid !== r.valid ? `, rival valid until ${fmtDate(rival.valid)}` : ''})` : '')
     }).join('; ')
     return `Dark charcoal, gold and orange promotional Instagram flyer for PriceLens.AI in Sao Gotardo MG, ` +
       `fixed PriceLens.AI logo, 3D mascot ${(MASCOT_NAME[st.mascot] || 'Lupi').toUpperCase()} framed inside a clean bordered container with zero cropping, ` +
@@ -980,8 +984,7 @@ export function createInstagramStudio(ctx) {
       const bits = [
         `${i + 1}${medal}. "${r.o.product}"`,
         `brand-quantity text: "${[r.o.brand, `${r.o.qty}${r.o.unit}`].filter(Boolean).join(' · ')}"`,
-        `market text: "${marketName(r.o.marketId)}"`,
-        r.valid ? `validity text: "válido até ${fmtDate(r.valid)}"` : 'validity text: "validade não especificada no folheto" (the flyer states no validity date — write exactly that, never invent a date and never omit it)',
+        `highlighted market + validity GLUED together in one line directly under the product name, right above/next to the large price (never below the comparison line): "${marketName(r.o.marketId)} · ${r.valid ? `válido até ${fmtDate(r.valid)}` : 'validade não especificada no folheto'}"${r.valid ? '' : ' (the flyer states no validity date — write exactly that, never invent a date and never omit it)'} — this validity belongs ONLY to the highlighted market`, 
       ]
       if (r.o.oldPrice > r.o.price) bits.push(`small struck-through "De: ${money(r.o.oldPrice)}" and large current price "${money(r.o.price)}", orange badge "-${Math.round(r.disc)}%"`)
       else bits.push(`no previous price in the flyer: do NOT invent a "De:" price and do NOT create a discount badge; large current price "${money(r.o.price)}" in the same place and size as the other cards`)
@@ -993,7 +996,7 @@ export function createInstagramStudio(ctx) {
         bits.push(`orange card badge text: "${r.badge}"`)
       }
       if (r.why && whyCount[r.why] === 1 && !r.why.startsWith('de R$')) bits.push(`small reason line (this card only), verbatim in Portuguese: "${r.why}"`)
-      if (rivalLine(r)) bits.push(`MARKET COMPARISON line, in a MUCH SMALLER line below the price, overlapping nothing, verbatim in Portuguese: "${rivalLine(r)}" — the highlighted price stays the card market price; other markets appear only in that small line, with exactly those values`)
+      if (rivalLine(r)) bits.push(`SEPARATE COMPARISON line at the very BOTTOM of the card, visually separated from the highlighted market/validity/price block above it, much smaller, overlapping nothing, verbatim in Portuguese: "${rivalLine(r)}" — it is labeled "Comparativo:" and names ONLY the rival market(s); any validity inside it belongs to that rival, never to the highlighted market`)
       bits.push('illustrative product image with a small "IA" badge at the TOP RIGHT corner of the image, identical on every card')
       return '- ' + bits.join(' · ')
     })
@@ -1030,11 +1033,11 @@ export function createInstagramStudio(ctx) {
       '- No invented text and no sentence repeated from card to card beyond what each item specifies.',
       '',
       'SINGLE CARD STANDARD (identical across all ' + n + ' cards, with or without discount):',
-      '- Fixed structure: medal/number at the card top left, product image on the left, product name highlighted, smaller standardized brand-quantity below the name, market badge, validity, price.',
+      '- Fixed structure, top to bottom: medal/number at the card top left, product image on the left, product name highlighted, smaller standardized brand-quantity below the name, then ONE glued line with highlighted market + its validity, then the large price. The validity is part of the highlighted market block and must NEVER appear below or next to the comparison line.',
       '- With a previous price: small struck-through "De: R$ X", large current price in yellow and orange discount badge at the card top right.',
       '- Without a previous price: same layout, same place and same size for the current price, never inventing a "De:" price, a discount badge or an orange tag repeating the price.',
       '- Small "IA" badge always at the TOP RIGHT corner of the product image, identical on every card.',
-      ...(items.some((r) => rivalLine(r)) ? ['- Card with a COMPARISON indicated in the item: the card best price stays highlighted and, right below it, a much smaller line (small font, overlapping no price, validity, badge or border) shows the same product + quantity at the other markets, exactly as written in the item. A card with no comparison indicated gets NO such line and no other-market price may be invented.'] : []),
+      ...(items.some((r) => rivalLine(r)) ? ['- Card with a COMPARISON indicated in the item: the comparison is a SEPARATE, labeled ("Comparativo:") much smaller line at the very BOTTOM of the card, visually separated from the highlighted market + validity + price block, naming only the rival market(s) exactly as written. The highlighted validity stays glued to the highlighted market above the price, never under the comparison. A card with no comparison indicated gets NO such line and no other-market price may be invented.'] : []),
       '- NO text overlapping text, borders or any element; no text leaking out of the card; strong contrast; decoration never behind logo, price, validity or link; numbers centered inside badges and medals.',
       '- Prices, discounts, markets, quantities and validities EXACTLY as listed below: never invent, round or change any number.',
       ...(items.some((r) => !r.valid) ? ['- Some item(s) have NO validity date stated in the flyer: on those cards write "validade não especificada no folheto" instead of a date — never invent validity.'] : []),
@@ -1063,8 +1066,8 @@ export function createInstagramStudio(ctx) {
       `[ ] Mascot ${mascotName} identical to attachment 2 (front view), whole, with no new accessory or clothes.`,
       `[ ] Exactly ${n} cards, in order, no item more or less.`,
       '[ ] All prices, discounts, markets, quantities and validities verbatim, with no invented or rounded number.',
-      '[ ] Validity on every card (or "validade não especificada no folheto" where indicated) and the condition written wherever the price is conditioned.',
-      ...(items.some((r) => rivalLine(r)) ? ['[ ] Comparison small line only on the indicated cards, much smaller than the highlighted price, with no overlap and verbatim values.'] : []),
+      '[ ] Validity on every card glued to the highlighted market right above/next to the large price (or "validade não especificada no folheto" where indicated), never below the comparison line, and the condition written wherever the price is conditioned.',
+      ...(items.some((r) => rivalLine(r)) ? ['[ ] Comparison line only on the indicated cards, labeled "Comparativo:", separate at the card bottom, much smaller than the highlighted price, naming only rival markets, with no overlap and verbatim values; no validity ambiguity between highlight and rival.'] : []),
       '[ ] "IA" badge at the top right of every product image; no overlap; nothing cropped.',
       '[ ] Footer complete and verbatim, with @pricelens.ai and tinyurl.com/pricelens-ai readable.',
       '[ ] Every artwork text is in Portuguese verbatim; no English instruction text leaked into the artwork.',
@@ -1117,8 +1120,9 @@ export function createInstagramStudio(ctx) {
       const rival = rivalBest(r)
       if (!rival) return ''
       const diff = rival.price - r.o.price
-      return `<span class="rival">⚔️ ${esc(shortMarket(rival.marketId))}: ${money(rival.price)}` +
-        (diff > 0 ? ` (${money(diff)} a mais)` : diff < 0 ? ` (${money(-diff)} a menos)` : ' (mesmo preço)') +
+      return `<span class="rival">⚔️ Comparativo: ${esc(shortMarket(rival.marketId))}: ${money(rival.price)}` +
+        (diff > 0 ? ` (${money(diff)} a mais)` : '') +
+        (rival.valid && rival.valid !== r.valid ? ` · válido até ${fmtDate(rival.valid)}` : '') +
         `</span>`
     }
     return `
@@ -1214,7 +1218,7 @@ export function createInstagramStudio(ctx) {
           ${items.length ? `<div class="studio-cards ${st.layout}">
             ${items.map((r, i) => `<div class="studio-card">
               <b>${i + 1}. ${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
-              <span class="small muted">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · validade não especificada'}</span><br>
+              <span class="small muted">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · válido até ${fmtDate(r.valid)}` : ' · validade não especificada no folheto'}</span><br>
               <span class="price">${money(r.o.price)}</span>${r.condition ? ` <span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}${r.alert ? ` <span class="badge warn">📌 ${esc(r.alert)}</span>` : ''}${Math.max(r.disc, r.savingPct) >= 1 ? ` <span class="badge ok">−${Math.max(r.disc, r.savingPct).toFixed(0)}%</span>` : ''}
               ${rivalHtml(r)}
             </div>`).join('')}
