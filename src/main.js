@@ -4,7 +4,9 @@ import { parseFlyerLines, parseFlyerText, parseFlyerWords, guessMarketAndValidit
 import { createPwa } from './pwa.js'
 import { createNews } from './news.js'
 import { initAnalytics, trackEvent, trackPageView } from './analytics.js'
-import { THEME_CATEGORIES, singleCategoryOf, normalizeCategoryTheme } from './offer-categories.js'
+import { THEME_CATEGORIES, CATEGORIES as MAIN_CATEGORIES, OCCASION_TAGS, QUARANTINE,
+  classifyOffer, singleCategoryOf, normalizeCategoryTheme,
+  themeMatchOffer } from './offer-categories.js'
 import { comparisonSaving, isAuditLocked } from './selection-rules.js'
 import { applyQuantityGuard, auditOfferIssues } from './quantity-guard.js'
 
@@ -373,7 +375,10 @@ const auditLocked = (o) => {
   }
   return _auditLockCache.get(key)
 }
-const isComparable = (o) => !isFlagged(o) && !auditLocked(o)
+// Quarentena de classificação também fica fora da comparação/top:
+// sem categoria principal não entra em arte nem em economia somada.
+const isComparable = (o) => !isFlagged(o) && !auditLocked(o) &&
+  categoryOf(o.product, o.categoryOverride) !== QUARANTINE
 const conditionBadge = (o) => offerCondition(o)
   ? `<span class="badge warn" title="Preço com condição impressa no folheto">🏷️ ${esc(offerCondition(o))}</span>` : ''
 const alertBadge = (o) => offerAlert(o)
@@ -638,16 +643,24 @@ function principalCategoryOf(product) {
 // produto, igual na lista, filtro, fila, prévia, prompt, legenda, aba
 // Ofertas e Dashboard. Chester é Natal e só Natal; farofa é Mercearia.
 const _singleCatCache = new Map()
-function categoryOf(product) {
-  const key = String(product || '')
+function classificationOf(product, override) {
+  const key = `${String(product || '')}|${override || ''}`
   if (!_singleCatCache.has(key)) {
     if (_singleCatCache.size > 20000) _singleCatCache.clear()
-    _singleCatCache.set(key, singleCategoryOf(product, principalCategoryOf(product)))
+    _singleCatCache.set(key,
+      classifyOffer(product, principalCategoryOf(product), override))
   }
   return _singleCatCache.get(key)
 }
-const offerCategoryHTML = (o) =>
-  `<span class="badge info" title="Categoria única da oferta">${esc(categoryOf(o.product))}</span>`
+function categoryOf(product, override) {
+  return classificationOf(product, override).category || QUARANTINE
+}
+const offerCategoryHTML = (o) => {
+  const c = classificationOf(o.product, o.categoryOverride)
+  if (c.quarantine) return `<span class="badge warn" title="Sem categoria principal: fora de seleção e arte até classificar">⚠️ ${esc(QUARANTINE)}</span>`
+  return `<span class="badge info" title="Categoria principal única da oferta">${esc(c.category)}${c.subcategory ? ` · ${esc(c.subcategory)}` : ''}</span>` +
+    c.occasions.map((t) => ` <span class="badge ok" title="Etiqueta de ocasião (não é categoria)">🎄 ${esc(t)}</span>`).join('')
+}
 
 let _groupsCache = { key: '', value: null }
 function groups(onlyValid = true) {
@@ -969,7 +982,7 @@ function ensureStudio() {
     studio = createInstagramStudio({
       getOffers: () => regionOffers(), getMarkets: () => regionMarkets(), marketName, money, esc,
       todayISO, fmtDate, isValid, normalizeValidity, addDays: (n) => addDays(n),
-      groups, categoryOf, discountPct, priceVerdict, ghostOfferScore, toast, pl,
+      groups, categoryOf, classificationOf, discountPct, priceVerdict, ghostOfferScore, toast, pl,
       getSb: () => sb, isAdmin,
       // Auditoria do Estúdio reusa o visualizador da aba Ofertas
       // (mesma página/zoom/destaque), com painel de correção do admin.
@@ -2780,12 +2793,19 @@ function vOfertas() {
   // Categoria única: cada oferta conta em UMA categoria só, então a
   // soma das contagens bate com o total mostrado (sem sobreposição).
   const catCounts = {}
-  for (const c of THEME_CATEGORIES) catCounts[c] = 0
-  for (const o of list) catCounts[categoryOf(o.product)]++
+  for (const c of [...THEME_CATEGORIES, QUARANTINE]) catCounts[c] = 0
+  for (const o of list) {
+    const c = classificationOf(o.product, o.categoryOverride)
+    catCounts[c.category || QUARANTINE]++
+    for (const t of c.occasions) catCounts[t]++
+  }
   const poolCount = list.length
   if (ui.offersCat) {
     ui.offersCat = normalizeCategoryTheme(ui.offersCat)
-    list = list.filter((o) => categoryOf(o.product) === ui.offersCat)
+    list = list.filter((o) => ui.offersCat === QUARANTINE
+      ? categoryOf(o.product, o.categoryOverride) === QUARANTINE
+      : themeMatchOffer(o.product, principalCategoryOf(o.product),
+          ui.offersCat, o.categoryOverride))
   }
   const savingOf = (o) => { const g = gmap.get(groupKey(o)); return g && g.comparisonValid && g.best.id === o.id ? g.saving : 0 }
   if (ui.offersSort === 'economia') list.sort((a, b) => savingOf(b) - savingOf(a))
@@ -2822,9 +2842,11 @@ function vOfertas() {
   </div>
   <label>Buscar produto ou marca</label>
   <input id="offers-q" placeholder="Ex.: leite, arroz..." value="${esc(ui.offersQ)}">
-  <div class="row"><div><label>Categoria (única por oferta)</label><select id="offers-cat">
+  <div class="row"><div><label>Categoria principal (única por oferta) ou etiqueta de ocasião</label><select id="offers-cat">
     <option value="">Todas as categorias (${poolCount})</option>
-    ${THEME_CATEGORIES.map((c) => `<option value="${esc(c)}" ${ui.offersCat === c ? 'selected' : ''}>${esc(c)} (${catCounts[c]})</option>`).join('')}</select></div>
+    ${MAIN_CATEGORIES.map((c) => `<option value="${esc(c)}" ${ui.offersCat === c ? 'selected' : ''}>${esc(c)} (${catCounts[c]})</option>`).join('')}
+    ${OCCASION_TAGS.map((c) => `<option value="${esc(c)}" ${ui.offersCat === c ? 'selected' : ''}>🎄 ${esc(c)} — etiqueta de ocasião (${catCounts[c]})</option>`).join('')}
+    ${catCounts[QUARANTINE] ? `<option value="${esc(QUARANTINE)}" ${ui.offersCat === QUARANTINE ? 'selected' : ''}>⚠️ ${esc(QUARANTINE)} (${catCounts[QUARANTINE]})</option>` : ''}</select></div>
     <div><label>Mercado</label><select id="offers-market">
     <option value="">Todos os mercados</option>
     ${regionMarkets().map((m) => `<option value="${m.id}" ${ui.offersMarket === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
@@ -4304,6 +4326,10 @@ function reviewHTML() {
       <label class="review-field"><span>Preço atual</span><input data-f="price" type="number" step="0.01" value="${row.price || ''}"
         placeholder="sem preço" style="${row.price ? '' : 'border-color:var(--red)'}"></label>
       <button class="chip review-del" data-rev-del="${i}" aria-label="Excluir linha">✕</button>
+      <label class="review-field" style="grid-column:1/-1"><span>Categoria principal (única; quarentena fica fora de seleção e arte)</span><select data-f="category">
+        <option value="" ${!row.category ? 'selected' : ''}>Derivar pelo nome (${esc(categoryOf(row.product))})</option>
+        ${MAIN_CATEGORIES.map((c) => `<option value="${esc(c)}" ${row.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+      </select></label>
       <label class="review-field" style="grid-column:1/-1"><span>Condição do preço (pack/clube/leve X pague Y — vazio = preço avulso)</span><input data-f="condition" value="${esc(offerCondition(row))}" placeholder="Ex.: preço por lata só no pack com 18"></label>
       <label class="review-field" style="grid-column:1/-1"><span>Alerta de peso/quantidade (vazio = peso/quantidade conferidos)</span><input data-f="alert" value="${esc(offerAlert(row))}" placeholder="Ex.: peso não especificado no folheto"></label>
       <div class="small muted" style="grid-column:1/-1" data-rev-meta>${reviewRowMeta(row)}</div>
@@ -4330,6 +4356,7 @@ function collectReview() {
       condition: get('condition').trim(), alert: get('alert').trim(),
       brand: get('brand').trim() || review.rows[i]?.brand || '' }),
       { sourceText: review.rows[i]?.sourceText || '', brandedCheck: false }))
+    rows[rows.length - 1].category = get('category') || ''
     rows[rows.length - 1].crop = review.rows[i]?.crop || ''
     rows[rows.length - 1].box = review.rows[i]?.box || null
     rows[rows.length - 1].boxInvalid = !!review.rows[i]?.boxInvalid

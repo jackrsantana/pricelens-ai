@@ -4,6 +4,7 @@
 // SUPABASE_URL e SUPABASE_ANON_KEY (ou as VITE_ já existentes).
 
 import { applyQuantityGuard } from '../src/quantity-guard.js'
+import { CATEGORIES, classifyOffer } from '../src/offer-categories.js'
 
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash'
 const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash']
@@ -25,6 +26,7 @@ Responda SOMENTE com JSON válido, neste formato exato:
       "oldPrice": 11.99,
       "condicao": "condição impressa do preço ou \"\"",
       "alerta": "incerteza de peso/quantidade ou \"\"",
+      "categoria": "categoria principal do vocabulário controlado abaixo, ou \\"\\"",
       "texto": "transcrição literal da linha do produto como impressa (nome, variante, marca e quantidade), ou \"\"",
       "box_2d": [0, 0, 0, 0]
     }
@@ -45,6 +47,7 @@ Regras:
 - condicao: se o preço só vale numa condição impressa (só no pack/multipack/fardo, preço por unidade dentro do pack, clube de descontos/fidelidade, leve X pague Y, a partir de N unidades, só no Pix/dinheiro), transcreva a condição de forma curta e fiel (ex.: "preço por lata só no pack com 18", "preço no clube de descontos"). Sem condição impressa, use "". Nunca apresente preço condicionado como se fosse avulso.
 - alerta: se o peso/quantidade NÃO estiver impresso, variar por tamanho/sabor (ex.: fralda M70/G60/XG50, bala 80/90g) ou estiver ambíguo (peso drenado x líquido), descreva curto (ex.: "peso não especificado no folheto", "quantidade varia por tamanho: M70/G60/XG50/XXG50"). Nesse caso NÃO invente qty: use qty 1, unit "un" e o alerta explica — quantidade incerta NUNCA vira 1kg. Produto embalado com marca lido como 1kg também leva alerta "conferir quantidade: embalado com marca lido como 1kg" para o admin confirmar no recorte. Sem incerteza, use "".
 - PRODUTOS AGRUPADOS — DESAGRUPAR SEMPRE: mercado costuma juntar 2, 3 ou até 4 produtos diferentes na mesma oferta e preço (ex.: "Ameixa BJ 500g ou Cereja BJ 250g — R$ 7,99", "Maçã Fuji kg ou Manga Palmer kg — R$ 6,99", "Uva Vitória 500g ou Uva Thompson 500g"). Devolva UMA oferta separada para CADA produto, cada uma com seu product/brand/qty/unit próprios, repetindo o mesmo price, oldPrice, condicao e o MESMO box_2d da oferta agrupada para todas as irmãs (o recorte da imagem é o mesmo, não invente caixa nova). Nunca devolva product com "ou" juntando produtos diferentes, e não use alerta só por causa do agrupamento quando conseguiu desagrupar. Se não der para identificar cada produto/quantidade com segurança, devolva a oferta agrupada com alerta "produtos agrupados na mesma oferta — conferir e desagrupar", sem inventar peso nem preço.
+- categoria: UMA categoria principal, exatamente um destes valores: ${CATEGORIES.join(' | ')}. É o corredor do produto (chester = Carnes e Aves, panetone = Padaria e Congelados, farofa = Mercearia); Natal/Páscoa NÃO são categoria. Se não tiver certeza, use "" — nunca invente categoria fora da lista.
 - box_2d é a caixa aproximada da oferta na página no formato [ymin, xmin, ymax, xmax], com valores de 0 a 1000.
 - Datas de validade: converta para AAAA-MM-DD. Se o folheto mostrar só dia/mês, use o ano da data de hoje informada abaixo. Nunca use ano passado para uma oferta vigente.`
 
@@ -104,6 +107,12 @@ function mapAiOffers(list) {
         condition: String(o.condicao ?? o.condition ?? '').trim().slice(0, 160),
         alert: String(o.alerta ?? o.alert ?? '').trim().slice(0, 200),
         sourceText: String(o.texto ?? o.sourceText ?? '').trim().slice(0, 200),
+        // Categoria da extração validada contra o vocabulário
+        // controlado; fora da lista ou vazia, vale a regra derivada
+        // do nome e, se ela também não classificar, quarentena.
+        category: CATEGORIES.includes(o.categoria ?? o.category)
+          ? (o.categoria ?? o.category)
+          : classifyOffer(String(o.product || '').trim()).category || '',
         ...normalizeBox(o),
       }
       // Trava determinística pós-IA (não depende do prompt ter sido

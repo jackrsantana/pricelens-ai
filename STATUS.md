@@ -2,6 +2,40 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Taxonomia enxuta sem Outros + cascata + distribuição (23/12,
+  sobre c9d305b, conta [pessoal]):** categoria principal única e
+  obrigatória em 13 corredores (offer-categories.js reescrito:
+  classifyOffer com subcategoria só como filtro — Frango e Aves
+  dentro de Carnes e Aves — e Natal/Páscoa como etiqueta de
+  ocasião; chester = Carnes e Aves + Natal, panetone/panettone =
+  Padaria e Congelados + Natal, farofa = Mercearia). "Outros"
+  acabou: sem classificação cai em quarentena, alerta na auditoria
+  do Estúdio, fora de seleção/arte/comparativo. Furos corrigidos
+  (panettone/chocottone, ancho, capa de contrafilé, barrigada,
+  salaminho, rosquinha, chopp etc.): vigentes 345 somando o total
+  por categoria e quarentena ZERO (antes Outros tinha 40).
+  Extração devolve categoria validada contra o vocabulário
+  controlado (api/extract-flyer.js) e a revisão do folheto mostra/
+  edita a categoria da linha; correção manual gravada exige coluna
+  nova: supabase/offer-category.sql PRONTO, NÃO aplicado (app não
+  seleciona a coluna, nada quebra; classifyOffer já aceita override).
+  Critério em cascata declarado (selection-rules.js): economia ->
+  desconto -> unidade/histórico a partir do primário escolhido,
+  motivo rotulado por card, composição no subtítulo/legenda, soma
+  só com comparativo válido. Caso real 10/slide: Natal 1+9,
+  Carnes e Aves 6+4, Hortifruti 1+9, todos enchendo sem repetir.
+  Distribuição: total de ofertas + páginas definíveis + ofertas
+  por página exibido (10 em 3 = 4/3/3), fila sem teto de 3 (máx.
+  10), prévia por slide com pool por degrau e bloqueio de geração
+  curta sem aceite explícito. Fila automática declarada; editor
+  manual respeita checkboxes. Preset Lupi Natal + Faro Carnes +
+  Olívia Hortifruti preservado, fila antiga mapeada. Harness com
+  base real verde, build ok. Arquivos: src/offer-categories.js,
+  src/selection-rules.js, src/instagram-studio.js, src/main.js,
+  api/extract-flyer.js, supabase/offer-category.sql (novo),
+  src/changelog.js, STATUS.md. Próximo: Jackson testar no
+  aparelho e aplicar offer-category.sql quando quiser a correção
+  manual gravada.
 - **Trilha de auditoria: diagnóstico + SQL pronto (23/12, sobre
   c1ccfd0, conta [pessoal]):** as 3 correções auditadas salvaram e
   foram verificadas (Avivar desfiado 400g, queijo coalho 100g,

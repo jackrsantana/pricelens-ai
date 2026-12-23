@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'taxonomia-cascata-distribuicao-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T19:45:00-03:00',
+    when: '23/12 · 19:45',
+    icon: '🧭',
+    title: 'Taxonomia enxuta sem Outros, critério em cascata e prévia de distribuição',
+    desc: 'Cada oferta tem uma categoria principal única de corredor real (13 categorias), igual em lista, filtro, fila, prévia, prompt, legenda, aba Ofertas e Dashboard, com contagens somando o total. Frango e Aves virou subcategoria de Carnes e Aves e Natal/Páscoa viraram etiqueta de ocasião: chester é Carnes e Aves com etiqueta Natal, panetone é Padaria e Congelados com etiqueta Natal. Outros acabou: o que não classifica cai em quarentena de classificação, com alerta na auditoria e fora de seleção e arte até classificar; nas vigentes de hoje a quarentena ficou em zero. A seleção virou cascata declarada: maior economia contra o 2º menor preço, depois maior desconto do folheto, depois menor preço por unidade/kg ou histórico, com o motivo rotulado em cada card e a composição escrita no subtítulo e na legenda. Total de ofertas, páginas de ofertas definíveis e distribuição exibida antes de gerar (10 em 3 páginas = 4/3/3), fila sem teto fixo de três slides, pool por degrau visível por slide e aviso com bloqueio quando nem a cascata alcança a quantidade pedida, sem gerar slide curto em silêncio. A extração já devolve categoria validada contra o vocabulário controlado e a revisão do folheto mostra a categoria de cada linha; o SQL da correção manual gravada está pronto em supabase/offer-category.sql, ainda não aplicado.',
+  },
+  {
     id: 'trilha-auditoria-diagnostico-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T18:52:00-03:00',

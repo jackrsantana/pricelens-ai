@@ -73,3 +73,45 @@ export const SELECTION_CRITERIA = {
 export const SELECTION_CRITERION_KEYS = Object.keys(SELECTION_CRITERIA)
 export const normalizeSelectionCriterion = (v) =>
   SELECTION_CRITERION_KEYS.includes(v) ? v : 'economia'
+
+// Critério em cascata declarado (23/12, decisão de Jackson): são
+// poucos mercados na região e nem sempre há itens idênticos
+// comparáveis para encher o slide só com comparativo. O slide
+// preenche na ordem economia -> desconto -> unidade/histórico, cada
+// card rotula o motivo de estar ali e o subtítulo declara a
+// composição. Soma de economia só dos itens com comparativo válido.
+export const CASCADE_TIERS = [
+  { key: 'economia', label: 'comparativo entre mercados',
+    short: 'com comparativo' },
+  { key: 'desconto', label: 'desconto anunciado no folheto',
+    short: 'pelo desconto do folheto' },
+  { key: 'unidade', label: 'menor preço por unidade/kg ou histórico',
+    short: 'pelo preço por unidade/kg' },
+]
+// Ordem da cascata a partir do critério primário escolhido na tela:
+// o escolhido vem primeiro, os outros completam na ordem canônica.
+export function cascadeOrder(primary) {
+  const keys = CASCADE_TIERS.map((t) => t.key)
+  const first = normalizeSelectionCriterion(primary)
+  return [first, ...keys.filter((k) => k !== first)]
+}
+// Distribuição de um total de ofertas entre páginas: 10 em 3 páginas
+// vira 4/3/3 (páginas da frente levam o resto, nunca página vazia
+// quando há oferta para ela).
+export function distributeOffers(total, pages) {
+  const t = Math.max(0, Math.round(Number(total) || 0))
+  const p = Math.max(1, Math.round(Number(pages) || 1))
+  const base = Math.floor(t / p), rest = t % p
+  return Array.from({ length: p }, (_, i) => base + (i < rest ? 1 : 0))
+}
+// Composição declarada da cascata nos itens exibidos, ex.:
+// "3 com comparativo, 2 pelo desconto do folheto".
+export function cascadeComposition(items) {
+  const counts = {}
+  for (const r of items || []) {
+    const k = r.cascadeTier || 'economia'
+    counts[k] = (counts[k] || 0) + 1
+  }
+  return CASCADE_TIERS.filter((t) => counts[t.key])
+    .map((t) => `${counts[t.key]} ${t.short}`).join(', ')
+}

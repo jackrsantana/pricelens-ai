@@ -4,15 +4,18 @@
 // itens reais do Top) e Jackson cola no Gemini junto da imagem de referência
 // aprovada, que gera a arte. Nada é publicado automaticamente.
 
-import { THEME_CATEGORIES, CESTA_TERMS, normalizeCategoryTheme } from './offer-categories.js'
+import { THEME_CATEGORIES, CATEGORIES, OCCASION_TAGS, QUARANTINE,
+  CESTA_TERMS, normalizeCategoryTheme } from './offer-categories.js'
 import { auditOfferIssues } from './quantity-guard.js'
 import { comparisonKey } from './normalize.js'
 import { comparisonSaving, auditLockIssues, SELECTION_CRITERIA,
-  SELECTION_CRITERION_KEYS, normalizeSelectionCriterion } from './selection-rules.js'
+  SELECTION_CRITERION_KEYS, normalizeSelectionCriterion,
+  CASCADE_TIERS, cascadeOrder, distributeOffers,
+  cascadeComposition } from './selection-rules.js'
 
 export function createInstagramStudio(ctx) {
   const { esc, money, marketName, todayISO, fmtDate, isValid, normalizeValidity, addDays,
-    groups, categoryOf, discountPct, priceVerdict, ghostOfferScore, toast, pl } = ctx
+    groups, categoryOf, classificationOf, discountPct, priceVerdict, ghostOfferScore, toast, pl } = ctx
 
   const st = {
     baseOffset: 0, // 0 = hoje, 1 = amanhã (postar cedinho)
@@ -40,7 +43,10 @@ export function createInstagramStudio(ctx) {
     // Tela minimalista (22/12): só o que varia é personalizável.
     layout: 'grade', // grade | pilha
     format: 'unico', // unico | carrossel (várias lâminas)
-    artCount: 10, // itens por arte/slide/capa: livre de 1 a 10 (atalhos 3/5/10)
+    artCount: 10, // itens por slide da fila: livre de 1 a 10 (atalhos 3/5/10)
+    totalOffers: 10, // total de ofertas do editor (distribuído entre páginas)
+    offerPages: 3, // páginas de ofertas do carrossel do editor (definível)
+    acceptShortSlides: false, // aceitar slide menor que o pedido, sabendo
     coverSlide: false, // capa inicial genérica do carrossel (opcional)
     ctaSlide: false, // slide final de CTA do carrossel (opcional)
     themeSel: 'Mercearia', // categoria ÚNICA da arte (uma por oferta)
@@ -76,9 +82,13 @@ export function createInstagramStudio(ctx) {
   // oferta (categoryOf do main.js via offer-categories.js), a mesma da
   // aba Ofertas. Um produto não aparece em duas categorias: Chester é
   // Natal e só Natal, farofa é Mercearia e nunca Hortifruti.
-  const themeMatch = (r, theme = st.themeSel) =>
-    r.category === normalizeCategoryTheme(theme)
-  const themesOf = (r) => [r.category]
+  const themeMatch = (r, theme = st.themeSel) => {
+    const t = normalizeCategoryTheme(theme)
+    if (r.quarantine) return false
+    return OCCASION_TAGS.includes(t)
+      ? (r.occasions || []).includes(t) : r.category === t
+  }
+  const themesOf = (r) => [r.category, ...(r.occasions || [])]
   // Produto para repetição/dedupe: mesmo produto+quantidade,
   // independentemente de marca/mercado (chave de comparação do site).
   const productKeyOf = (o) => comparisonKey(o)
@@ -95,11 +105,11 @@ export function createInstagramStudio(ctx) {
     // Só categoria única de produto: ocasião não é categoria.
     if (m === 12 && day <= 25) return 'Natal'
     if ((m === 12 && day >= 26) || (m === 1 && day <= 2)) return 'Bebidas'
-    if (m === 6 && day >= 10 && day <= 13) return 'Doces & Sobremesas'
-    if (m === 5 && Math.abs(day - nthSunday(5, 2)) <= 7) return 'Doces & Sobremesas'
-    if (m === 8 && Math.abs(day - nthSunday(8, 2)) <= 7) return 'Carnes'
+    if (m === 6 && day >= 10 && day <= 13) return 'Doces e Snacks'
+    if (m === 5 && Math.abs(day - nthSunday(5, 2)) <= 7) return 'Doces e Snacks'
+    if (m === 8 && Math.abs(day - nthSunday(8, 2)) <= 7) return 'Carnes e Aves'
     if (dow === 2 || dow === 3) return 'Hortifruti'
-    if (dow === 5 || dow === 6) return 'Carnes'
+    if (dow === 5 || dow === 6) return 'Carnes e Aves'
     if (dow === 0) return 'Mercearia'
     return 'Mercearia'
   }
@@ -275,12 +285,11 @@ export function createInstagramStudio(ctx) {
   const THEME_CATEGORY = [
     [/hortifruti|fruta|verdura|legume|feira/, 'Hortifruti'],
     [/natal|ceia/, 'Natal'],
-    [/frango|aves/, 'Frango & Aves'],
-    [/carne|churrasco|frios/, 'Carnes'],
+    [/frango|aves|carne|churrasco|frios/, 'Carnes e Aves'],
     [/bebida|refrigerante|cerveja|suco/, 'Bebidas'],
-    [/limpeza/, 'Limpeza'], [/higiene|beleza/, 'Cuidados Pessoais'],
-    [/padaria/, 'Padaria & Café da Manhã'], [/congelado/, 'Congelados'],
-    [/laticinio|leite|queijo|ovo/, 'Laticínios & Ovos'],
+    [/limpeza|lavanderia/, 'Limpeza e Lavanderia'], [/higiene|beleza/, 'Higiene e Beleza'],
+    [/padaria|congelado/, 'Padaria e Congelados'],
+    [/laticinio|leite|queijo|ovo|frios/, 'Frios e Laticínios'],
     [/mercearia|basico|cesta/, 'Mercearia'],
   ]
   const themeCategory = () => {
@@ -422,35 +431,77 @@ export function createInstagramStudio(ctx) {
   const criterionInfo = () => SELECTION_CRITERIA[selectionCriterion()]
   const rivalSavingOf = (r) => (r.rivals && r.rivals.length)
     ? comparisonSaving(r.o.price, r.rivals[0].price).saving : 0
-  const eligibleForCriterion = (r) => {
-    if (isLocked(r.o)) return false
-    if (selectionCriterion() === 'economia') return rivalSavingOf(r) > 0
-    if (selectionCriterion() === 'desconto') return r.disc >= 1 && r.o.oldPrice > r.o.price
+  // Critério em cascata declarado (23/12): preenche na ordem
+  // economia -> desconto -> unidade/histórico a partir do critério
+  // primário escolhido. Cada card rotula o degrau que o trouxe e o
+  // subtítulo declara a composição; soma só com comparativo válido.
+  const tierEligible = (r, tier) => {
+    if (isLocked(r.o) || r.quarantine) return false
+    if (tier === 'economia') return rivalSavingOf(r) > 0
+    if (tier === 'desconto') return r.disc >= 1 && r.o.oldPrice > r.o.price
     return r.o.price > 0 && r.unitBase && r.unitBase.value > 0
   }
-  const criterionValue = (r) => selectionCriterion() === 'economia'
-    ? rivalSavingOf(r)
-    : selectionCriterion() === 'desconto' ? r.disc
-    : -(r.unitBase ? r.unitBase.value : Infinity)
-  const sortByCriterion = (rows) => [...rows].sort((a, b) =>
-    criterionValue(b) - criterionValue(a) || a.o.price - b.o.price ||
+  const tierValue = (r, tier) => tier === 'economia' ? rivalSavingOf(r)
+    : tier === 'desconto' ? r.disc
+    : (r.verdict && r.verdict.count >= 3 &&
+        r.verdict.label === 'Menor preço já visto' ? 1e9 : 0) -
+      (r.unitBase ? r.unitBase.value : Infinity)
+  const bestTierOf = (r) => cascadeOrder(selectionCriterion())
+    .find((tier) => tierEligible(r, tier)) || null
+  const eligibleForCriterion = (r) => Boolean(bestTierOf(r))
+  const criterionValue = (r) => tierValue(r, selectionCriterion())
+  const sortByTier = (rows, tier) => [...rows].sort((a, b) =>
+    tierValue(b, tier) - tierValue(a, tier) || a.o.price - b.o.price ||
     String(a.o.product).localeCompare(String(b.o.product)))
-  function criterionBadgeWhy(r) {
-    if (selectionCriterion() === 'economia') {
+  const sortByCriterion = (rows) => sortByTier(rows, selectionCriterion())
+  function tierBadgeWhy(r, tier) {
+    if (tier === 'economia') {
       const saving = rivalSavingOf(r)
       return saving > 0 && r.rivals.length
         ? { badge: `-${money(saving)} vs 2º preço`,
-            why: `${money(saving)} mais barato que o 2º menor preço, no ${marketName(r.rivals[0].marketId)} (${money(r.rivals[0].price)})` }
+            why: `entrou pelo comparativo: ${money(saving)} mais barato que o 2º menor preço, no ${marketName(r.rivals[0].marketId)} (${money(r.rivals[0].price)})` }
         : { badge: '', why: 'sem comparativo válido acima do piso (R$ 0,50 e 2%)' }
     }
-    if (selectionCriterion() === 'desconto') {
+    if (tier === 'desconto') {
       return r.disc >= 1 && r.o.oldPrice > r.o.price
         ? { badge: `-${Math.round(r.disc)}%`,
-            why: `desconto anunciado no folheto: de ${money(r.o.oldPrice)} por ${money(r.o.price)} (-${Math.round(r.disc)}%)` }
+            why: `entrou pelo desconto do folheto: de ${money(r.o.oldPrice)} por ${money(r.o.price)} (-${Math.round(r.disc)}%)` }
         : { badge: '', why: 'sem desconto anunciado no folheto' }
     }
-    return { badge: `${money(r.unitBase.value)}${r.unitBase.label}`,
-      why: `${money(r.unitBase.value)}${r.unitBase.label} — menor preço por unidade/kg da seleção` }
+    if (tier === 'unidade') {
+      const hist = r.verdict && r.verdict.count >= 3 &&
+        r.verdict.label === 'Menor preço já visto'
+      return { badge: `${money(r.unitBase.value)}${r.unitBase.label}`,
+        why: hist
+          ? `entrou pelo histórico: menor preço já visto (${money(r.unitBase.value)}${r.unitBase.label})`
+          : `entrou pelo preço por unidade/kg: ${money(r.unitBase.value)}${r.unitBase.label}` }
+    }
+    return { badge: '', why: 'fora da cascata (quarentena ou trava de auditoria)' }
+  }
+  const criterionBadgeWhy = (r) => tierBadgeWhy(r, r.cascadeTier || bestTierOf(r))
+  // Preenche count vagas pela cascata, sem repetir produto e sem
+  // reusar chave excluída (outro slide). Devolve também o pool por
+  // degrau para a prévia avisar antes de gerar.
+  function cascadeSelect(rows, count, excludeKeys = null) {
+    const used = new Set(excludeKeys || [])
+    const out = []
+    const poolByTier = {}
+    for (const tier of cascadeOrder(selectionCriterion())) {
+      const eligible = sortByTier(rows.filter((r) =>
+        tierEligible(r, tier) && !used.has(productKeyOf(r.o))), tier)
+      poolByTier[tier] = eligible.length
+      for (const r of eligible) {
+        if (out.length >= count) break
+        const k = productKeyOf(r.o)
+        if (used.has(k)) continue
+        used.add(k)
+        const scored = tierBadgeWhy(r, tier)
+        out.push({ ...r, cascadeTier: tier,
+          badge: scored.badge || '', why: scored.why || '' })
+      }
+    }
+    return { items: out, poolByTier,
+      requested: count, short: Math.max(0, count - out.length) }
   }
   // Resumo honesto do comparativo dos itens EXIBIDOS.
   function comparisonSummary(items) {
@@ -459,35 +510,34 @@ export function createInstagramStudio(ctx) {
       sum: withRivals.reduce((a, r) => a + rivalSavingOf(r), 0) }
   }
   function criterionDeclaration(items) {
-    const info = criterionInfo()
-    if (selectionCriterion() === 'economia') {
-      const c = comparisonSummary(items)
-      if (!c.count) return `Critério: ${info.short} — nenhum dos ${c.total} itens exibidos tem comparativo válido acima do piso (R$ 0,50 e 2%)`
-      if (c.count === 1) return `Critério: ${info.short} — em 1 de ${c.total} ${c.total === 1 ? 'item exibido' : 'itens exibidos'} há comparativo válido, com diferença de ${money(c.sum)} contra o 2º menor preço (1 un.)`
-      return `Critério: ${info.short} — em ${c.count} de ${c.total} itens exibidos com comparativo válido, a diferença soma ${money(c.sum)} contra o 2º menor preço de cada um (1 un. de cada)`
-    }
-    if (selectionCriterion() === 'desconto') {
-      const withDisc = items.filter((r) => r.disc >= 1 && r.o.oldPrice > r.o.price)
-      const maxDisc = withDisc.reduce((a, r) => Math.max(a, r.disc), 0)
-      return `Critério: ${info.short} — ${withDisc.length} de ${items.length} itens exibidos têm desconto anunciado${maxDisc ? `, o maior de -${Math.round(maxDisc)}%` : ''}, ordenados do maior para o menor`
-    }
-    return `Critério: ${info.short} — cards ordenados do menor para o maior preço por unidade/kg (valor no card)`
+    const c = comparisonSummary(items)
+    const composition = cascadeComposition(items)
+    const sumText = !c.count
+      ? 'nenhum item exibido tem comparativo válido acima do piso (R$ 0,50 e 2%)'
+      : c.count === 1
+        ? `a diferença contra o 2º menor preço é de ${money(c.sum)} (1 un., só no item com comparativo)`
+        : `a diferença soma ${money(c.sum)} contra o 2º menor preço de cada um (1 un. de cada, só nos ${c.count} com comparativo)`
+    return `Critério em cascata: maior economia contra o 2º menor preço, depois maior desconto do folheto, depois menor preço por unidade/kg — composição: ${composition || 'sem itens'}; ${sumText}`
   }
-  // Subtítulo efetivo da arte: sempre declara o critério, mesmo quando
-  // o Jackson edita o texto (a arte não promete o que não entrega).
+  // Subtítulo efetivo da arte: sempre declara a cascata e a
+  // composição, mesmo quando o Jackson edita o texto.
   function effectiveSubtitle(items, baseText = '') {
     const base = String(baseText || '').trim()
     const declaration = criterionDeclaration(items)
     if (!base) return declaration
-    if (/crit[ée]rio:/i.test(base)) return base
+    if (/crit[ée]rio/i.test(base)) return base
     return `${base} • ${declaration}`
   }
 
-  const basicRow = (o) => ({ o, disc: discountPct(o),
-    valid: normalizeValidity(o.validUntil, o.createdAt),
-    condition: String(o.condition ?? o.condicao ?? '').trim(),
-    alert: String(o.alert ?? o.alerta ?? '').trim(),
-    category: categoryOf(o.product) })
+  const basicRow = (o) => {
+    const c = classificationOf(o.product, o.categoryOverride)
+    return { o, disc: discountPct(o),
+      valid: normalizeValidity(o.validUntil, o.createdAt),
+      condition: String(o.condition ?? o.condicao ?? '').trim(),
+      alert: String(o.alert ?? o.alerta ?? '').trim(),
+      category: c.category || QUARANTINE, subcategory: c.subcategory,
+      occasions: c.occasions, quarantine: c.quarantine }
+  }
   function enrichRows(rows) {
     const base = baseDate()
     const groupByOffer = new Map()
@@ -574,7 +624,7 @@ export function createInstagramStudio(ctx) {
     // Trava de auditoria: alerta/divergência fora do pool (top, seleção
     // automática e arte) até o admin auditar e limpar.
     return enrichRows(ctx.getOffers().map(basicRow)
-      .filter((r) => !r.alert && !isLocked(r.o) && (!r.valid || r.valid >= base)))
+      .filter((r) => !r.alert && !r.quarantine && !isLocked(r.o) && (!r.valid || r.valid >= base)))
   }
   // Score de oportunidade 0–100 (pesos do ChatGPT aprovados por Jackson):
   // desconto 20 · economia R$ 15 · histórico 25 · concorrência 20 ·
@@ -966,7 +1016,7 @@ export function createInstagramStudio(ctx) {
       `🔎 ${st.customTitle.trim() || suggestPreviewTitle(items)} — São Gotardo, ${fmtDate(baseDate())} às ${artTime()}!`,
       '',
       `${effectiveSubtitle(items, st.customSubtitle.trim() || `${st.themeSel} conferido mercado a mercado em São Gotardo`)}. O ${mascotName()} conferiu os folhetos e separou o que realmente ajuda você a economizar; a validade de cada item está no card e na lista. 🛒💛`,
-      ...(paginated ? ['', `🎠 São ${items.length} ofertas no post inteiro em ${pkgTotal} slides${st.coverSlide ? ', começando pela capa de apresentação' : ''}: as ofertas vêm ${st.artCount} por slide, na lista abaixo${st.ctaSlide ? ', e o último slide é o convite para salvar e conferir no site' : ''}.`] : []),
+      ...(paginated ? ['', `🎠 São ${items.length} ofertas no post inteiro em ${pkgTotal} slides${st.coverSlide ? ', começando pela capa de apresentação' : ''}: as ofertas vêm distribuídas nas páginas (${carouselPlan(items.length).map((p) => p.end - p.start).join('/')}), na lista abaixo${st.ctaSlide ? ', e o último slide é o convite para salvar e conferir no site' : ''}.`] : []),
       '', ...lines, '',
     ]
     // Comparativo/soma só sobre itens exibidos com comparativo válido,
@@ -1028,18 +1078,27 @@ export function createInstagramStudio(ctx) {
   // Candidatos da seleção AUTOMÁTICA: categoria única da arte, elegíveis
   // no critério escolhido, sem trava de auditoria, ordenados pelo
   // critério e sem repetir produto já usado em outro slide da fila.
-  function candidates(excludeKeys = null) {
-    return sortByCriterion(cachedPool().filter((r) => themeMatch(r) &&
-      eligibleForCriterion(r) &&
-      (!excludeKeys || !excludeKeys.has(productKeyOf(r.o))) &&
-      (!st.onlyNew || isNewOffer(r)))).slice(0, 24)
+  // Pool do tema (categoria principal ou etiqueta de ocasião),
+  // vigente, sem trava e sem quarentena.
+  const themePool = (theme = st.themeSel) => cachedPool().filter((r) =>
+    themeMatch(r, theme) && (!st.onlyNew || isNewOffer(r)))
+  function candidates(excludeKeys = null, count = 24, theme = st.themeSel) {
+    return cascadeSelect(themePool(theme), count, excludeKeys).items
+  }
+  // Prévia da cascata de um slide: pool por degrau, quantos entram e
+  // quantos faltam para a quantidade pedida, antes de gerar.
+  function cascadePreview(theme, count, excludeKeys = null) {
+    return cascadeSelect(themePool(theme), count, excludeKeys)
   }
   // Contagem por categoria temática sobre o pool vigente deduplicado,
   // para o filtro principal mostrar quantas ofertas cada categoria tem.
   function categoryCounts(pool) {
     const counts = {}
-    for (const c of THEME_CATEGORIES) counts[c] = 0
-    for (const r of pool) counts[r.category] = (counts[r.category] || 0) + 1
+    for (const c of [...THEME_CATEGORIES, QUARANTINE]) counts[c] = 0
+    for (const r of pool) {
+      counts[r.category] = (counts[r.category] || 0) + 1
+      for (const t of r.occasions || []) counts[t]++
+    }
     return counts
   }
   const activeListCat = () => st.listCat === null ? st.themeSel : st.listCat
@@ -1049,7 +1108,7 @@ export function createInstagramStudio(ctx) {
     const cat = activeListCat()
     const text = normTxt(st.listText).trim()
     let rows = pool.filter((r) =>
-      (!cat || r.category === normalizeCategoryTheme(cat)) &&
+      (!cat || themeMatch(r, cat)) &&
       (!st.onlyNew || isNewOffer(r)) &&
       (!st.listMarket || r.o.marketId === st.listMarket) &&
       (!text || normTxt(`${r.o.product} ${r.o.brand || ''}`).includes(text)))
@@ -1066,7 +1125,7 @@ export function createInstagramStudio(ctx) {
   const selectedItems = (cands) => {
     const manual = st.selectedIds !== null
     const ids = manual
-      ? new Set(st.selectedIds) : new Set(cands.slice(0, 10).map((r) => r.o.id))
+      ? new Set(st.selectedIds) : new Set(cands.slice(0, st.totalOffers).map((r) => r.o.id))
     // Resolve pelo pool inteiro: item marcado continua na arte mesmo
     // quando o filtro da lista o esconde (filtrar não desmarca). Oferta
     // travada na auditoria não está no pool e nunca entra aqui.
@@ -1082,9 +1141,16 @@ export function createInstagramStudio(ctx) {
       const scored = criterionBadgeWhy(row)
       return { ...row, badge: scored.badge, why: scored.why }
     }).filter(Boolean)
-    // Cards ordenados pelo critério escolhido; repetição de produto só
-    // na seleção manual explícita (com aviso na tela).
-    return sortByCriterion(normalizeItems(rows, { allowRepeat: manual }))
+    // Manual explícito respeita os checkboxes e rotula o degrau de
+    // cada item; automático já nasce ordenado pela cascata.
+    const normalized = normalizeItems(rows, { allowRepeat: manual })
+      .map((r) => {
+        const tier = r.cascadeTier || bestTierOf(r)
+        const scored = tierBadgeWhy(r, tier)
+        return { ...r, cascadeTier: tier,
+          badge: scored.badge || r.badge || '', why: scored.why || r.why || '' }
+      })
+    return manual ? normalized : normalized.slice(0, st.totalOffers)
   }
   // Ofertas travadas que estavam na seleção manual (ex.: rascunho
   // aberto): aviso claro na tela e fora de prompt/arte até limpar.
@@ -1099,7 +1165,7 @@ export function createInstagramStudio(ctx) {
   // numeração X/N; sem eles, o comportamento é o de antes.
   const packageExtras = () => (st.coverSlide ? 1 : 0) + (st.ctaSlide ? 1 : 0)
   const packageOffset = () => (st.coverSlide ? 1 : 0)
-  const artItems = (items) => items.slice(0, st.artCount)
+  const artItems = (items) => items.slice(0, st.totalOffers)
   const postItems = (items) => st.format === 'carrossel' ? items : artItems(items)
   // Comparativo equivalente: mesmo produto+quantidade (grupo já validado)
   // em outro mercado vigente e sem condição/alerta. Sem match, oculta.
@@ -1244,14 +1310,23 @@ export function createInstagramStudio(ctx) {
   // numeração do pacote. Separado do post único em grade para o prompt
   // nunca pedir 10 cards e capa de 3 ao mesmo tempo.
   const FOOTER_SHORT = '@pricelens.ai • tinyurl.com/pricelens-ai'
+  // Distribuição declarada: total de ofertas entre páginas de
+  // ofertas definíveis (10 em 3 páginas = 4/3/3). Página nunca passa
+  // de 10 cards; se o total exigir, o número de páginas sobe sozinho
+  // e a prévia mostra a conta antes de gerar.
+  const clampPages = (n) => Math.min(10, Math.max(1,
+    Math.round(Number(n) || 1)))
   function carouselPlan(n) {
-    const per = clampArtCount(st.artCount)
+    if (!n) return [{ start: 0, end: 0, role: 'cover' }]
+    const pages = Math.max(clampPages(st.offerPages), Math.ceil(n / 10))
+    const sizes = distributeOffers(n, pages).filter((x) => x > 0)
     const plan = []
-    for (let s = 0; s < n; s += per) {
-      plan.push({ start: s, end: Math.min(n, s + per),
-        role: s === 0 ? 'cover' : 'middle' })
-    }
-    if (!plan.length) plan.push({ start: 0, end: 0, role: 'cover' })
+    let start = 0
+    sizes.forEach((size, i) => {
+      plan.push({ start, end: start + size,
+        role: i === 0 ? 'cover' : 'middle' })
+      start += size
+    })
     if (plan.length > 1 && !st.ctaSlide) plan[plan.length - 1].role = 'last'
     return plan
   }
@@ -1696,12 +1771,17 @@ export function createInstagramStudio(ctx) {
     const issueRank = (issues) => issues.some((i) => i.kind === 'qty-mismatch' || i.kind === 'variant-missing') ? 0
       : issues.some((i) => i.kind !== 'branded-1kg-check') ? 1 : 2
     const auditSuspects = ctx.getOffers().filter(isValid)
-      .map((o) => ({ o, issues: auditOfferIssues(o, { sourceText: o.sourceText || '' }) }))
+      .map((o) => ({ o, issues: [
+        ...(classificationOf(o.product, o.categoryOverride).quarantine
+          ? [{ kind: 'category-quarantine',
+              message: 'quarentena de classificação: sem categoria principal, fora de seleção e arte até classificar' }]
+          : []),
+        ...auditOfferIssues(o, { sourceText: o.sourceText || '' })] }))
       .filter((x) => x.issues.length)
       .sort((a, b) => issueRank(a.issues) - issueRank(b.issues) || a.o.price - b.o.price)
     const auditStripHTML = auditSuspects.length ? `
           <div class="notice err" style="margin:10px 0">
-            <b>🔎 Auditoria de quantidade: ${pl(auditSuspects.length,'oferta vigente para conferir','ofertas vigentes para conferir')}</b>
+            <b>🔎 Auditoria de quantidade e classificação: ${pl(auditSuspects.length,'oferta vigente para conferir','ofertas vigentes para conferir')}</b>
             <span class="small" style="display:block;margin-top:2px">Quantidade do nome/texto divergente da gravada, variante sumida ou embalado com marca em 1kg. Oferta com alerta ou divergência fica TRAVADA: fora de top, seleção automática, comparativo e arte até você auditar no folheto e aprovar a correção (ou confirmar que está certo e limpar o alerta). Suspeita de 1kg com marca, sozinha, só lista aqui para conferir.</span>
             <div class="studio-audit-list">
             ${auditSuspects.slice(0, 15).map(({ o, issues }) => `
@@ -1717,7 +1797,7 @@ export function createInstagramStudio(ctx) {
           </div>` : ''
     const previewCard = (r, i) => `<div class="studio-card">
               <b>${i + 1}. ${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
-              <span class="badge info" title="Categoria única">${esc(r.category)}</span>
+              <span class="badge info" title="Categoria principal única">${esc(r.category)}${r.subcategory ? ` · ${esc(r.subcategory)}` : ''}</span>${(r.occasions || []).map((t) => `<span class="badge ok" title="Etiqueta de ocasião">🎄 ${esc(t)}</span>`).join('')}${r.cascadeTier ? `<span class="badge ok">${esc(CASCADE_TIERS.find((t) => t.key === r.cascadeTier)?.label || r.cascadeTier)}</span>` : '' }
               <span class="small muted">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · válido até ${fmtDate(r.valid)}` : ' · validade não especificada no folheto'}</span><br>
               <span class="price">${money(r.o.price)}</span>${r.condition ? ` <span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}${r.disc >= 1 ? ` <span class="badge ok">−${r.disc.toFixed(0)}% anunciado</span>` : ''}${rivalSavingOf(r) > 0 ? ` <span class="badge ok">economize ${money(rivalSavingOf(r))} vs 2º preço</span>` : ''}
               <span class="small muted" style="display:block">${esc(criterionBadgeWhy(r).why)}</span>
@@ -1753,10 +1833,10 @@ export function createInstagramStudio(ctx) {
     <div class="card" style="margin-bottom:14px">
       <h3 style="margin-top:0">🎠 Fila de geração</h3>
       <p class="small muted" style="margin-top:0">Monte a fileira: escolha categoria + mascote e adicione.
-        1 item = post único; 2 ou 3 = carrossel com um prompt para cada imagem e legenda única curta, só com destaques fortes.
+        1 item = post único; 2 ou mais = carrossel com um prompt para cada imagem e legenda única curta, só com destaques fortes. Páginas de ofertas são definíveis, sem teto fixo de três.
         A fila fica salva: se estiver aguardando às 12:30, a vigia gera os rascunhos a partir das ofertas vigentes aprovadas.
-        Cada oferta tem uma categoria única, produto não repete entre slides e oferta travada na auditoria não entra.
-        Critério de seleção atual: <b>${esc(criterionInfo().label)}</b> (troque no editor abaixo; vale para a fila e para a arte).</p>
+        Cada oferta tem uma categoria principal única (Natal/Páscoa são etiqueta de ocasião), produto não repete entre slides, oferta travada na auditoria e em quarentena de classificação não entra.
+        Critério em cascata declarado, começando por <b>${esc(criterionInfo().label)}</b> e completando com os outros degraus quando faltar (troque o primário no editor abaixo; vale para a fila e para a arte).</p>
       ${queueHTML()}
     </div>
     <div class="card" style="margin-bottom:14px">
@@ -1790,11 +1870,24 @@ export function createInstagramStudio(ctx) {
                 <button class="chip ${st.format === 'unico' ? 'on' : ''}" data-studio-format="unico">Post único</button>
                 <button class="chip ${st.format === 'carrossel' ? 'on' : ''}" data-studio-format="carrossel">Carrossel</button>
               </div>
-              ${artCountChips(st.format === 'carrossel' ? 'Itens por slide' : 'Itens na arte')}
-              ${st.format === 'carrossel' ? packageOptions() : ''}
+              <label>Total de ofertas</label>
+              <div class="row" style="align-items:center;gap:6px;flex-wrap:wrap">
+                <button type="button" class="chip" data-studio-total-step="-1" ${st.totalOffers <= 1 ? 'disabled' : ''} aria-label="Diminuir total">−</button>
+                <input type="number" min="1" max="50" step="1" value="${st.totalOffers}" data-studio-total-input style="width:64px" aria-label="Total de ofertas">
+                <button type="button" class="chip" data-studio-total-step="1" ${st.totalOffers >= 50 ? 'disabled' : ''} aria-label="Aumentar total">+</button>
+                ${ART_COUNTS.map((n) => `<button type="button" class="chip ${st.totalOffers === n ? 'on' : ''}" data-studio-total="${n}">${n} no total</button>`).join('')}
+              </div>
+              ${st.format === 'carrossel' ? `<label>Páginas de ofertas</label>
+              <div class="row" style="align-items:center;gap:6px;flex-wrap:wrap">
+                <button type="button" class="chip" data-studio-pages-step="-1" ${st.offerPages <= 1 ? 'disabled' : ''} aria-label="Diminuir páginas">−</button>
+                <input type="number" min="1" max="10" step="1" value="${st.offerPages}" data-studio-pages-input style="width:64px" aria-label="Páginas de ofertas">
+                <button type="button" class="chip" data-studio-pages-step="1" ${st.offerPages >= 10 ? 'disabled' : ''} aria-label="Aumentar páginas">+</button>
+              </div>
+              ${packageOptions()}` : ''}
               <p class="small muted" style="margin:4px 0 0">${st.format === 'carrossel'
-                ? `${items.length} ofertas em ${carouselPlan(items.length).length + packageExtras()} slides${st.coverSlide ? ' com capa inicial' : ''}${st.ctaSlide ? ' e CTA final' : ''}, ${st.artCount} por slide de ofertas.`
-                : `A arte mostra ${items.length} ofertas${leftOut ? `; ${leftOut} marcada${leftOut > 1 ? 's ficam' : ' fica'} de fora` : ''}.`}</p>
+                ? `Distribuição: <b>${items.length} ofertas em ${carouselPlan(items.length).length} páginas de ofertas (${carouselPlan(items.length).map((p) => p.end - p.start).join('/')})</b>${packageExtras() ? `, mais ${packageExtras()} slide${packageExtras() > 1 ? 's' : ''} de capa/CTA, total ${carouselPlan(items.length).length + packageExtras()} slides na numeração` : ''}.`
+                : `A arte mostra ${items.length} de ${st.totalOffers} ofertas pedidas${leftOut ? `; ${leftOut} marcada${leftOut > 1 ? 's ficam' : ' fica'} de fora` : ''}.`}</p>
+              ${st.selectedIds === null && items.length < st.totalOffers ? `<div class="notice err" style="margin:8px 0"><b>⚠️ Quantidade pedida não alcançada:</b> a cascata inteira achou ${items.length} de ${st.totalOffers} ofertas em ${esc(st.themeSel)} sem repetir produto. Reduza o total, junte categorias ou troque o tema — nada é inventado para preencher.</div>` : ''}
             </div>
           </div>
           <div class="studio-field"><label>Referência de layout (anexo 1 do Gemini)</label>
@@ -1807,16 +1900,16 @@ export function createInstagramStudio(ctx) {
               <input type="file" id="studio-ref-file" accept="image/*" aria-label="Anexar nova referência de layout">
               ${st.customRef ? '<button type="button" class="btn ghost narrow" id="studio-ref-reset">Restaurar padrão</button>' : ''}
             </div></div>
-          <div class="studio-field"><label>Categoria única da arte</label>
+          <div class="studio-field"><label>Categoria principal da arte ou etiqueta de ocasião</label>
             <p class="small muted" style="margin:2px 0 6px">Pelo calendário, hoje combina com
               <button type="button" class="chip" data-studio-seasonal="${esc(seasonalTheme())}">${esc(seasonalTheme())}</button></p>
             <select id="studio-theme">${THEME_CATEGORIES.map((c) =>
               `<option ${normalizeCategoryTheme(st.themeSel) === c ? 'selected' : ''}>${esc(c)} (${catCounts[c] || 0})</option>`).join('')}</select>
-            <p class="small muted" style="margin:4px 0 0">Um produto, uma categoria: a que mais se adequa a ele. Chester é Natal e só Natal; farofa é Mercearia, nunca Hortifruti. A mesma categoria vale na lista, na fila, na prévia, no prompt, na legenda e na aba Ofertas.</p></div>
-          <div class="studio-field"><label>Critério de seleção (explícito)</label>
+            <p class="small muted" style="margin:4px 0 0">Um produto, uma categoria principal: a que mais se adequa a ele. Chester é Carnes e Aves com etiqueta Natal; panetone é Padaria e Congelados com etiqueta Natal; farofa é Mercearia, nunca Hortifruti. A mesma associação vale na lista, na fila, na prévia, no prompt, na legenda e na aba Ofertas. Sem classificação, cai em quarentena e fica fora da arte.</p></div>
+          <div class="studio-field"><label>Critério primário da cascata (explícito)</label>
             <div>${SELECTION_CRITERION_KEYS.map((k) =>
               `<button type="button" class="chip ${selectionCriterion() === k ? 'on' : ''}" data-studio-criterion="${k}">${esc(SELECTION_CRITERIA[k].label)}</button>`).join('')}</div>
-            <p class="small muted" style="margin:4px 0 0">${esc(criterionDeclaration(items))}. Cards ordenados por esse critério; comparativo só acima do piso de R$ 0,50 e 2% contra o 2º menor preço.</p></div>
+            <p class="small muted" style="margin:4px 0 0">${esc(criterionDeclaration(items))}. A cascata preenche na ordem a partir do primário escolhido e cada card rotula o motivo de estar ali; comparativo só acima do piso de R$ 0,50 e 2% contra o 2º menor preço e a soma é só dos itens com comparativo.</p></div>
           <div class="row" style="align-items:center;gap:8px;margin:4px 0 2px">
             <button type="button" class="btn ghost narrow" data-studio-suggest-all>🎲 Sugerir conjunto</button>
             <span class="small muted">título + subtítulo + rodapé combinando com tema, mascote e ofertas reais; cada campo também gira sozinho</span></div>
@@ -1875,16 +1968,16 @@ export function createInstagramStudio(ctx) {
             ${lockedManual.map((o) => `<span style="display:block;margin-top:4px"><b>${esc(o.product)} ${o.qty}${esc(o.unit)}</b>${o.brand ? ' ' + esc(o.brand) : ''} — ${esc(lockOf(o).alert || lockOf(o).issues[0]?.message || 'divergência para auditar')} ${auditBtn(o)} <button type="button" class="chip" data-studio-remove-locked="${o.id}">Tirar da seleção</button></span>`).join('')}
             <span class="small" style="display:block;margin-top:4px">Ela NÃO entra no prompt nem na arte até você auditar no folheto e limpar a trava. Copiar prompt, salvar rascunho e baixar pacote ficam bloqueados enquanto ela estiver selecionada, para nada sair faltando em silêncio.</span></div>` : ''}
           ${repeated.length ? `<div class="notice err" style="margin:10px 0"><b>⚠️ Produto repetido na seleção manual:</b> ${repeated.map((r) => `${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}`).join(', ')} aparece mais de uma vez (mesmo produto+quantidade, marca/mercado não importam). Seleção automática nunca repete; se foi de propósito, confira os slides antes de gerar — nas repetições o destaque fica como você escolheu e pode não ser o menor preço do equivalente.</div>` : ''}
-          ${ineligibleManual.length ? `<div class="notice" style="margin:10px 0"><b>⚠️ Fora do critério escolhido:</b> ${ineligibleManual.length} de ${items.length} itens marcados manualmente não são elegíveis em “${esc(criterionInfo().label)}” (${ineligibleManual.map((r) => esc(r.o.product)).join(', ')}). Eles ficam na arte porque você marcou, mas o subtítulo e a legenda declaram a conta só dos elegíveis/comparativo válido.</div>` : ''}
+          ${ineligibleManual.length ? `<div class="notice" style="margin:10px 0"><b>⚠️ Fora da cascata:</b> ${ineligibleManual.length} de ${items.length} itens marcados manualmente não entram em nenhum degrau da cascata (${ineligibleManual.map((r) => esc(r.o.product)).join(', ')}). Eles ficam na arte porque você marcou, mas o subtítulo e a legenda declaram a conta só dos elegíveis/comparativo válido.</div>` : ''}
           <p class="small muted" style="margin:4px 0 8px">${list.length} oferta${list.length === 1 ? '' : 's'} no filtro${list.length > listShown.length ? ` · mostrando as ${listShown.length} primeiras` : ''} · ${selected.length} marcada${selected.length === 1 ? '' : 's'}${selectedOutsideList ? ` · ${selectedOutsideList} marcada${selectedOutsideList > 1 ? 's' : ''} fora do filtro (continua${selectedOutsideList > 1 ? 'm' : ''} na arte)` : ''}. Filtrar não desmarca nada.</p>
           ${listShown.length ? listShown.map((r) => `
             <label class="studio-pick">
               <input type="checkbox" data-studio-pick="${r.o.id}" ${selected.some((x) => x.o.id === r.o.id) ? 'checked' : ''}>
               <span class="grow"><b>${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
-                <span class="badge info" title="Categoria única">${esc(r.category)}</span>
+                <span class="badge info" title="Categoria principal única">${esc(r.category)}${r.subcategory ? ` · ${esc(r.subcategory)}` : ''}</span>${(r.occasions || []).map((t) => `<span class="badge ok" title="Etiqueta de ocasião">🎄 ${esc(t)}</span>`).join('')}${r.cascadeTier ? `<span class="badge ok">${esc(CASCADE_TIERS.find((t) => t.key === r.cascadeTier)?.label || r.cascadeTier)}</span>` : '' }
                 ${r.condition ? `<span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}
                 ${r.alert ? `<span class="badge warn">📌 ${esc(r.alert)}</span>` : ''}
-                ${r.disc >= 1 ? `<span class="badge ok">−${r.disc.toFixed(0)}% anunciado no folheto</span>` : ''}${rivalSavingOf(r) > 0 ? `<span class="badge ok">economize ${money(rivalSavingOf(r))} vs 2º menor preço</span>` : ''}${eligibleForCriterion(r) ? '' : `<span class="badge warn">fora do critério escolhido</span>`}
+                ${r.disc >= 1 ? `<span class="badge ok">−${r.disc.toFixed(0)}% anunciado no folheto</span>` : ''}${rivalSavingOf(r) > 0 ? `<span class="badge ok">economize ${money(rivalSavingOf(r))} vs 2º menor preço</span>` : ''}${eligibleForCriterion(r) ? '' : `<span class="badge warn">fora da cascata</span>`}
                 <span class="rival">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · validade não especificada'}${selected.some((x) => x.o.id === r.o.id) && !items.some((x) => x.o.id === r.o.id) ? ' · marcada, mas fora da arte pela quantidade escolhida' : ''}</span>
                 ${rivalHtml(r)}
                 ${auditOfferIssues(r.o, { sourceText: r.o.sourceText || '' }).length
@@ -1909,7 +2002,7 @@ export function createInstagramStudio(ctx) {
                 ...(st.ctaSlide ? [`<p class="small muted" style="margin:8px 0 4px"><b>Slide ${carouselPlan(items.length).length + packageExtras()}/${carouselPlan(items.length).length + packageExtras()} (CTA final)</b> — curta, comenta, compartilha e salva; confira comparativo e folheto original no site</p>${footerPreview(true)}`] : []),
               ].join('')
             : `<div class="studio-cards ${st.layout}">${items.map((r, i) => previewCard(r, i)).join('')}</div>${footerPreview(true)}`)
-            : '<p class="small muted">Nenhuma oferta elegível na categoria única e no critério escolhidos, sem trava de auditoria — nada é inventado para preencher. Troque o critério/categoria ou marque manualmente na lista.</p>'}
+            : '<p class="small muted">Nenhuma oferta elegível na categoria/etiqueta escolhida pela cascata, sem trava de auditoria e sem quarentena — nada é inventado para preencher. Troque o critério/categoria ou marque manualmente na lista.</p>'}
           <label>Prompt para o Gemini (instruções em inglês, textos da arte em português; anexos: ${st.customRef ? 'layout personalizado' : 'layout aprovado'} + folha do mascote${st.format === 'carrossel' ? '; carrossel vem em blocos, cole um bloco por slide' : ''})</label>
           <textarea id="studio-gemini-prompt" rows="14">${esc(st.geminiPrompt)}</textarea>
           <div class="community-actions" style="margin-top:10px">
@@ -1976,11 +2069,23 @@ export function createInstagramStudio(ctx) {
     if (st.queue === null) return '<p class="small muted">Carregando fila…</p>'
     if (st.queueError) return `<p class="small muted">Não consegui carregar a fila (${esc(st.queueError)}).</p>`
     const q = st.queue
+    // Prévia da cascata por slide, na ordem da fila e sem repetir
+    // produto entre slides: pool por degrau, quantos entram e
+    // quantos faltam para o pedido, antes de gerar qualquer rascunho.
+    const previewUsed = new Set()
+    const previews = q.map((item) => {
+      const pv = cascadePreview(item.theme, st.artCount, previewUsed)
+      for (const r of pv.items) previewUsed.add(productKeyOf(r.o))
+      return pv
+    })
+    const shortSlides = previews.filter((pv) => pv.short > 0)
+    const queueTotal = previews.reduce((a, pv) => a + pv.items.length, 0)
     const items = q.length ? q.map((item, i) => `
       <div class="studio-draft">
         <div class="grow"><b>${i + 1}. ${esc(MASCOT_LABEL[item.mascot] || item.mascot)} · ${esc(item.theme)}</b>
           <span class="badge ${item.status === 'gerado' ? 'ok' : 'warn'}">${item.status === 'gerado' ? '✅ rascunho gerado' : '⏳ aguardando geração'}</span>
-          <span class="rival">${q.length + packageExtras() === 1 ? 'post único' : `slide ${i + 1 + packageOffset()}/${q.length + packageExtras()} do carrossel`}</span></div>
+          <span class="rival">${q.length + packageExtras() === 1 ? 'post único' : `slide ${i + 1 + packageOffset()}/${q.length + packageExtras()} do carrossel`}</span>
+          <span class="rival" style="display:block">prévia da cascata: ${previews[i].items.length} de ${st.artCount} ofertas (${esc(cascadeComposition(previews[i].items) || 'nenhuma')}) · pool por degrau: ${CASCADE_TIERS.map((t) => `${esc(t.label)} ${previews[i].poolByTier[t.key] || 0}`).join(' · ')}${previews[i].short ? ` · ⚠️ faltam ${previews[i].short}` : ''}</span></div>
         <div class="community-actions">
           <button type="button" class="btn ghost narrow" data-queue-up="${item.id}" ${i === 0 ? 'disabled' : ''}>⬆️</button>
           <button type="button" class="btn ghost narrow" data-queue-down="${item.id}" ${i === q.length - 1 ? 'disabled' : ''}>⬇️</button>
@@ -1991,13 +2096,13 @@ export function createInstagramStudio(ctx) {
       : '<p class="small muted">Fila vazia. Adicione categoria + mascote abaixo ou use o preset de um toque.</p>'
     return `
       <div class="row" style="align-items:end;gap:8px;flex-wrap:wrap">
-        <div class="studio-field" style="flex:2 1 200px"><label>Categoria única</label>
+        <div class="studio-field" style="flex:2 1 200px"><label>Categoria principal ou etiqueta</label>
           <select id="studio-queue-theme">${THEME_CATEGORIES.map((c) =>
             `<option ${normalizeCategoryTheme(st.queueTheme) === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
         <div class="studio-field" style="flex:1 1 140px"><label>Mascote</label>
           <select id="studio-queue-mascot">${[['lupi','🔎 Lupi'],['faro','🦊 Faro'],['olivia','🦉 Olívia']]
             .map(([v, l]) => `<option value="${v}" ${st.queueMascot === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-        <button type="button" class="btn narrow" id="studio-queue-add" ${q.length >= 3 ? 'disabled' : ''}>➕ Adicionar à fila</button>
+        <button type="button" class="btn narrow" id="studio-queue-add" ${q.length >= 10 ? 'disabled' : ''}>➕ Adicionar à fila</button>
       </div>
       <div style="margin:8px 0">
         <label>Itens por slide (1 a 10)</label>
@@ -2007,7 +2112,9 @@ export function createInstagramStudio(ctx) {
           <button type="button" class="chip" data-studio-art-count-step="1" ${st.artCount >= 10 ? 'disabled' : ''} aria-label="Aumentar itens">+</button>
           ${ART_COUNTS.map((n) => `<button type="button" class="chip ${st.artCount === n ? 'on' : ''}" data-studio-art-count="${n}">${n} itens</button>`).join('')}
         </div>
-        <p class="small muted" style="margin:4px 0 0">Cada slide da fila nasce com essa quantidade de ofertas; título e legenda seguem o mesmo número.</p>
+        <p class="small muted" style="margin:4px 0 0">Total previsto: <b>${queueTotal} ofertas em ${q.length} página${q.length === 1 ? '' : 's'} de ofertas</b> (${st.artCount} por página${packageExtras() ? `, mais ${packageExtras()} slide${packageExtras() > 1 ? 's' : ''} de capa/CTA na numeração` : ''}). A fila é seleção AUTOMÁTICA pela cascata declarada e ignora os checkboxes do editor; no editor, a marcação manual é respeitada.</p>
+        ${shortSlides.length ? `<div class="notice err" style="margin:8px 0"><b>⚠️ Quantidade pedida não alcançada em ${shortSlides.length} slide${shortSlides.length > 1 ? 's' : ''}:</b> nem a cascata inteira (comparativo, desconto do folheto e preço por unidade/kg) enche ${st.artCount} ofertas sem repetir produto. Reduza os itens por slide, junte categorias ou troque o tema do slide — ou aceite o slide menor sabendo:
+          <label class="check studio-check"><input type="checkbox" data-studio-accept-short ${st.acceptShortSlides ? 'checked' : ''}> Aceito gerar com menos ofertas que o pedido nestes slides</label></div>` : ''}
         <label>Pacote do carrossel</label>
         <div>
           <label class="check studio-check"><input type="checkbox" data-studio-cover-slide ${st.coverSlide ? 'checked' : ''}>
@@ -2070,7 +2177,7 @@ export function createInstagramStudio(ctx) {
       // Sem repetir produto entre slides/categorias da fila e sem
       // oferta travada na auditoria: candidatos já excluem os dois.
       const items = artItems(selectedItems(candidates(usedKeys)))
-      if (!items.length) throw new Error(`sem ofertas elegíveis em ${st.themeSel} pelo critério "${criterionInfo().label}" (categoria única, sem trava de auditoria e sem repetir produto dos outros slides)`)
+      if (!items.length) throw new Error(`sem ofertas elegíveis em ${st.themeSel} pela cascata (categoria principal/etiqueta, sem trava de auditoria, sem quarentena e sem repetir produto dos outros slides)`)
       for (const r of items) usedKeys.add(productKeyOf(r.o))
       const set = suggestSet(items, {
         title: st.customTitle, subtitle: st.customSubtitle, footer: st.footerText })
@@ -2114,6 +2221,23 @@ export function createInstagramStudio(ctx) {
   }
   async function generateQueue(onlyId = null) {
     if (st.generatingQueue || !(st.queue || []).length) return
+    // Nunca gerar slide curto em silêncio: sem aceite explícito, para
+    // antes e a prévia da fila mostra onde falta e o que fazer.
+    if (!st.acceptShortSlides) {
+      const used = new Set()
+      const short = []
+      for (const item of st.queue) {
+        const pv = cascadePreview(item.theme, st.artCount, used)
+        for (const r of pv.items) used.add(productKeyOf(r.o))
+        if (pv.short > 0 && (!onlyId || item.id === onlyId)) {
+          short.push(`${item.theme}: ${pv.items.length} de ${st.artCount}`)
+        }
+      }
+      if (short.length) {
+        toast(`Quantidade não alcançada (${short.join('; ')}). Reduza os itens por slide, junte categorias, troque o tema ou aceite o slide menor na prévia da fila.`)
+        return
+      }
+    }
     st.generatingQueue = true; st.queueGenCount += 1; rerender()
     try {
       const targets = onlyId ? st.queue.filter((x) => x.id === onlyId) : st.queue
@@ -2699,7 +2823,7 @@ export function createInstagramStudio(ctx) {
     if (qMascot) qMascot.onchange = () => { st.queueMascot = qMascot.value }
     const qAdd = document.querySelector('#studio-queue-add')
     if (qAdd) qAdd.onclick = async () => {
-      if ((st.queue || []).length >= 3) { toast('Fila com no máximo 3 slides.'); return }
+      if ((st.queue || []).length >= 10) { toast('Fila com no máximo 10 slides de ofertas.'); return }
       if (await queueInsert([{ theme: st.queueTheme, mascot: st.queueMascot }])) {
         rerender(); toast('Adicionado à fila 🎠')
       }
@@ -2921,6 +3045,25 @@ export function createInstagramStudio(ctx) {
     })
     document.querySelectorAll('[data-studio-art-count-input]').forEach((input) => {
       input.onchange = () => { st.artCount = clampArtCount(input.value); refresh() }
+    })
+    const clampTotal = (n) => Math.min(50, Math.max(1, Math.round(Number(n) || 10)))
+    document.querySelectorAll('[data-studio-total]').forEach((b) => {
+      b.onclick = () => { st.totalOffers = clampTotal(b.dataset.studioTotal); refresh() }
+    })
+    document.querySelectorAll('[data-studio-total-step]').forEach((b) => {
+      b.onclick = () => { st.totalOffers = clampTotal(st.totalOffers + Number(b.dataset.studioTotalStep || 0)); refresh() }
+    })
+    document.querySelectorAll('[data-studio-total-input]').forEach((input) => {
+      input.onchange = () => { st.totalOffers = clampTotal(input.value); refresh() }
+    })
+    document.querySelectorAll('[data-studio-pages-step]').forEach((b) => {
+      b.onclick = () => { st.offerPages = clampPages(st.offerPages + Number(b.dataset.studioPagesStep || 0)); refresh() }
+    })
+    document.querySelectorAll('[data-studio-pages-input]').forEach((input) => {
+      input.onchange = () => { st.offerPages = clampPages(input.value); refresh() }
+    })
+    document.querySelectorAll('[data-studio-accept-short]').forEach((box) => {
+      box.onchange = () => { st.acceptShortSlides = box.checked; refresh() }
     })
     document.querySelectorAll('[data-studio-cover-slide]').forEach((box) => {
       box.onchange = () => { st.coverSlide = box.checked; refresh() }
