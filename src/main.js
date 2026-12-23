@@ -44,7 +44,7 @@ let S = emptyState()
 let dataVersion = 0
 // Performance (23/12): abertura so com vigentes. Arquivo completo
 // (vencidas/folhetos antigos) e historico entram sob demanda.
-let archiveLoaded = false, archiveLoading = null
+let archiveLoaded = false, archiveLoading = null, archiveError = false
 let historyMeta = null, historySummaryKeys = new Set()
 let bootCounts = { offersTotal: null, flyersTotal: null, flyersByMarket: {} }
 // Consistencia (23/12): contagem parcial NUNCA aparece como total.
@@ -58,6 +58,12 @@ const flyersByMarketKnown = (id) => archiveLoaded
   : (Object.prototype.hasOwnProperty.call(bootCounts.flyersByMarket, id)
     ? bootCounts.flyersByMarket[id] : null)
 const totalDisplay = (v) => v == null ? '…' : v
+// Erro do arquivo completo NUNCA vira skeleton eterno (23/12): estado de
+// erro com botao de tentar de novo, usado no relatorio, na verificacao
+// de consistencia e na lista de folhetos.
+const archiveErrorHTML = (what) => `<div class="card" style="margin-top:14px">
+  <p class="small" style="margin:.2em 0">⚠️ Não consegui carregar o arquivo completo agora, então ${what} ainda não saiu com os totais reais.</p>
+  <button class="btn narrow" data-retry-archive style="min-height:48px">↻ Tentar de novo</button></div>`
 let dashLazyHTML = null // sobe a cada troca de dados: invalida caches de cálculo
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
 
@@ -253,12 +259,14 @@ function setRegion(id) {
   toast(regionById(id).active ? `Mostrando ${regionLabel(id)} 📍`
     : `${regionLabel(id)} está em breve — ainda sem ofertas por aqui.`)
 }
-// A IA às vezes lê o ano errado no folheto (ex.: 2024 em vez de 2026) e a oferta
-// nasce "vencida". Se a validade está muito antes da data de cadastro, o ano foi
-// lido errado: sobe o ano até ficar plausível. Mas folheto antigo importado de
-// propósito (histórico) tem validade no passado de verdade: só sobe o ano se o
-// resultado ficar perto da data de referência (até 45 dias depois dela). Se
-// subir jogaria a validade para longe no futuro, preserva a data original.
+// A IA às vezes lê o ano errado no folheto (ex.: dez/2025 em vez de
+// dez/2026) e a oferta nasce "vencida": sobe o ano até ficar plausível,
+// mas SO quando a validade lida e de ano ANTERIOR ao do cadastro e o
+// resultado fica perto da referencia (ate 45 dias depois dela).
+// Validade do MESMO ano do cadastro, meses antes, e historico de
+// verdade e nunca sobe: a importacao historica de 23/12/2026 cadastrou
+// folhetos de jan/fev/2026 naquele dia e a regra antiga os promovia
+// para jan/fev/2027 (174 falsas vigentes; reais eram 345, nao 519).
 // Validade vazia = vigente.
 function normalizeValidity(iso, refISO) {
   let d = dateOnly(iso); if (!d) return ''
@@ -266,6 +274,7 @@ function normalizeValidity(iso, refISO) {
   const refMs = Date.parse(ref + 'T12:00:00Z')
   for (let i = 0; i < 4 && Date.parse(d + 'T12:00:00Z') < refMs - 45 * 864e5; i++) {
     const [y, m, dd] = d.split('-')
+    if (Number(y) >= Number(ref.slice(0, 4))) break // mesmo ano = historico real
     const cand = `${Number(y) + 1}-${m}-${dd}`
     if (Date.parse(cand + 'T12:00:00Z') > refMs + 45 * 864e5) break
     d = cand
@@ -3094,6 +3103,10 @@ function adminReportHTML() {
   if (queueState.status === 'idle') loadQueue()
   // Sem arquivo completo, o relatorio sairia com contagem parcial como
   // total (30 folhetos/519 ofertas virando 279/3.544): skeleton ate la.
+  if (!archiveLoaded && archiveError) return `<div class="card" style="margin-top:14px">
+    <h3 style="margin-top:0">📋 Relatório do admin</h3>
+    <p class="small">⚠️ Não consegui carregar o arquivo completo agora, então o relatório ainda não saiu com os totais reais.</p>
+    <button class="btn narrow" data-retry-archive style="min-height:48px">↻ Tentar de novo</button></div>`
   if (!archiveLoaded) return `<div class="card" style="margin-top:14px">
     <h3 style="margin-top:0">📋 Relatório do admin</h3>
     <div class="skeleton-lines"><span></span><span></span><span></span><span></span></div>
@@ -3191,6 +3204,7 @@ function vFolhetos() {
     <p class="small muted">Confere recortes, contagens, duplicidades e endereços. O que não tem evidência é sinalizado aqui, sem inventar dado.</p>
     ${archiveLoaded ? `<p class="small" style="margin:.3em 0">${pl(chk.noPage,'oferta','ofertas')} sem página de origem · ${pl(chk.dup,'duplicada provável','duplicadas prováveis')} ·
     ${pl(chk.noAddress,'mercado','mercados')} sem endereço · ${pl(chk.withCrop,'recorte pronto','recortes prontos')}</p>`
+    : archiveError ? '<p class="small">⚠️ Não consegui carregar o arquivo completo agora para conferir com os totais reais.</p><button class="btn narrow" data-retry-archive style="min-height:48px">↻ Tentar de novo</button>'
     : '<div class="skeleton-lines"><span></span><span></span></div><p class="small muted">Carregando o arquivo completo para conferir com os totais reais…</p>'}
     <button class="btn ghost small" id="audit-flyers">Conferir folhetos</button>
     <button class="btn ghost small" id="verify-flyers">Verificar e corrigir tudo</button>
@@ -3204,7 +3218,8 @@ function vFolhetos() {
   <select id="flyer-market"><option value="">Todos os mercados</option>
     ${regionMarkets().map((m) => `<option value="${m.id}" ${ui.flyerMarket === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
   <div class="cardlist flyer-grid" data-infinite-list="flyers" style="margin-top:14px">
-  ${!archiveLoaded ? `<div class="card"><div class="skeleton-lines"><span></span><span></span><span></span><span></span></div><p class="small muted">Carregando o arquivo completo de folhetos…</p></div>`
+  ${!archiveLoaded && archiveError ? archiveErrorHTML('a lista completa de folhetos')
+  : !archiveLoaded ? `<div class="card"><div class="skeleton-lines"><span></span><span></span><span></span><span></span></div><p class="small muted">Carregando o arquivo completo de folhetos…</p></div>`
   : !flyers.length ? emptyBox('Nenhum folheto guardado ainda.',
       isAdmin() ? 'Envie a foto, o print do WhatsApp ou o PDF que o mercado manda: eu leio as ofertas e guardo a página aqui.' : 'Os folhetos dos mercados aparecem aqui assim que subirem para o site.',
       'Enviar folheto', 'novo')
@@ -4824,22 +4839,32 @@ async function fetchRows(table, { orderCol = 'id', ascending = true, columns = '
     let q = sb.from(table).select(columns, count ? { count: 'exact' } : undefined)
     if (filter) q = filter(q)
     q = q.order(orderCol, { ascending })
-    if (q.abortSignal) q = q.abortSignal(AbortSignal.timeout(15000))
+    if (q.abortSignal) q = q.abortSignal(AbortSignal.timeout(20000))
     return q
   }
-  const first = await build(true).range(0, 999)
-  if (first.error) throw first.error
-  const rows = [...(first.data || [])]
-  const total = first.count ?? rows.length
+  // Retry por pagina (23/12): uma pagina que estoura o tempo na rede do
+  // celular nao derruba mais o arquivo inteiro; tenta de novo com
+  // espera curta antes de desistir.
+  const page = async (count, from) => {
+    let lastErr = null
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, attempt * 700))
+      try {
+        const { data, error, count: total } = await build(count).range(from, from + 999)
+        if (!error) return { data: data || [], total }
+        lastErr = error
+      } catch (e) { lastErr = e }
+    }
+    throw lastErr
+  }
+  const first = await page(true, 0)
+  const rows = [...first.data]
+  const total = first.total ?? rows.length
   if (total > 1000) {
     const pages = []
     for (let from = 1000; from < total; from += 1000) pages.push(from)
-    const rest = await Promise.all(pages.map(async (from) => {
-      const { data, error } = await build(false).range(from, from + 999)
-      if (error) throw error
-      return data || []
-    }))
-    for (const page of rest) rows.push(...page)
+    const rest = await Promise.all(pages.map((from) => page(false, from).then((r) => r.data)))
+    for (const p of rest) rows.push(...p)
   }
   return rows
 }
@@ -4850,10 +4875,12 @@ const fetchAllRows = (table, orderCol = 'id', ascending = true, columns = '*') =
 // na mesma janela de ~45 dias e dezembro "deslocado".
 const validFilter = (col = 'valid_until') => {
   const today = todayISO()
-  const y = Number(today.slice(0, 4))
-  const lo = `${y - 1}${today.slice(4)}`
-  const hiDate = new Date(Date.now() - 320 * 86400e3)
-  const hi = hiDate.toISOString().slice(0, 10)
+  // So a janela do ano anterior que o reparo legitimo pode trazer
+  // (dez/2025 lido num folheto de dez/2026): validade do ano atual ja
+  // vencida e historico e nao entra na abertura (jan/fev/2026 nao sao
+  // vigentes em dez/2026).
+  const lo = new Date(Date.parse(today + 'T12:00:00Z') - 410 * 864e5).toISOString().slice(0, 10)
+  const hi = new Date(Date.parse(today + 'T12:00:00Z') - 320 * 864e5).toISOString().slice(0, 10)
   return (q) => q.or(`${col}.is.null,${col}.gte.${today},and(${col}.gte.${lo},${col}.lte.${hi})`)
 }
 const rowToFlyer = (f) => ({ id: f.id, marketId: f.market_id, title: f.title || '',
@@ -4924,16 +4951,22 @@ function ensureArchiveData() {
   if (!sb) { archiveLoaded = true; return Promise.resolve() } // sem servidor, o estado local e o arquivo
   if (archiveLoaded) return Promise.resolve()
   if (archiveLoading) return archiveLoading
+  archiveError = false
   archiveLoading = (async () => {
     try {
       const [of, fl] = await Promise.all([
         fetchAllRows('offers', 'id', true, 'id,product,brand,qty,unit,price,old_price,condition,alert,market_id,valid_until,flyer_id,page_id,crop_url,created_at'),
         fetchAllRows('flyers', 'created_at', false, 'id,market_id,title,valid_from,valid_until,address_read,source_url,pages,created_at')])
       const localOffers = new Map(S.offers.map((o) => [o.id, o]))
-      S.offers = of.map((r) => localOffers.get(r.id) || rowToOffer(r))
+      // Edicao local vence, mas as DATAS vem do servidor: cache antigo
+      // pode ter validade ja "reparada" errada (jan/2026 virando
+      // jan/2027) e nao pode ressuscitar falsa vigente no merge.
+      S.offers = of.map((r) => { const local = localOffers.get(r.id)
+        return local ? { ...local, validUntil: r.valid_until || '', createdAt: r.created_at } : rowToOffer(r) })
       for (const o of localOffers.values()) if (!S.offers.some((x) => x.id === o.id)) S.offers.push(o)
       const localFlyers = new Map(S.flyers.map((f) => [f.id, f]))
-      S.flyers = fl.map((r) => localFlyers.get(r.id) || rowToFlyer(r))
+      S.flyers = fl.map((r) => { const local = localFlyers.get(r.id)
+        return local ? { ...local, validFrom: r.valid_from || '', validUntil: r.valid_until || '', createdAt: r.created_at } : rowToFlyer(r) })
       for (const f of localFlyers.values()) if (!S.flyers.some((x) => x.id === f.id)) S.flyers.push(f)
       archiveLoaded = true
       sanitizeStateDates(); dataVersion++; save()
@@ -4943,7 +4976,12 @@ function ensureArchiveData() {
         && !document.querySelector('.news-overlay, .history-modal')) render()
     } catch (e) {
       console.error('arquivo completo falhou', e)
+      archiveError = true
       toast('Não consegui carregar o arquivo completo agora — tente de novo em instantes.')
+      // Remonta a tela: relatorio/consistencia/lista saem do skeleton
+      // e mostram o estado de erro com botao de tentar de novo.
+      if (['folhetos', 'mercados', 'ofertas', 'novo'].includes(view)
+        && !document.querySelector('.news-overlay, .history-modal')) render()
     } finally { archiveLoading = null }
   })()
   return archiveLoading
@@ -5763,6 +5801,9 @@ function bind() {
     if (!ui.onlyValid) ensureArchiveData()
     if (b.dataset.stat === 'grade') go('melhores'); else render() } })
   // folhetos
+  document.querySelectorAll('[data-retry-archive]').forEach((b) => {
+    b.onclick = () => { b.disabled = true; b.textContent = 'Carregando…'; ensureArchiveData().then(() => render()) }
+  })
   const fq = $('#flyer-q'); if (fq) fq.oninput = () => { ui.flyersLimit = 20; debounceSearch('flyer-q', () => { ui.flyerQ = fq.value }) }
   const fm = $('#flyer-market'); if (fm) fm.onchange = () => { ui.flyerMarket = fm.value; ui.flyersLimit = 20; render() }
   document.querySelectorAll('[data-flyer-details]').forEach((d) => {

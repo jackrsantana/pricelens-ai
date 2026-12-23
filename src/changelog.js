@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'arquivo-completo-falsas-vigentes-2026-12-23',
+    audience: 'todos',
+    at: '2026-12-23T17:40:00-03:00',
+    when: '23/12 · 17:40',
+    icon: '🧹',
+    title: 'Vigentes de verdade e arquivo completo sem travar',
+    desc: 'A importação histórica de hoje tinha feito 174 ofertas de janeiro e fevereiro de 2026 aparecerem como vigentes em 2027: a tela mostrava 519 vigentes quando as reais eram 345. Corrigido: validade do mesmo ano do cadastro nunca é promovida para o ano seguinte, e o reparo legítimo de ano lido errado (dezembro do ano passado num folheto atual) continua funcionando. Junto, o carregamento do arquivo completo ficou resistente: cada página tenta de novo se a rede falhar, o cache não derruba mais uma resposta boa e, se algo falhar, o relatório e a verificação mostram botão de tentar de novo em vez de ficar carregando para sempre.',
+  },
+  {
     id: 'prompts-estudio-carrossel-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T14:45:00-03:00',

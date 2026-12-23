@@ -81,7 +81,10 @@ self.addEventListener('fetch', (e) => {
       const cache = await caches.open(DATA)
       const hit = await cache.match(request.url)
       const cachedAt = hit ? Number(hit.headers.get('x-pricelens-cached-at') || 0) : 0
-      const revalidate = fetch(request, { signal: AbortSignal.timeout(10000) }).then(async (r) => {
+      // Timeout folgado (25s, maior que os 20s do app): o arquivo
+      // completo sao paginas grandes na rede do celular e o teto
+      // antigo de 10s derrubava a carga inteira (23/12).
+      const revalidate = fetch(request, { signal: AbortSignal.timeout(25000) }).then((r) => {
         if (r.ok) {
           const headers = new Headers(r.headers)
           // arrayBuffer() ja vem decodificado: guardar com o header
@@ -90,8 +93,13 @@ self.addEventListener('fetch', (e) => {
           headers.delete('content-encoding')
           headers.delete('content-length')
           headers.set('x-pricelens-cached-at', String(Date.now()))
-          await cache.put(request.url, new Response(await r.clone().arrayBuffer(),
-            { status: r.status, headers }))
+          // Gravar no cache NUNCA segura nem derruba a resposta: se a
+          // cota estourar, a consulta boa continua valendo (antes a
+          // falha de gravacao virava 503 mesmo com resposta ok).
+          const copy = r.clone()
+          e.waitUntil(copy.arrayBuffer()
+            .then((buf) => cache.put(request.url, new Response(buf, { status: r.status, headers })))
+            .catch(() => {}))
         }
         return r
       })

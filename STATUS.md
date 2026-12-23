@@ -2,6 +2,32 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Arquivo completo resiliente + falsas vigentes (23/12, sobre
+  ba71eee):** Jackson relatou erro recorrente "Não consegui carregar
+  o arquivo completo" com Relatório do admin e Verificação de
+  consistência presos no skeleton. Causa: SW com timeout de 10s nas
+  consultas (app: 15s), 5 consultas tudo-ou-nada sem retry, gravação
+  em cache aguardada antes de entregar a resposta (falha de cota
+  virava 503) e erro sem remontar a tela. Correção: retry por página
+  (3 tentativas, espera curta) em fetchRows, timeout do app 20s e do
+  SW 25s, cache.put em segundo plano com catch (nunca segura nem
+  derruba resposta boa), estado archiveError com botão "Tentar de
+  novo" no relatório, na consistência e na lista de folhetos.
+  Falsas vigentes: normalizeValidity só sobe o ano quando a validade
+  é de ano ANTERIOR ao cadastro; validade do mesmo ano meses antes é
+  histórico real. Importação histórica de 23/12 tinha promovido
+  jan/fev/2026 para 2027: 519 vigentes/30 folhetos na tela, reais
+  345/13 (conferido na base: 3.544 ofertas, 279 folhetos; reparo
+  legítimo dez/2025->dez/2026 preservado, jan/2027 real preservado).
+  validFilter da abertura só traz a janela do ano anterior do reparo
+  legítimo. Merge do arquivo: datas vêm do servidor, cache antigo
+  com validade reparada errada não ressuscita falsa vigente. Sem
+  reprocessar com IA, sem alterar dado no Supabase. Harness (reparo
+  de ano, contagens reais 345/13, retry, SW) e build ok. Arquivos:
+  src/main.js, public/sw.js, src/changelog.js, STATUS.md. Próximo:
+  Jackson abrir Folhetos no PWA e confirmar relatório/consistência
+  carregando e vigentes em 345; limpeza determinística da base só
+  com lista aprovada por ele.
 - **Prompts do Estúdio sem contradição (23/12, sobre d2e433a):**
   Jackson anexou layout aprovado + folha do Lupi no Gemini, gerou a
   capa do carrossel de Natal e aprovou as melhorias. Causa dos
