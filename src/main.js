@@ -120,6 +120,89 @@ const todayISO = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao
 const dateOnly = (v) => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[1]}-${m[2]}-${m[3]}` : '' }
 const fmtDate = (iso) => { const d = dateOnly(iso); return d ? d.split('-').reverse().join('/') : '—' }
 const marketName = (id) => S.markets.find((m) => m.id === id)?.name || 'Mercado removido'
+
+// ---------- regiões/cidades ----------
+// São Gotardo é a cidade ativa; Rio Paranaíba e Matutina entram como
+// "em breve": selecionáveis, mas mostrando estado vazio honesto (nunca
+// preço de outra cidade disfarçado). Mercado sem região/cidade gravada
+// é dos atuais de São Gotardo. A preferência fica no perfil
+// (profiles.region) e, para visitante, no localStorage deste aparelho.
+const REGIONS = [
+  { id: 'sao-gotardo', label: 'São Gotardo', active: true },
+  { id: 'rio-paranaiba', label: 'Rio Paranaíba', active: false },
+  { id: 'matutina', label: 'Matutina', active: false },
+]
+const isRegionId = (v) => REGIONS.some((r) => r.id === v)
+const regionById = (id) => REGIONS.find((r) => r.id === id) || REGIONS[0]
+let currentRegion = (() => {
+  try { const v = localStorage.getItem('pricelens-region'); return isRegionId(v) ? v : 'sao-gotardo' }
+  catch { return 'sao-gotardo' }
+})()
+const regionLabel = (id = currentRegion) => regionById(id).label
+const marketRegion = (m) => {
+  if (!m) return 'sao-gotardo'
+  if (isRegionId(m.region)) return m.region
+  const c = norm(m.city)
+  return REGIONS.find((r) => norm(r.label) === c)?.id || 'sao-gotardo'
+}
+const regionMarkets = () => S.markets.filter((m) => marketRegion(m) === currentRegion)
+const inCurrentRegion = (marketId) =>
+  marketRegion(S.markets.find((m) => m.id === marketId)) === currentRegion
+const regionOffers = (list = S.offers) => list.filter((o) => inCurrentRegion(o.marketId))
+const regionFlyers = (list = S.flyers) => list.filter((f) => inCurrentRegion(f.marketId))
+const regionHasMarkets = () => regionMarkets().length > 0
+function regionOptionsHTML() {
+  return REGIONS.map((r) => `<option value="${r.id}" ${currentRegion === r.id ? 'selected' : ''}>${esc(r.label)}${r.active ? '' : ' · em breve'}</option>`).join('')
+}
+// Seletor central (landing/Dashboard/telas): cidade ativa + em breve
+// selecionáveis com selo, sem sobreposição e com alvo de toque grande.
+function regionSelectorHTML(cls = '') {
+  return `<div class="region-selector ${cls}" role="group" aria-label="Escolha sua cidade/região">
+    <span class="region-selector-label">📍 Sua cidade</span>
+    <div class="region-options">${REGIONS.map((r) => `
+      <button type="button" class="region-option ${currentRegion === r.id ? 'on' : ''}"
+        data-region-option="${r.id}" aria-pressed="${currentRegion === r.id}">
+        <b>${esc(r.label)}</b><small>${r.active ? 'ativa' : 'em breve'}</small></button>`).join('')}
+    </div>
+    ${regionById(currentRegion).active ? '' :
+      `<p class="region-soon-note">${esc(regionLabel())} ainda está <b>em breve</b>: sem mercados nem ofertas cadastrados por aqui — não mostramos preço de outra cidade como se fosse daqui.</p>`}
+  </div>`
+}
+// Estado vazio honesto de região sem mercados/ofertas, com volta fácil.
+function regionEmptyHTML(what = 'ofertas') {
+  const r = regionById(currentRegion)
+  return `<div class="card empty region-empty">
+    ${mascotAnim('lupi-mapa-mercados', 'empty-mascot')}
+    <h3>${esc(r.label)} ${r.active ? 'ainda sem ' + what : 'está em breve'} 📍</h3>
+    <p class="muted">Ainda não há mercados, folhetos nem ofertas cadastrados em ${esc(r.label)}.
+    Assim que os primeiros folhetos da cidade subirem para o site, eles aparecem aqui —
+    sem misturar com preço de outra cidade.</p>
+    ${currentRegion !== 'sao-gotardo'
+      ? '<button class="btn narrow" data-region-option="sao-gotardo">Voltar para São Gotardo ›</button>' : ''}
+  </div>`
+}
+async function persistRegion() {
+  try {
+    localStorage.setItem('pricelens-region', currentRegion)
+    if (currentUser) localStorage.removeItem('pricelens-region-pending')
+    else localStorage.setItem('pricelens-region-pending', currentRegion)
+  } catch { /* sem localStorage */ }
+  if (sb && currentUser) {
+    const { error } = await sb.from('profiles').update({ region: currentRegion }).eq('id', currentUser.id)
+    if (error) { console.warn('região não salva no perfil', error); toast('Região trocada neste aparelho, mas não consegui salvar no seu perfil agora.') }
+  }
+}
+function setRegion(id) {
+  if (!isRegionId(id)) return
+  currentRegion = id
+  dataVersion++
+  ui.bestMarket = ''; ui.offersMarket = ''; ui.flyerMarket = ''
+  ui.bestLimit = BEST_BATCH; ui.offersLimit = OFFERS_BATCH
+  persistRegion()
+  render(); window.scrollTo(0, 0)
+  toast(regionById(id).active ? `Mostrando ${regionLabel(id)} 📍`
+    : `${regionLabel(id)} está em breve — ainda sem ofertas por aqui.`)
+}
 // A IA às vezes lê o ano errado no folheto (ex.: 2024 em vez de 2026) e a oferta
 // nasce "vencida". Se a validade está muito antes da data de cadastro, o ano foi
 // lido errado: sobe o ano até ficar plausível. Mas folheto antigo importado de
@@ -250,7 +333,7 @@ const oldPriceHTML = (o) => o?.oldPrice > o.price
   ? `<span class="old-price">de ${money(o.oldPrice)}</span> ` : ''
 let _histCache = null, _histKey = '', _verdictCache = new Map(), _histByKey = new Map()
 function historyRecords() {
-  const key = `${S.offers.length}|${(S.priceHistory || []).length}|${S.offers[0]?.id || ''}|${S.offers[S.offers.length - 1]?.id || ''}`
+  const key = `${currentRegion}|${S.offers.length}|${(S.priceHistory || []).length}|${S.offers[0]?.id || ''}|${S.offers[S.offers.length - 1]?.id || ''}`
   if (_histCache && _histKey === key) return _histCache
   _histKey = key; _verdictCache = new Map()
   // Repara registros com data futura implausível (lote histórico salvo
@@ -259,6 +342,7 @@ function historyRecords() {
   const seen = new Set()
   const rows = []
   for (const h0 of (S.priceHistory || [])) {
+    if (!inCurrentRegion(h0.marketId)) continue // histórico é da região escolhida
     const shifted = isShiftedDec2025(h0.recordedAt, h0.validUntil)
     const h = shifted
       ? { ...h0, recordedAt: '2026-12-22T12:00:00.000Z',
@@ -271,7 +355,7 @@ function historyRecords() {
   }
   // Reserva local (sem Supabase / antes da 1ª sincronização): a oferta atual
   // também é um registro de preço, sem duplicar o que já veio do banco.
-  for (const o of S.offers) {
+  for (const o of regionOffers()) {
     const rec = { id: `local-${o.id}`, offerId: o.id, product: o.product, brand: o.brand || '',
       qty: o.qty, unit: o.unit, marketId: o.marketId, marketName: marketName(o.marketId),
       price: o.price, oldPrice: o.oldPrice || null, validFrom: '', validUntil: o.validUntil || '',
@@ -413,10 +497,10 @@ function categoryOf(product) {
 
 let _groupsCache = { key: '', value: null }
 function groups(onlyValid = true) {
-  const ck = `${dataVersion}|${onlyValid}|${todayISO()}`
+  const ck = `${dataVersion}|${currentRegion}|${onlyValid}|${todayISO()}`
   if (_groupsCache.key === ck) return _groupsCache.value
   const map = new Map()
-  for (const o of S.offers) {
+  for (const o of regionOffers()) {
     if (!isComparable(o)) continue // condição/alerta: fora da comparação
     if (onlyValid && !isValid(o)) continue
     const k = groupKey(o)
@@ -439,7 +523,7 @@ const potentialSaving = (comp) => (comp || comparedGroups()).reduce((a, g) => a 
 
 function wishMatches(w) {
   const term = canonicalProduct(w.term)
-  return S.offers.filter((o) => isValid(o) && isComparable(o) && canonicalProduct(o.product, o.brand, o.qty, o.unit).includes(term)
+  return regionOffers().filter((o) => isValid(o) && isComparable(o) && canonicalProduct(o.product, o.brand, o.qty, o.unit).includes(term)
     && (!w.qty || Number(o.qty) === Number(w.qty))
     && (!w.maxPrice || o.price <= Number(w.maxPrice)))
     .sort((a, b) => a.price - b.price)
@@ -691,7 +775,7 @@ function ensureStudio() {
   if (studio) return Promise.resolve(studio)
   if (!studioLoading) studioLoading = import('./instagram-studio.js').then(({ createInstagramStudio }) => {
     studio = createInstagramStudio({
-      getOffers: () => S.offers, getMarkets: () => S.markets, marketName, money, esc,
+      getOffers: () => regionOffers(), getMarkets: () => regionMarkets(), marketName, money, esc,
       todayISO, fmtDate, isValid, normalizeValidity, addDays: (n) => addDays(n),
       groups, categoryOf, discountPct, priceVerdict, ghostOfferScore, toast,
       render: () => render(),
@@ -763,7 +847,7 @@ const shareLink = () => {
   return code ? `${SHARE_BASE}?ref=${code}` : SHARE_BASE
 }
 const shareText = () =>
-  `Oi! Tô usando o PriceLens.AI pra comparar os preços dos mercados de São Gotardo e região e pagar menos nas compras. Compara antes de ir ao mercado: ${shareLink()}`
+  `Oi! Tô usando o PriceLens.AI pra comparar os preços dos mercados de ${regionLabel()} e região e pagar menos nas compras. Compara antes de ir ao mercado: ${shareLink()}`
 
 const betaBadge = (cls = '') => `<span class="beta-badge ${cls}" title="O PriceLens.AI está em construção, evoluindo com a comunidade">Beta · Em construção</span>`
 const betaDismissed = () => { try { return localStorage.getItem('pricelens-beta-dismissed') === '1' } catch { return false } }
@@ -1569,7 +1653,8 @@ function header() {
     <img class="logo-img" src="/logo.webp" alt="PriceLens.AI">
     <div class="brand"><b>PriceLens.AI</b><span>compare e pague menos</span></div>
     ${betaBadge('beta-head')}
-    <span class="pill">São Gotardo · MG</span>
+    <label class="region-head"><span aria-hidden="true">📍</span>
+      <select data-region-select aria-label="Cidade/região">${regionOptionsHTML()}</select></label>
     <div class="searchbar head-search"><input id="global-q" placeholder="Buscar produto ou marca..." value="${esc(ui.q)}"></div>
     ${profileMenu()}
   </header>
@@ -1592,7 +1677,7 @@ function sidebar() {
       <button data-community="support" class="side-support"><span class="ic">${icon('coracao')}</span>Apoiar o projeto</button>
       <button data-community="share"><span class="ic">${icon('compartilhar')}</span>Indicar para um amigo</button>
     </div>
-    <p class="side-foot">Compare preços dos mercados da cidade e pague menos.</p>
+    <p class="side-foot">Compare preços dos mercados de ${esc(regionLabel())} e pague menos.</p>
   </aside>`
 }
 function nav() {
@@ -1615,15 +1700,18 @@ function emptyBox(title, text, btnLabel, target, mascot) {
 
 // ---------- landing page (primeira tela de quem não está logado) ----------
 function vLanding() {
-  const valid = S.offers.filter(isValid).length
+  const valid = regionOffers().filter(isValid).length
   const anim = (name) => mascotAnim(name, 'landing-anim')
   return `<div class="landing">
     <div class="landing-hero">
       <img class="landing-logo" src="/logo.webp" alt="PriceLens.AI">
-      <h1>Onde está <span class="grad">mais barato</span> em São Gotardo?</h1>
+      <h1>Onde está <span class="grad">mais barato</span> em ${esc(regionLabel())}?</h1>
       <p>O PriceLens.AI compara os folhetos dos mercados da cidade, mostra o ranking de economia
       e a Olívia confere no histórico se a oferta é de verdade ou só de fachada.
-      ${valid ? `Agora são <b>${valid} ofertas vigentes</b> em ${S.markets.length} mercado(s).` : ''}</p>
+      ${valid ? `Agora são <b>${valid} ofertas vigentes</b> em ${regionMarkets().length} mercado(s) de ${esc(regionLabel())}.`
+        : regionById(currentRegion).active ? ''
+        : `<b>${esc(regionLabel())} está em breve</b> — ainda sem ofertas por aqui.`}</p>
+      ${regionSelectorHTML('landing-region')}
       <div class="landing-ctas">
         <button class="btn" data-go="conta" data-auth-tab="google">Criar conta grátis</button>
         <button class="btn ghost" data-go="conta" data-auth-tab="email">Entrar com e-mail</button>
@@ -1749,7 +1837,7 @@ function chartLine(points, fmt = (v) => v) {
 }
 function dashboardChartsHTML(valid, comp, wins, catSaving, byCat) {
   // Ofertas vigentes por mercado (barras)
-  const byMarket = S.markets.map((m) => {
+  const byMarket = regionMarkets().map((m) => {
     const list = valid.filter((o) => o.marketId === m.id)
     const disc = list.filter((o) => discountPct(o) >= 1)
     const exp = list.filter((o) => { const v = normalizeValidity(o.validUntil, o.createdAt); return v && v <= addDays(2) }).length
@@ -1786,7 +1874,7 @@ function dashboardChartsHTML(valid, comp, wins, catSaving, byCat) {
       const top = gs[0]
       return { label, value, detail: `${label}: ${money(value)} de economia somada (${savingTotal ? (value / savingTotal * 100).toFixed(0) : 0}% do total) em ${gs.length} produto(s) comparado(s)${top ? ` — maior: ${top.product} ${top.qty}${top.unit}, ${money(top.saving)} (${top.savingPct.toFixed(0)}%) no ${marketName(top.best.marketId)}` : ''}.` }
     })
-  const winsData = S.markets.map((m) => ({ label: m.name, value: wins[m.id] || 0,
+  const winsData = regionMarkets().map((m) => ({ label: m.name, value: wins[m.id] || 0,
       detail: `${m.name}: mais barato em ${wins[m.id] || 0} de ${comp.length} produto(s) comparado(s) (${comp.length ? ((wins[m.id] || 0) / comp.length * 100).toFixed(0) : 0}%) · economia somada onde vence: ${money(comp.filter((g) => g.best.marketId === m.id).reduce((a, g) => a + g.saving, 0))} · ${valid.filter((o) => o.marketId === m.id).length} oferta(s) vigente(s) no total · vencer em muitos itens não garante a cesta mais barata: confira a Lista.` }))
     .filter((d) => d.value > 0).sort((a, b) => b.value - a.value)
   return `<div class="dash-charts">
@@ -1818,9 +1906,9 @@ function dashboardChartsHTML(valid, comp, wins, catSaving, byCat) {
 // não acusa nada. A IA só interpreta estes números, nunca os inventa.
 let _intelCache = { key: '', value: null }
 function economicIntel() {
-  const ck = `${dataVersion}|${todayISO()}`
+  const ck = `${dataVersion}|${currentRegion}|${todayISO()}`
   if (_intelCache.key === ck) return _intelCache.value
-  const valid = S.offers.filter(isValid)
+  const valid = regionOffers().filter(isValid)
   const hist = historyRecords()
   const byKeyMarket = new Map()
   for (const h of hist) {
@@ -1935,7 +2023,7 @@ function economicIntelHTML() {
 }
 
 function vInicioVisitante() {
-  const valid = S.offers.filter(isValid)
+  const valid = regionOffers().filter(isValid)
   const comp = comparedGroups()
   const gradeGroups = groups(true)
   const gmap = new Map(gradeGroups.map((g) => [groupKey(g.best), g]))
@@ -1948,13 +2036,15 @@ function vInicioVisitante() {
   const avgPct = comp.length ? comp.reduce((a, g) => a + g.savingPct, 0) / comp.length : 0
   return `
   <h1>Dashboard</h1>
-  <p class="muted">PriceLens.AI · onde está mais barato em São Gotardo hoje — ${valid.length} oferta(s) vigente(s) em ${S.markets.length} mercado(s)${comp.length ? `, economia média de ${avgPct.toFixed(0)}% nos produtos comparados` : ''}.</p>
+  <p class="muted">PriceLens.AI · onde está mais barato em ${esc(regionLabel())} hoje — ${valid.length} oferta(s) vigente(s) em ${regionMarkets().length} mercado(s)${comp.length ? `, economia média de ${avgPct.toFixed(0)}% nos produtos comparados` : ''}.</p>
+  ${regionSelectorHTML('dash-region')}
+  ${!regionHasMarkets() ? regionEmptyHTML() : `
   ${visitorGateHTML()}
   ${supportersSectionHTML()}
   <div class="grid kpis">
     <div class="card hot kpi"><span class="lbl">Ofertas vigentes agora</span>
       <span class="num">${valid.length}</span>
-      <span class="lbl">em ${S.markets.length} mercado(s) da cidade</span></div>
+      <span class="lbl">em ${regionMarkets().length} mercado(s) da cidade</span></div>
     <div class="card kpi"><span class="lbl">Maior economia</span>
       <span class="num">${comp.length ? comp[0].savingPct.toFixed(0) + '%' : '—'}</span>
       <span class="lbl">${comp.length ? `${esc(comp[0].product)} ${comp[0].qty}${esc(comp[0].unit)} no ${esc(marketName(comp[0].best.marketId))}` : 'sem comparação ainda'}</span></div>
@@ -1979,7 +2069,8 @@ function vInicioVisitante() {
       <button class="btn narrow" data-go="conta">Liberar tudo — é grátis</button>
     </div>
   </section>
-  <footer>PriceLens.AI · preços dos mercados de São Gotardo, MG — confira sempre a validade da oferta.</footer>`
+  `}
+  <footer>PriceLens.AI · preços dos mercados de ${esc(regionLabel())}, MG — confira sempre a validade da oferta.</footer>`
 }
 function insights() {
   const out = []
@@ -1992,19 +2083,19 @@ function insights() {
   const wins = marketWins()
   const leader = Object.entries(wins).sort((a, b) => b[1] - a[1])[0]
   if (leader && leader[1] > 0) out.push(`O <b>${esc(marketName(leader[0]))}</b> é o mais barato em ${leader[1]} produto(s) comparado(s) — vale começar a lista por ele.`)
-  const expiring = S.offers.filter((o) => isValid(o) && o.validUntil && o.validUntil <= addDays(3))
+  const expiring = regionOffers().filter((o) => isValid(o) && o.validUntil && o.validUntil <= addDays(3))
   if (expiring.length) out.push(`${expiring.length} oferta(s) vencem em até 3 dias. Aproveite enquanto estão vigentes.`)
   const intel = economicIntel()
   if (intel.opportunities) out.push(`<b>${intel.opportunities} oportunidade(s) real(is)</b> contra o histórico do próprio mercado: nova mínima ou preço abaixo do habitual, com base de registros anteriores.`)
   if (intel.counts['Promoção recorrente']) out.push(`<b>${intel.counts['Promoção recorrente']} promoção(ões) recorrente(s)</b>: desconto anunciado, mas o preço é o habitual daquele mercado na maioria dos registros. Compare pelo preço, não pelo percentual.`)
-  const expired = S.offers.filter((o) => !isValid(o)).length
+  const expired = regionOffers().filter((o) => !isValid(o)).length
   if (expired) out.push(`${expired} oferta(s) já venceram e saíram das contas do comparativo.`)
   if (!out.length) out.push('Quando houver folhetos de pelo menos dois mercados, os insights de economia aparecem aqui, calculados só com os preços cadastrados — sem número inventado.')
   return out
 }
 const addDays = (n) => { const d = new Date(todayISO() + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 function marketWins() {
-  const wins = {}; S.markets.forEach((m) => { wins[m.id] = 0 })
+  const wins = {}; regionMarkets().forEach((m) => { wins[m.id] = 0 })
   for (const g of comparedGroups()) wins[g.best.marketId] = (wins[g.best.marketId] || 0) + 1
   return wins
 }
@@ -2013,14 +2104,14 @@ function marketWins() {
 // ---------- insights de IA (cacheados; reserva = insights calculados) ----------
 let aiInsightsState = { hash: '', status: 'idle', items: [] }
 function insightsSummary() {
-  const valid = S.offers.filter(isValid)
+  const valid = regionOffers().filter(isValid)
   const comp = comparedGroups()
   const wins = marketWins()
   const catSaving = {}
   comp.forEach((g) => { const c = categoryOf(g.product); catSaving[c] = (catSaving[c] || 0) + g.saving })
   return {
-    cidade: 'São Gotardo, MG', data: todayISO(),
-    ofertasVigentes: valid.length, mercados: S.markets.length,
+    cidade: `${regionLabel()}, MG`, data: todayISO(),
+    ofertasVigentes: valid.length, mercados: regionMarkets().length,
     produtosComparados: comp.length, economiaPotencial: Number(potentialSaving().toFixed(2)),
     comparados: comp.slice(0, 30).map((g) => ({
       produto: `${g.product} ${g.qty}${g.unit}`, categoria: categoryOf(g.product),
@@ -2029,7 +2120,7 @@ function insightsSummary() {
       economia: Number(g.saving.toFixed(2)), economiaPct: Number(g.savingPct.toFixed(1)),
       mercadosComparados: g.markets, validadeMenor: normalizeValidity(g.best.validUntil, g.best.createdAt) || null,
     })),
-    placarMercados: S.markets.map((m) => ({ mercado: m.name, maisBaratoEm: wins[m.id] || 0,
+    placarMercados: regionMarkets().map((m) => ({ mercado: m.name, maisBaratoEm: wins[m.id] || 0,
       ofertasVigentes: valid.filter((o) => o.marketId === m.id).length })),
     economiaPorCategoria: Object.entries(catSaving).map(([categoria, economia]) =>
       ({ categoria, economia: Number(economia.toFixed(2)) })),
@@ -2072,7 +2163,7 @@ function aiInsightsHTML() {
     ${local.map((i) => `<p style="margin:.45em 0">${i}</p>`).join('')}</div>`
 }
 async function loadAiInsights() {
-  if (!S.offers.filter(isValid).length) return
+  if (!regionOffers().filter(isValid).length) return
   const summary = insightsSummary()
   const hash = hashStr(JSON.stringify(summary))
   if (aiInsightsState.hash === hash && aiInsightsState.status !== 'idle') return
@@ -2101,7 +2192,7 @@ async function loadAiInsights() {
 
 function vInicio() {
   if (isVisitor()) return vInicioVisitante()
-  const valid = S.offers.filter(isValid)
+  const valid = regionOffers().filter(isValid)
   const comp = comparedGroups()
   const wins = marketWins()
   const maxSave = Math.max(1, ...comp.map((g) => g.saving))
@@ -2124,7 +2215,9 @@ function vInicio() {
   const avgPct = comp.length ? comp.reduce((a, g) => a + g.savingPct, 0) / comp.length : 0
   return `
   <h1>Dashboard</h1>
-  <p class="muted">PriceLens.AI · mesmo produto, mesma quantidade, qualquer marca: onde está mais barato em São Gotardo hoje — ${valid.length} oferta(s) vigente(s) em ${S.markets.length} mercado(s)${comp.length ? `, economia média de ${avgPct.toFixed(0)}% nos produtos comparados` : ''}.</p>
+  <p class="muted">PriceLens.AI · mesmo produto, mesma quantidade, qualquer marca: onde está mais barato em ${esc(regionLabel())} hoje — ${valid.length} oferta(s) vigente(s) em ${regionMarkets().length} mercado(s)${comp.length ? `, economia média de ${avgPct.toFixed(0)}% nos produtos comparados` : ''}.</p>
+  ${regionSelectorHTML('dash-region')}
+  ${!regionHasMarkets() ? regionEmptyHTML() : `
   ${betaCardHTML()}
   ${isAdmin() && suggestionsState.newCount > 0 ? `<div class="notice">💡 <b>${suggestionsState.newCount} sugestão(ões) nova(s)</b> da comunidade aguardando leitura.
     <button class="linkbtn" data-go="conta">Ver no painel ›</button></div>` : ''}
@@ -2151,11 +2244,11 @@ function vInicio() {
       <span class="kpi-link">Ver ofertas ›</span></button>
     <button class="card kpi" data-kpi="ofertas"><span class="lbl">Ofertas vigentes</span>
       <span class="num">${valid.length}</span>
-      <span class="lbl">em ${S.markets.length} mercado(s)</span>
+      <span class="lbl">em ${regionMarkets().length} mercado(s)</span>
       <span class="kpi-link">Ver ofertas ›</span></button>
     <button class="card kpi" data-kpi="folhetos"><span class="lbl">Folhetos guardados</span>
-      <span class="num">${S.flyers.length}</span>
-      <span class="lbl">${S.offers.filter((o) => o.flyerId).length} ofertas vindas de folheto</span>
+      <span class="num">${regionFlyers().length}</span>
+      <span class="lbl">${regionOffers().filter((o) => o.flyerId).length} ofertas vindas de folheto</span>
       <span class="kpi-link">Ver folhetos ›</span></button>
   </div>
   ${isAdmin() ? `<div class="dash-actions">
@@ -2205,9 +2298,9 @@ function vInicio() {
 
   </section>
   <section class="dash-sec"><h2>Placar dos mercados</h2>
-  ${S.markets.length ? `<div class="card"><table class="resp-table">
+  ${regionMarkets().length ? `<div class="card"><table class="resp-table">
     <tr><th>Mercado</th><th>Ofertas vigentes</th><th>Mais barato em</th><th>Folhetos</th></tr>
-    ${S.markets.map((m) => `<tr><td class="wide" data-label="Mercado"><b>${esc(m.name)}</b></td>
+    ${regionMarkets().map((m) => `<tr><td class="wide" data-label="Mercado"><b>${esc(m.name)}</b></td>
       <td data-label="Ofertas vigentes">${valid.filter((o) => o.marketId === m.id).length}</td>
       <td data-label="Mais barato em">${wins[m.id] || 0} produto(s)</td>
       <td data-label="Folhetos">${S.flyers.filter((f) => f.marketId === m.id).length}</td></tr>`).join('')}
@@ -2233,7 +2326,8 @@ function vInicio() {
     <div class="barwrap"><div class="bar" style="width:${(n / valid.length) * 100}%"></div></div>`).join('')}</div></section>` : ''}
   </div>
 
-  <footer>PriceLens.AI · preços dos mercados de São Gotardo, MG — confira sempre a validade da oferta.<br>
+  `}
+  <footer>PriceLens.AI · preços dos mercados de ${esc(regionLabel())}, MG — confira sempre a validade da oferta.<br>
   ${isAdmin() ? '<button class="linkbtn" id="clear-all">Limpar todos os dados</button>' : ''}</footer>`
 }
 
@@ -2266,6 +2360,8 @@ function vMelhores() {
   const stat = (lbl, num, sub) => `<div class="card"><div class="lbl">${lbl}</div><div class="num">${num}</div><div class="lbl">${sub}</div></div>`
   return `
   <h1>Comparativo de ofertas</h1>
+  ${regionSelectorHTML('dash-region')}
+  ${!regionHasMarkets() ? regionEmptyHTML('produtos comparados') : `
   <p class="muted">O comparativo escancarado: mesmo produto + quantidade em todos os mercados, independente da marca — quem está mais barato, quanto custa nos outros e a diferença em R$ e %, com validade e preço por kg/L/unidade.</p>
   ${aiDisclaimerHTML()}
   <div class="grid cards best-kpis">
@@ -2286,7 +2382,7 @@ function vMelhores() {
     <select id="best-cat"><option value="">Todas as categorias</option>
     ${cats.map((c) => `<option ${ui.bestCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
     <div><label>Mercado</label><select id="best-market"><option value="">Todos os mercados</option>
-    ${S.markets.map((m) => `<option value="${m.id}" ${ui.bestMarket === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
+    ${regionMarkets().map((m) => `<option value="${m.id}" ${ui.bestMarket === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
     <div><label>Ordenar</label><select id="best-sort">
       <option value="pct" ${ui.bestSort === 'pct' ? 'selected' : ''}>Maior economia %</option>
       <option value="valor" ${ui.bestSort === 'valor' ? 'selected' : ''}>Maior economia R$</option>
@@ -2337,7 +2433,7 @@ function vMelhores() {
       'Nenhum produto com esse filtro. Limpe a busca ou troque categoria/mercado. Quando o mesmo produto, na mesma quantidade, existir em dois mercados, ele entra aqui com a diferença de preço, independente da marca.',
       'Cadastrar ofertas', 'novo', 'anim:faro-compara-etiquetas')}
   </div>
-  ${infiniteFooter('best', Math.min(ui.bestLimit, comp.length), comp.length)}`
+  ${infiniteFooter('best', Math.min(ui.bestLimit, comp.length), comp.length)}`}`
 }
 
 // ---------- Ofertas ----------
@@ -2371,9 +2467,10 @@ function offerCard(o, gmap) {
   </div>`
 }
 function vOfertas() {
-  const valid = S.offers.filter(isValid), expired = S.offers.filter((o) => !isValid(o))
+  const allOffers = regionOffers()
+  const valid = allOffers.filter(isValid), expired = allOffers.filter((o) => !isValid(o))
   const gmap = new Map(groups(true).map((g) => [groupKey(g.best), g]))
-  let list = ui.onlyValid ? [...valid] : [...S.offers]
+  let list = ui.onlyValid ? [...valid] : [...allOffers]
   if (ui.offersMarket) list = list.filter((o) => o.marketId === ui.offersMarket)
   if (ui.onlyDiscount) list = list.filter((o) => discountPct(o) >= 1)
   if (ui.offersQ) list = list.filter((o) => norm(o.product + ' ' + (o.brand || '')).includes(norm(ui.offersQ)))
@@ -2388,17 +2485,19 @@ function vOfertas() {
     <button class="linkbtn" data-stat="${action}">Mostrar ›</button></div>`
   return `
   <h1>Ofertas</h1>
-  <p class="muted">Todas as ofertas cadastradas, com o recorte do folheto, o preço por unidade e a economia de cada uma.</p>
-  ${isAdmin() && S.offers.some((o) => o.flyerId && !o.crop) ? `<div class="pair-grid">
+  ${regionSelectorHTML('dash-region')}
+  ${!regionHasMarkets() ? regionEmptyHTML() : `
+  <p class="muted">Todas as ofertas cadastradas em ${esc(regionLabel())}, com o recorte do folheto, o preço por unidade e a economia de cada uma.</p>
+  ${isAdmin() && allOffers.some((o) => o.flyerId && !o.crop) ? `<div class="pair-grid">
     <div class="card" style="border-color:var(--orange)">
-      <h3 style="margin-top:0">✂️ ${S.offers.filter((o) => o.flyerId && !o.crop).length} oferta(s) sem recorte de imagem</h3>
+      <h3 style="margin-top:0">✂️ ${allOffers.filter((o) => o.flyerId && !o.crop).length} oferta(s) sem recorte de imagem</h3>
       <p class="small muted">São ofertas já no site cuja foto recortada do produto não foi gerada (ex.: folheto que veio da vigia). Dá para reprocessar a partir das páginas guardadas, sem reler o folheto.</p>
       <button class="btn" data-go="folhetos" style="min-height:48px">Ir para Folhetos e reprocessar recortes ›</button>
     </div>
     ${aiDisclaimerHTML()}
   </div>` : aiDisclaimerHTML()}
   <div class="grid cards offers-kpis">
-    ${stat('Ofertas no total', S.offers.length, `em ${S.markets.length} mercado(s) de São Gotardo`, 'todas')}
+    ${stat('Ofertas no total', allOffers.length, `em ${regionMarkets().length} mercado(s) de ${regionLabel()}`, 'todas')}
     ${stat('Vigentes', valid.length, 'entrando no comparativo e na lista agora', 'vigentes')}
     ${stat('Vencidas', expired.length, 'fora das contas até atualizar o folheto', 'vencidas')}
     ${stat('Produtos na grade', gmap.size, 'produto + quantidade, independente da marca', 'grade')}
@@ -2409,7 +2508,7 @@ function vOfertas() {
   <input id="offers-q" placeholder="Ex.: leite, arroz..." value="${esc(ui.offersQ)}">
   <div class="row"><div><label>Mercado</label><select id="offers-market">
     <option value="">Todos os mercados</option>
-    ${S.markets.map((m) => `<option value="${m.id}" ${ui.offersMarket === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
+    ${regionMarkets().map((m) => `<option value="${m.id}" ${ui.offersMarket === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
     <div><label>Ordenar</label><select id="offers-sort">
       ${[['economia', 'Maior economia'], ['desconto', 'Maior desconto'], ['preco', 'Menor preço'], ['nome', 'Nome'], ['validade', 'Validade']].map(([v, l]) =>
         `<option value="${v}" ${ui.offersSort === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
@@ -2439,56 +2538,56 @@ function vOfertas() {
               ${isAdmin() ? `<button class="chip" data-del-offer="${o.id}">Excluir</button>` : ''}</div></td></tr>`).join('')}
         </table></div>`}
   ${infiniteFooter('offers', Math.min(ui.offersLimit, list.length), list.length)}
-  </div>`
+  </div>`}`
 }
 
 // ---------- Folhetos ----------
 function flyerChecks() {
-  const noPage = S.offers.filter((o) => o.flyerId && !o.pageId).length
+  const noPage = regionOffers().filter((o) => o.flyerId && !o.pageId).length
   const seen = new Map(); let dup = 0
-  for (const o of S.offers) {
+  for (const o of regionOffers()) {
     const k = `${groupKey(o)}|${o.marketId}|${o.price}`
     if (seen.has(k)) dup++; else seen.set(k, 1)
   }
-  const noAddress = S.markets.filter((m) => !m.address).length
-  const withCrop = S.offers.filter((o) => o.crop).length
+  const noAddress = regionMarkets().filter((m) => !m.address).length
+  const withCrop = regionOffers().filter((o) => o.crop).length
   return { noPage, dup, noAddress, withCrop }
 }
 // Relatório de conferência (admin, somente leitura): nada é apagado/corrigido.
 function flyerAuditReport() {
   const today = todayISO()
   const lines = []
-  const byFlyer = new Map(S.flyers.map((f) => [f.id, S.offers.filter((o) => o.flyerId === f.id)]))
+  const byFlyer = new Map(regionFlyers().map((f) => [f.id, regionOffers().filter((o) => o.flyerId === f.id)]))
   const label = (f) => `${marketName(f.marketId)} · ${f.title || 'Folheto'} · ${fmtDate(f.validFrom)} a ${fmtDate(f.validUntil)}`
-  const zero = S.flyers.filter((f) => !(byFlyer.get(f.id) || []).length)
+  const zero = regionFlyers().filter((f) => !(byFlyer.get(f.id) || []).length)
   lines.push(zero.length ? `⚠️ ${zero.length} folheto(s) com ZERO ofertas (candidatos a releitura): ${zero.map(label).join(' | ')}`
     : '✅ Nenhum folheto com zero ofertas.')
   // duplicados: mesmo mercado + validade + nº de páginas
   const seenF = new Map(); const dupF = []
-  for (const f of S.flyers) {
+  for (const f of regionFlyers()) {
     const k = `${f.marketId}|${f.validFrom || ''}|${f.validUntil || ''}|${f.pages?.length || 0}`
     if (seenF.has(k)) dupF.push(f); else seenF.set(k, f)
   }
   lines.push(dupF.length ? `⚠️ ${dupF.length} folheto(s) possivelmente duplicado(s) (mesmo mercado, validade e páginas): ${dupF.map(label).join(' | ')}`
     : '✅ Nenhum folheto duplicado detectado.')
   const seenO = new Map(); let dupO = 0
-  for (const o of S.offers) {
+  for (const o of regionOffers()) {
     const k = `${groupKey(o)}|${o.marketId}|${o.price}`
     if (seenO.has(k)) dupO++; else seenO.set(k, 1)
   }
   lines.push(dupO ? `⚠️ ${dupO} oferta(s) repetida(s) (mesmo produto, mercado e preço).`
     : '✅ Nenhuma oferta repetida.')
-  const expiredActive = S.flyers.filter((f) => f.validUntil && normalizeValidity(f.validUntil, f.createdAt) < today
+  const expiredActive = regionFlyers().filter((f) => f.validUntil && normalizeValidity(f.validUntil, f.createdAt) < today
     && (byFlyer.get(f.id) || []).some((o) => isValid(o)))
   lines.push(expiredActive.length ? `⚠️ ${expiredActive.length} folheto(s) vencido(s) ainda com oferta(s) vigente(s): ${expiredActive.map(label).join(' | ')}`
     : '✅ Nenhum folheto vencido com ofertas vigentes.')
-  const reread = S.flyers.filter((f) => {
+  const reread = regionFlyers().filter((f) => {
     const offers = byFlyer.get(f.id) || []
     return offers.length && offers.filter((o) => !o.crop).length > offers.length / 2
   })
   lines.push(reread.length ? `🔎 ${reread.length} folheto(s) candidato(s) a releitura (maioria das ofertas sem recorte): ${reread.map(label).join(' | ')}`
     : '✅ Nenhum candidato óbvio a releitura.')
-  const ghosts = S.offers.filter(isValid).map((o) => ({ o, g: ghostOfferScore(o) })).filter((r) => r.g)
+  const ghosts = regionOffers().filter(isValid).map((o) => ({ o, g: ghostOfferScore(o) })).filter((r) => r.g)
   lines.push(`👻 Base "oferta fantasma" (interno, sem denúncia pública): ${ghosts.length} oferta(s) com histórico suficiente para análise futura.`)
   return lines
 }
@@ -2579,7 +2678,7 @@ function dupBannerHTML(rows) {
   const selVal = $('#rev-market')?.value
   const guessName = $('#rev-market-name')?.value?.trim() || review?.marketGuess || ''
   const marketId = selVal && selVal !== '__new__' ? selVal
-    : (S.markets.find((m) => norm(m.name) === norm(guessName))?.id || '')
+    : (regionMarkets().find((m) => norm(m.name) === norm(guessName))?.id || '')
   const validUntil = $('#rev-valid')?.value || review?.validGuess || ''
   const a = analyzeDuplicates(rows, marketId, validUntil)
   const parts = []
@@ -2698,27 +2797,27 @@ function queueHighlightHTML() {
 function adminReportSections() {
   const today = todayISO()
   const tomorrow = new Date(Date.parse(today + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10)
-  const valid = S.offers.filter(isValid)
+  const valid = regionOffers().filter(isValid)
   const byMarket = new Map()
   for (const o of valid) byMarket.set(o.marketId, (byMarket.get(o.marketId) || 0) + 1)
   const marketsValid = [...byMarket.entries()]
     .map(([id, n]) => ({ name: marketName(id), n })).sort((a, b) => b.n - a.n)
-  const marketsNoValid = S.markets.filter((m) => !byMarket.has(m.id)).map((m) => m.name)
-  const flyerOffers = S.offers.filter((o) => o.flyerId)
+  const marketsNoValid = regionMarkets().filter((m) => !byMarket.has(m.id)).map((m) => m.name)
+  const flyerOffers = regionOffers().filter((o) => o.flyerId)
   const withCrop = flyerOffers.filter((o) => o.crop).length
-  const missingByFlyer = S.flyers
-    .map((f) => ({ f, n: S.offers.filter((o) => o.flyerId === f.id && !o.crop).length }))
+  const missingByFlyer = regionFlyers()
+    .map((f) => ({ f, n: regionOffers().filter((o) => o.flyerId === f.id && !o.crop).length }))
     .filter((x) => x.n > 0)
-  const noValidity = S.offers.filter((o) => !dateOnly(o.validUntil))
+  const noValidity = regionOffers().filter((o) => !dateOnly(o.validUntil))
   const noValidityByMarket = [...new Set(noValidity.map((o) => marketName(o.marketId)))]
-  const expiring = (d) => S.flyers.filter((f) => normalizeValidity(f.validUntil, f.createdAt) === d)
+  const expiring = (d) => regionFlyers().filter((f) => normalizeValidity(f.validUntil, f.createdAt) === d)
   const expToday = expiring(today), expTomorrow = expiring(tomorrow)
   const queueReady = queueState.status === 'ready'
   const queue = queueReady ? [...queueState.items].sort((a, b) =>
     String(a.valid_until || '9999').localeCompare(String(b.valid_until || '9999'))) : []
 
   const feito = [
-    `${S.flyers.length} folheto(s) no site (na base), com ${flyerOffers.length} oferta(s) vindas de folheto.`,
+    `${regionFlyers().length} folheto(s) de ${regionLabel()} no site (na base), com ${flyerOffers.length} oferta(s) vindas de folheto.`,
     `${valid.length} oferta(s) vigente(s) agora, em ${marketsValid.length} mercado(s): ` +
       (marketsValid.length ? marketsValid.map((m) => `${m.name} (${m.n})`).join(', ') : 'nenhum') + '.',
     flyerOffers.length
@@ -2739,13 +2838,13 @@ function adminReportSections() {
   if (expTomorrow.length) atencao.push(`Vence amanhã (${fmtDate(tomorrow)}): ${expTomorrow.map((f) => marketName(f.marketId)).join(', ')}.`)
   if (noValidity.length) atencao.push(
     `${noValidity.length} oferta(s) sem validade registrada (${noValidityByMarket.join(', ')}) — elas não vencem sozinhas até corrigir a validade.`)
-  const zeroFlyers = S.flyers.filter((f) => !S.offers.some((o) => o.flyerId === f.id))
+  const zeroFlyers = regionFlyers().filter((f) => !regionOffers().some((o) => o.flyerId === f.id))
   if (zeroFlyers.length) atencao.push(
     `${zeroFlyers.length} folheto(s) no site com ZERO ofertas: ${zeroFlyers.map((f) => marketName(f.marketId)).join(', ')} — candidato(s) a releitura.`)
   if (!atencao.length) atencao.push('Nada vencendo hoje/amanhã, nenhuma oferta sem validade e nenhum folheto zerado.')
   const cobertura = [
-    S.markets.length
-      ? `${marketsValid.length} de ${S.markets.length} mercado(s) cadastrado(s) com oferta vigente (${Math.round(marketsValid.length / S.markets.length * 100)}%).`
+    regionMarkets().length
+      ? `${marketsValid.length} de ${regionMarkets().length} mercado(s) de ${regionLabel()} com oferta vigente (${Math.round(marketsValid.length / regionMarkets().length * 100)}%).`
       : 'Sem dado: nenhum mercado cadastrado.',
     queueReady
       ? `Fila da vigia: ${queue.length} folheto(s) aguardando revisão, ${queue.reduce((a, q) => a + (q.offers || []).length, 0)} oferta(s) extraída(s) no total.`
@@ -2787,19 +2886,21 @@ function adminReportHTML() {
 function vFolhetos() {
   const chk = flyerChecks()
   const offersByFlyer = new Map()
-  for (const o of S.offers) { if (!offersByFlyer.has(o.flyerId)) offersByFlyer.set(o.flyerId, []); offersByFlyer.get(o.flyerId).push(o) }
-  let flyers = [...S.flyers].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+  for (const o of regionOffers()) { if (!offersByFlyer.has(o.flyerId)) offersByFlyer.set(o.flyerId, []); offersByFlyer.get(o.flyerId).push(o) }
+  let flyers = [...regionFlyers()].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
   if (ui.flyerMarket) flyers = flyers.filter((f) => f.marketId === ui.flyerMarket)
   if (ui.flyerQ) flyers = flyers.filter((f) => norm(marketName(f.marketId) + ' ' + (f.title || '')).includes(norm(ui.flyerQ)))
   const stat = (lbl, num, sub) => `<div class="card"><div class="lbl">${lbl}</div><div class="num">${num}</div><div class="lbl">${sub}</div></div>`
   return `
   <h1>Folhetos enviados</h1>
-  <p class="muted">Todos os <b>${S.flyers.length} folheto(s) guardado(s)</b> no PriceLens.AI estão listados abaixo (use a busca/filtro para estreitar). Cada foto ou página de PDF com as suas ofertas, o mercado associado e a validade. Toque na imagem para ampliar.</p>
+  ${regionSelectorHTML('dash-region')}
+  ${!regionHasMarkets() ? regionEmptyHTML('folhetos') + (isAdmin() ? '<div class="row" style="justify-content:center;margin-top:12px"><button class="btn narrow" data-go="novo">+ Enviar folheto de ' + esc(regionLabel()) + '</button></div>' : '') : `
+  <p class="muted">Todos os <b>${regionFlyers().length} folheto(s) de ${esc(regionLabel())} guardado(s)</b> no PriceLens.AI estão listados abaixo (use a busca/filtro para estreitar). Cada foto ou página de PDF com as suas ofertas, o mercado associado e a validade. Toque na imagem para ampliar.</p>
   ${isAdmin() ? '<button class="btn" data-go="novo" style="max-width:340px">+ Enviar folheto</button>' : ''}
   <div class="pair-grid">
   ${queueHighlightHTML()}
   ${isAdmin() ? (() => {
-    const missing = S.flyers.map((f) => ({ f, n: (offersByFlyer.get(f.id) || []).filter((o) => !o.crop).length })).filter((x) => x.n > 0)
+    const missing = regionFlyers().map((f) => ({ f, n: (offersByFlyer.get(f.id) || []).filter((o) => !o.crop).length })).filter((x) => x.n > 0)
     if (!missing.length) return ''
     return `<div class="card" style="margin-top:14px;border-color:var(--orange)">
       <h3 style="margin-top:0">✂️ Ofertas sem recorte de imagem</h3>
@@ -2812,10 +2913,10 @@ function vFolhetos() {
   })() : ''}
   </div>
   <div class="grid cards" style="margin-top:14px">
-    ${stat('Folhetos guardados', S.flyers.length, 'fotos e páginas de PDF')}
-    ${stat('Ofertas vindas de folheto', S.offers.filter((o) => o.flyerId).length, 'salvas a partir das leituras')}
-    ${stat('Mercados com folheto', new Set(S.flyers.map((f) => f.marketId)).size, `de ${S.markets.length} mercado(s) cadastrado(s)`)}
-    ${stat('Recortes gerados', chk.withCrop, `de ${S.offers.filter((o) => o.flyerId).length} oferta(s) de folheto`)}
+    ${stat('Folhetos guardados', regionFlyers().length, 'fotos e páginas de PDF')}
+    ${stat('Ofertas vindas de folheto', regionOffers().filter((o) => o.flyerId).length, 'salvas a partir das leituras')}
+    ${stat('Mercados com folheto', new Set(regionFlyers().map((f) => f.marketId)).size, `de ${regionMarkets().length} mercado(s) cadastrado(s)`)}
+    ${stat('Recortes gerados', chk.withCrop, `de ${regionOffers().filter((o) => o.flyerId).length} oferta(s) de folheto`)}
   </div>
   ${adminReportHTML()}
   ${isAdmin() ? `  <div class="card" style="margin-top:14px">
@@ -2833,7 +2934,7 @@ function vFolhetos() {
   <input id="flyer-q" placeholder="Ex.: Dalila, Super SSV..." value="${esc(ui.flyerQ)}">
   <label>Mercado</label>
   <select id="flyer-market"><option value="">Todos os mercados</option>
-    ${S.markets.map((m) => `<option value="${m.id}" ${ui.flyerMarket === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
+    ${regionMarkets().map((m) => `<option value="${m.id}" ${ui.flyerMarket === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
   <div class="cardlist flyer-grid" style="margin-top:14px">
   ${!flyers.length ? emptyBox('Nenhum folheto guardado ainda.',
       isAdmin() ? 'Envie a foto, o print do WhatsApp ou o PDF que o mercado manda: eu leio as ofertas e guardo a página aqui.' : 'Os folhetos dos mercados aparecem aqui assim que subirem para o site.',
@@ -2868,7 +2969,7 @@ function vFolhetos() {
         </div>
         <div id="recheck-${f.id}"></div></div>`
     }).join('')}
-  </div>`
+  </div>`}`
 }
 
 // ---------- Mercados ----------
@@ -2901,21 +3002,23 @@ function marketContactHTML(m) {
   </div>`
 }
 function vMercados() {
-  const valid = S.offers.filter(isValid)
+  const valid = regionOffers().filter(isValid)
   const wins = marketWins()
-  const withGps = S.markets.filter((m) => m.lat && m.lng).length
+  const markets = regionMarkets()
+  const withGps = markets.filter((m) => m.lat && m.lng).length
   const stat = (lbl, num, sub) => `<div class="card"><div class="lbl">${lbl}</div><div class="num">${num}</div><div class="lbl">${sub}</div></div>`
   return `
   <h1>Mercados</h1>
-  <p class="muted">Endereço, localização para o aviso por GPS, ofertas vigentes e a sua lista em cada mercado. O endereço impresso no folheto é lido na importação e preenche o cadastro sozinho.</p>
+  ${regionSelectorHTML('dash-region')}
+  <p class="muted">Mercados de ${esc(regionLabel())}: endereço, localização para o aviso por GPS, ofertas vigentes e a sua lista em cada mercado. O endereço impresso no folheto é lido na importação e preenche o cadastro sozinho.</p>
   ${isAdmin() ? `<div class="row">
     <button class="btn ghost narrow" id="fill-addresses">Preencher endereços dos folhetos</button>
     <button class="btn narrow" id="new-market">+ Novo mercado</button>
   </div>` : ''}
   <div id="market-form"></div>
   <div class="grid cards" style="margin-top:14px">
-    ${stat('Mercados cadastrados', S.markets.length, 'comparados entre si em São Gotardo')}
-    ${stat('Com localização', `${withGps} de ${S.markets.length}`, 'para o aviso ao chegar no mercado')}
+    ${stat('Mercados cadastrados', markets.length, `comparados entre si em ${regionLabel()}`)}
+    ${stat('Com localização', `${withGps} de ${markets.length}`, 'para o aviso ao chegar no mercado')}
     ${stat('Ofertas vigentes', valid.length, 'entrando no comparativo agora')}
     ${stat('Itens pendentes na lista', S.list.length, 'para comprar')}
   </div>
@@ -2927,9 +3030,8 @@ function vMercados() {
     <span id="geo-status" class="small muted"></span>
   </div>
   <div class="cardlist" style="margin-top:14px">
-  ${!S.markets.length ? emptyBox('Nenhum mercado cadastrado ainda.',
-      isAdmin() ? 'Envie um folheto que eu leio nome e endereço do mercado, ou cadastre na mão.' : 'Os mercados de São Gotardo aparecem aqui assim que forem cadastrados.', 'Enviar folheto', 'novo', 'anim:lupi-mapa-mercados')
-    : S.markets.map((m) => {
+  ${!markets.length ? regionEmptyHTML('mercados')
+    : markets.map((m) => {
       const mOffers = valid.filter((o) => o.marketId === m.id)
       const mFlyers = S.flyers.filter((f) => f.marketId === m.id)
       const pending = S.list.filter((i) => S.offers.find((o) => o.id === i.offerId)?.marketId === m.id).length
@@ -2938,6 +3040,7 @@ function vMercados() {
           ${isAdmin() ? `<span class="narrow"><button class="chip" data-edit-market="${m.id}">Editar</button>
           <button class="chip" data-del-market="${m.id}">Excluir</button></span>` : ''}</div>
         <p class="small muted" style="margin:.4em 0">
+          Cidade: ${esc(m.city || regionLabel(marketRegion(m)))} · MG<br>
           Endereço: ${esc(m.address || 'não informado')}<br>
           Localização: ${m.lat ? '<span class="badge ok">configurada</span>' : '<span class="badge warn">não configurada</span>'}<br>
           Ofertas: ${mOffers.length} vigente(s) · ${mFlyers.length} folheto(s)<br>
@@ -2964,7 +3067,10 @@ function marketFormHTML(m = {}) {
   return `<div class="card" style="margin-top:14px">
     <h3 style="margin-top:0">${m.id ? 'Editar mercado' : 'Novo mercado'}</h3>
     <label>Nome do mercado</label><input id="mf-name" value="${esc(m.name || '')}" placeholder="Ex.: Dalila Supermercados">
-    <label>Endereço</label><input id="mf-address" value="${esc(m.address || '')}" placeholder="Rua, número, bairro — São Gotardo/MG">
+    <div class="row"><div><label>Cidade/região</label><select id="mf-region">
+      ${REGIONS.map((r) => `<option value="${r.id}" ${(m.id ? marketRegion(m) : currentRegion) === r.id ? 'selected' : ''}>${esc(r.label)}${r.active ? '' : ' · em breve'}</option>`).join('')}</select></div>
+    <div><label>Cidade (nome)</label><input id="mf-city" value="${esc(m.city || regionLabel(m.id ? marketRegion(m) : currentRegion))}"></div></div>
+    <label>Endereço</label><input id="mf-address" value="${esc(m.address || '')}" placeholder="Rua, número, bairro">
     <label>Telefone (uma linha por loja, ex.: Loja 1: (34) 3671-0000)</label><textarea id="mf-phone" rows="2">${esc(m.phone || '')}</textarea>
     <label>WhatsApp (número ou link oficial, uma linha por loja)</label><textarea id="mf-whatsapp" rows="2">${esc(m.whatsapp || '')}</textarea>
     <label>Instagram (só o @, sem link)</label><input id="mf-instagram" value="${esc(m.instagram || '')}" placeholder="ex.: dalilasupermercados">
@@ -2976,9 +3082,9 @@ function marketFormHTML(m = {}) {
     <button class="btn ghost narrow" id="mf-cancel">Cancelar</button></div>
   </div>`
 }
-async function geocode(address) {
-  const q = encodeURIComponent(address.includes('São Gotardo') || norm(address).includes('sao gotardo')
-    ? address : `${address}, São Gotardo, MG, Brasil`)
+async function geocode(address, city = regionLabel()) {
+  const q = encodeURIComponent(norm(address).includes(norm(city))
+    ? address : `${address}, ${city}, MG, Brasil`)
   const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${q}`,
     { headers: { Accept: 'application/json' } })
   const data = await r.json()
@@ -2991,7 +3097,7 @@ function listAnalysis() {
   const items = S.list.map((i) => {
     const offer = S.offers.find((o) => o.id === i.offerId)
     if (!offer) return null
-    const alts = S.offers.filter((o) => isValid(o) && groupKey(o) === groupKey(offer))
+    const alts = regionOffers().filter((o) => isValid(o) && groupKey(o) === groupKey(offer))
       .sort((a, b) => a.price - b.price)
     const best = alts[0] || offer
     return { item: i, offer, best, alts, saving: (offer.price - best.price) * i.amount }
@@ -3000,7 +3106,7 @@ function listAnalysis() {
   const split = items.reduce((a, x) => a + x.best.price * x.item.amount, 0)
   // mercado único: soma usando a melhor oferta de cada item naquele mercado (se existir)
   let single = null
-  for (const m of S.markets) {
+  for (const m of regionMarkets()) {
     let total = 0, ok = true
     for (const x of items) {
       const inM = x.alts.filter((o) => o.marketId === m.id)[0]
@@ -3017,7 +3123,7 @@ function vLista() {
     <p class="muted">Com sua conta gratuita você monta a lista de compras, monitora desejos com preço máximo e a gente mostra onde cada item está mais barato.</p>
     <button class="btn" style="max-width:340px;margin:14px auto 0" data-go="conta">Entrar ou criar conta</button></div>`
   const A = listAnalysis()
-  const valid = S.offers.filter(isValid)
+  const valid = regionOffers().filter(isValid)
   let addable = groups(true).map((g) => g.best)
   if (ui.listQ) addable = addable.filter((o) => norm(o.product).includes(norm(ui.listQ)))
   return `
@@ -3120,7 +3226,7 @@ const CEIA = [
 ]
 function bestOfferFor(term) {
   const t = canonicalProduct(term)
-  return S.offers.filter((o) => isValid(o) && canonicalProduct(o.product, o.brand, o.qty, o.unit).includes(t))
+  return regionOffers().filter((o) => isValid(o) && canonicalProduct(o.product, o.brand, o.qty, o.unit).includes(t))
     .filter(isComparable).sort((a, b) => unitPrice(a) - unitPrice(b))[0] || null
 }
 function ingredientRow(term, qtyKg, have) {
@@ -3150,7 +3256,7 @@ function recipeCard(r, people) {
 }
 function vCeia() {
   const people = ui.people
-  const validCount = S.offers.filter(isValid).length
+  const validCount = regionOffers().filter(isValid).length
   return `
   <h1>Ceia e receitas</h1>
   <p class="muted">A ceia clássica é um cardápio fixo cujos preços se atualizam sozinhos com as ofertas vigentes. Nas receitas dinâmicas, você pede uma receita específica, informa para quantas pessoas e o que já tem em casa, e eu proponho pratos novos cruzando cada ingrediente com as ofertas atuais${ui.noBeefFish ? '. Sem carne bovina nem peixe, como você prefere' : ''}.</p>
@@ -3281,11 +3387,11 @@ async function publishQueueBatch(ids) {
     }
     if (!rows.length) { skipped.push(`${q.market_name || 'mercado'} (nenhuma oferta com preço)`); continue }
     let market = S.markets.find((m) => m.id === q.market_id) ||
-      S.markets.find((m) => norm(m.name) === norm(q.market_name || ''))
+      S.markets.find((m) => marketRegion(m) === 'sao-gotardo' && norm(m.name) === norm(q.market_name || ''))
     if (market && analyzeDuplicates(rows, market.id, q.valid_until || '').exact.length) {
       skipped.push(`${q.market_name} (já tem oferta igual na base — revise individualmente)`); continue
     }
-    if (!market) { market = { id: uid(), name: q.market_name || 'Mercado', address: q.address || '', lat: null, lng: null }; S.markets.push(market) }
+    if (!market) { market = { id: uid(), name: q.market_name || 'Mercado', address: q.address || '', city: 'São Gotardo', region: 'sao-gotardo', lat: null, lng: null }; S.markets.push(market) }
     const flyerId = uid()
     const newOffers = rows.map((r) => ({ id: uid(), ...r, marketId: market.id, flyerId,
       validUntil: q.valid_until || '', createdAt: new Date().toISOString() }))
@@ -3383,7 +3489,7 @@ function vNovo() {
 function marketSelect(id, selected = '') {
   return `<select id="${id}">
     <option value="">Ler do folheto (nome e endereço)</option>
-    ${S.markets.map((m) => `<option value="${m.id}" ${selected === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
+    ${regionMarkets().map((m) => `<option value="${m.id}" ${selected === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
   </select>`
 }
 function vNovoFoto() {
@@ -3423,7 +3529,7 @@ function vNovoAudio() {
     <textarea id="audio-text" rows="6" placeholder="Uma oferta por linha: produto, quantidade e preço"></textarea>
     <label>De qual mercado são?</label>
     <select id="audio-market"><option value="">Selecione ou cadastre um mercado</option>
-      ${S.markets.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>
+      ${regionMarkets().map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>
     <label>Validade (opcional)</label><input id="audio-valid" type="date">
     <button class="btn" id="parse-text">Interpretar e revisar</button>
   </div>`
@@ -3439,12 +3545,12 @@ function vNovoManual() {
     <div><label>Preço atual (R$)</label><input id="man-price" type="number" min="0" step="0.01" placeholder="21,50"></div></div>
     <label>Mercado</label>
     <select id="man-market"><option value="">Selecione ou cadastre um mercado</option>
-      ${S.markets.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>
+      ${regionMarkets().map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>
     <label>Condição do preço (opcional — pack/clube/leve X pague Y)</label><input id="man-condition" placeholder="Ex.: preço por lata só no pack com 18">
     <label>Alerta de peso/quantidade (opcional)</label><input id="man-alert" placeholder="Ex.: peso não especificado no folheto">
     <label>Validade (opcional)</label><input id="man-valid" type="date">
     <button class="btn" id="man-save">Salvar oferta</button>
-    ${!S.markets.length ? '<p class="small muted">Ainda não há mercado cadastrado. <button class="linkbtn" data-go="mercados">Cadastrar mercado ›</button></p>' : ''}
+    ${!regionMarkets().length ? '<p class="small muted">Ainda não há mercado cadastrado em ' + esc(regionLabel()) + '. <button class="linkbtn" data-go="mercados">Cadastrar mercado ›</button></p>' : ''}
   </div>`
 }
 
@@ -3835,9 +3941,9 @@ function reviewHTML() {
     <label>Mercado</label>
     <select id="rev-market">
       <option value="__new__">${r.marketGuess ? `Novo mercado lido do folheto: ${esc(r.marketGuess)}` : 'Novo mercado (informe o nome abaixo)'}</option>
-      ${S.markets.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}
+      ${regionMarkets().map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}
     </select>
-    <label>Nome do mercado (se novo)</label>
+    <label>Nome do mercado (se novo, em ${esc(regionLabel())})</label>
     <input id="rev-market-name" value="${esc(r.marketGuess || '')}" placeholder="Ex.: Dalila Supermercados">
     <label>Endereço lido do folheto</label>
     <input id="rev-address" value="${esc(r.addressGuess || '')}" placeholder="Rua, número, bairro">
@@ -3934,7 +4040,7 @@ function bindReview() {
     if (selVal === '__new__' && !newName) { toast('Informe o nome do mercado'); return }
     const existingMarket = selVal !== '__new__'
       ? S.markets.find((m) => m.id === selVal)
-      : S.markets.find((m) => norm(m.name) === norm(newName))
+      : regionMarkets().find((m) => norm(m.name) === norm(newName))
     const analysis = existingMarket
       ? analyzeDuplicates(rows, existingMarket.id, validUntil)
       : { exact: [], exactIdx: new Set(), bestFlyer: null }
@@ -3950,7 +4056,7 @@ function bindReview() {
     }
     let marketId = existingMarket?.id || ''
     if (!marketId) {
-      const m = { id: uid(), name: newName, address, lat: null, lng: null }
+      const m = { id: uid(), name: newName, address, city: regionLabel(), region: currentRegion, lat: null, lng: null }
       S.markets.push(m); marketId = m.id
     } else if (address && !existingMarket.address) existingMarket.address = address
     if (mode === 'replace') {
@@ -4024,7 +4130,7 @@ function openFlyerViewer(offerId) {
   let siblings = S.offers.filter((o) => o.flyerId === curFlyer.id)
   let idx = Math.max(0, siblings.findIndex((o) => o.id === offerId))
   // Navegação entre folhetos sem fechar o visualizador.
-  const flyerList = [...S.flyers].filter((f) => f.pages?.length && S.offers.some((o) => o.flyerId === f.id))
+  const flyerList = [...regionFlyers()].filter((f) => f.pages?.length && regionOffers().some((o) => o.flyerId === f.id))
     .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
   let flyerIdx = Math.max(0, flyerList.findIndex((f) => f.id === curFlyer.id))
   let scale = 1, tx = 0, ty = 0
@@ -4405,8 +4511,20 @@ async function initSupabase() {
 async function loadProfile() {
   if (!currentUser) currentRole = null
   if (!sb || !currentUser) return
-  const { data } = await sb.from('profiles').select('role').eq('id', currentUser.id).maybeSingle()
+  const { data } = await sb.from('profiles').select('role,region').eq('id', currentUser.id).maybeSingle()
   currentRole = data?.role || 'viewer'
+  // Região: escolha feita na landing/cadastro antes de entrar
+  // (pending) vence e é gravada no perfil; senão vale a do perfil;
+  // sem nenhuma, fica a do aparelho (visitante) ou São Gotardo.
+  let pending = null
+  try { pending = localStorage.getItem('pricelens-region-pending') } catch { /* ok */ }
+  if (isRegionId(pending)) {
+    currentRegion = pending; dataVersion++
+    persistRegion()
+  } else if (isRegionId(data?.region)) {
+    currentRegion = data.region; dataVersion++
+    try { localStorage.setItem('pricelens-region', currentRegion) } catch { /* ok */ }
+  }
 }
 const offerToRow = (o) => ({ id: o.id, product: o.product, brand: o.brand || '', qty: o.qty, unit: o.unit,
   price: o.price, old_price: o.oldPrice || null, product_key: groupKey(o),
@@ -4448,13 +4566,18 @@ async function loadRemote() {
   if (!sb) return
   try {
     const t0 = performance.now()
+    const fetchMarkets = () => fetchAllRows('markets', 'id', true,
+      'id,name,address,phone,whatsapp,instagram,lat,lng,city,region')
+      .catch(() => fetchAllRows('markets', 'id', true,
+        'id,name,address,phone,whatsapp,instagram,lat,lng'))
     const [mk, of, fl] = await Promise.all([
-      fetchAllRows('markets', 'id', true, 'id,name,address,phone,whatsapp,instagram,lat,lng'),
+      fetchMarkets(),
       fetchAllRows('offers', 'id', true, 'id,product,brand,qty,unit,price,old_price,condition,alert,market_id,valid_until,flyer_id,page_id,crop_url,created_at'),
       fetchAllRows('flyers', 'created_at', false, 'id,market_id,title,valid_from,valid_until,address_read,source_url,pages,created_at')])
     console.debug(`[perf] loadRemote ${Math.round(performance.now() - t0)}ms · ${of.length} ofertas`)
     S.markets = mk.map((m) => ({ id: m.id, name: m.name, address: m.address || '',
       phone: m.phone || '', whatsapp: m.whatsapp || '', instagram: m.instagram || '',
+      city: m.city || regionLabel(marketRegion(m)), region: marketRegion(m),
       lat: m.lat, lng: m.lng }))
     S.offers = of.map(rowToOffer)
     S.flyers = fl.map((f) => ({ id: f.id, marketId: f.market_id, title: f.title || '',
@@ -4513,6 +4636,7 @@ async function syncPublic() {
     }
     await up('markets', S.markets.map((m) => ({ id: m.id, name: m.name, address: m.address || '',
       phone: m.phone || '', whatsapp: m.whatsapp || '', instagram: m.instagram || '',
+      city: m.city || regionLabel(marketRegion(m)), region: marketRegion(m),
       lat: m.lat ?? null, lng: m.lng ?? null })))
     await up('flyers', S.flyers.map((f) => ({ id: f.id, market_id: f.marketId, title: f.title || '',
       valid_from: f.validFrom || null, valid_until: f.validUntil || null,
@@ -4664,7 +4788,7 @@ async function loadQueueReport() {
 function queueAlreadyExists(q) {
   const url = validSourceUrl(q.source_url)
   if (url && S.flyers.some((f) => validSourceUrl(f.sourceUrl) === url)) return true
-  const market = S.markets.find((m) => norm(m.name) === norm(q.market_name || ''))
+  const market = S.markets.find((m) => marketRegion(m) === 'sao-gotardo' && norm(m.name) === norm(q.market_name || ''))
   if (!market || !q.valid_until) return false
   return S.flyers.some((f) => f.marketId === market.id
     && normalizeValidity(f.validUntil, f.createdAt) === normalizeValidity(q.valid_until, q.created_at))
@@ -4810,6 +4934,12 @@ function vConta() {
       <p class="small muted">O que entrou de novo no PriceLens.AI, com data e explicação de como funciona. Quando houver novidade desde o seu último acesso, ela aparece sozinha ao logar.</p>
       <button class="btn narrow" data-news-open>Ver novidades</button>
       ${pwa.settingsHTML()}
+      <h3>Minha cidade/região 📍</h3>
+      <p class="small muted">Ofertas, mercados, folhetos e o comparativo mostram só a cidade escolhida.
+      São Gotardo está ativa; Rio Paranaíba e Matutina estão em breve (ainda sem ofertas — nada de preço de outra cidade disfarçado).
+      A escolha fica salva no seu perfil.</p>
+      <label for="account-region">Cidade/região</label>
+      <select id="account-region" data-region-select>${regionOptionsHTML()}</select>
       <h3>Configurações</h3>
       <p class="small muted">Em breve mais preferências aqui, como localização.</p>
       <button class="btn ghost sign-out-btn" style="max-width:320px">Sair</button>
@@ -4828,6 +4958,9 @@ function vConta() {
       </div>
       ${tab === 'google' ? `
       <p class="small muted">Um toque e pronto: usamos só seu nome, foto e e-mail do Google para criar sua conta.</p>
+      <label for="google-region">Sua cidade/região</label>
+      <select id="google-region" data-region-field>${regionOptionsHTML()}</select>
+      <p class="small muted">É a cidade cujas ofertas você vai ver. Dá para trocar depois em Minha conta.</p>
       <button type="button" class="btn google-btn" id="google-login">${googleSVG} Entrar com Google</button>
       <div id="auth-msg"></div>
       <p class="small muted">Prefere sem Google? Toque na aba <b>E-mail e senha</b> aqui em cima.</p>` : `
@@ -4847,6 +4980,9 @@ function vConta() {
       </form>` : `
       <p class="small muted">Leva menos de um minuto. Com a conta você monta sua lista de compras, monitora desejos e recebe aviso quando o preço cair.</p>
       <form id="signup-form" autocomplete="on" method="post" action="#">
+        <label for="signup-region">Sua cidade/região</label>
+        <select id="signup-region" data-region-field>${regionOptionsHTML()}</select>
+        <p class="small muted">É a cidade cujas ofertas você vai ver. São Gotardo está ativa; Rio Paranaíba e Matutina, em breve. Dá para trocar depois em Minha conta.</p>
         <label for="signup-name">Seu nome</label>
         <input id="signup-name" name="name" autocomplete="name" maxlength="80" placeholder="Como podemos te chamar?">
         <label for="signup-email">E-mail</label>
@@ -4987,6 +5123,22 @@ function addToList(offerId) {
   if (view === 'lista') render()
 }
 function bind() {
+  document.querySelectorAll('[data-region-option]').forEach((b) => {
+    b.onclick = () => setRegion(b.dataset.regionOption) })
+  document.querySelectorAll('[data-region-select]').forEach((sel) => {
+    sel.onchange = () => setRegion(sel.value) })
+  // Campo de região do cadastro: só registra a escolha (sem remontar a
+  // tela e apagar o que a pessoa já digitou); vale ao criar a conta.
+  document.querySelectorAll('[data-region-field]').forEach((sel) => {
+    sel.onchange = () => {
+      if (!isRegionId(sel.value)) return
+      currentRegion = sel.value; dataVersion++
+      try {
+        localStorage.setItem('pricelens-region', currentRegion)
+        localStorage.setItem('pricelens-region-pending', currentRegion)
+      } catch { /* ok */ }
+      document.querySelectorAll('[data-region-select]').forEach((x) => { x.value = currentRegion })
+    } })
   document.querySelectorAll('[data-chart-tip]').forEach((el) => {
     const show = () => {
       const panel = el.closest('.chart-card')?.querySelector('.chart-detail')
@@ -5276,7 +5428,7 @@ function bind() {
     let alerted = new Set()
     geoWatch = navigator.geolocation.watchPosition((pos) => {
       const { latitude, longitude } = pos.coords
-      for (const m of S.markets.filter((x) => x.lat && x.lng)) {
+      for (const m of regionMarkets().filter((x) => x.lat && x.lng)) {
         const d = distKm(latitude, longitude, m.lat, m.lng)
         if (d <= 0.3 && !alerted.has(m.id)) {
           alerted.add(m.id)
@@ -5373,6 +5525,12 @@ function bind() {
       return
     }
     try {
+      const chosen = $('#google-region')?.value
+      if (isRegionId(chosen)) currentRegion = chosen
+      try {
+        localStorage.setItem('pricelens-region', currentRegion)
+        localStorage.setItem('pricelens-region-pending', currentRegion)
+      } catch { /* ok */ }
       const { error } = await sb.auth.signInWithOAuth({ provider: 'google',
         options: { redirectTo: window.location.origin } })
       if (error) throw error
@@ -5403,9 +5561,15 @@ function bind() {
     if (pw.length < 8) { msg('A senha precisa ter pelo menos 8 caracteres.'); return }
     if (pw !== pw2) { msg('As senhas não conferem. Confira a confirmação.'); return }
     const fullName = $('#signup-name')?.value.trim() || ''
+    const chosenRegion = isRegionId($('#signup-region')?.value) ? $('#signup-region').value : currentRegion
+    currentRegion = chosenRegion
+    try {
+      localStorage.setItem('pricelens-region', chosenRegion)
+      localStorage.setItem('pricelens-region-pending', chosenRegion)
+    } catch { /* ok */ }
     const { data, error } = await sb.auth.signUp({ email, password: pw,
       options: { emailRedirectTo: window.location.origin,
-        data: fullName ? { full_name: fullName } : undefined } })
+        data: { ...(fullName ? { full_name: fullName } : {}), region: chosenRegion } } })
     if (error) msg(friendlyAuthError(error))
     else if (!data.session) { offerSavePassword(email, pw, fullName); msg('Conta criada! Toque no link do e-mail de confirmação que enviamos para confirmar e já entrar logado.', true) }
     else { offerSavePassword(email, pw, fullName); toast('Conta criada! Bem-vindo ao PriceLens.AI.'); go('inicio') } }
@@ -5428,7 +5592,7 @@ function bindMarketForm() {
     if (!addr) { toast('Informe o endereço primeiro'); return }
     $('#mf-geo-status').textContent = ' Buscando coordenadas...'
     try {
-      const c = await geocode(addr)
+      const c = await geocode(addr, $('#mf-city')?.value.trim() || regionLabel($('#mf-region')?.value))
       if (c) { $('#mf-lat').value = c.lat; $('#mf-lng').value = c.lng
         $('#mf-geo-status').textContent = ' Coordenadas encontradas ✔' }
       else $('#mf-geo-status').textContent = ' Endereço não encontrado no mapa.'
@@ -5438,9 +5602,11 @@ function bindMarketForm() {
     if (!requireAdmin()) return
     const name = $('#mf-name').value.trim()
     if (!name) { toast('Informe o nome do mercado'); return }
+    const region = isRegionId($('#mf-region')?.value) ? $('#mf-region').value : currentRegion
     const data = { name, address: $('#mf-address').value.trim(),
       phone: $('#mf-phone').value.trim(), whatsapp: $('#mf-whatsapp').value.trim(),
       instagram: $('#mf-instagram').value.trim().replace(/^@/, ''),
+      city: $('#mf-city')?.value.trim() || regionLabel(region), region,
       lat: Number($('#mf-lat').value) || null, lng: Number($('#mf-lng').value) || null }
     if (saveBtn.dataset.id) Object.assign(S.markets.find((m) => m.id === saveBtn.dataset.id), data)
     else S.markets.push({ id: uid(), ...data })

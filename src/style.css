@@ -1329,3 +1329,29 @@ th:first-child,td:first-child{min-width:130px}
 .studio-ref-preview{display:block;width:100%;max-height:220px;object-fit:contain;background:#000;border:1px solid #4a3a08;border-radius:14px;margin:8px 0}
 .studio-ref-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .studio-ref-actions input[type=file]{max-width:100%}
+
+/* ===== regiões/cidades: seletor central + estado vazio honesto ===== */
+.region-selector{max-width:640px;margin:16px auto;text-align:center}
+.region-selector.dash-region{margin:10px auto 16px}
+.region-selector-label{display:block;font-weight:800;color:var(--yellow);margin-bottom:8px}
+.region-options{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.region-option{flex:1 1 150px;max-width:200px;min-height:54px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:2px;padding:9px 12px;border-radius:16px;
+  background:var(--panel2);border:1px solid var(--line);color:var(--text);line-height:1.15}
+.region-option b{font-size:1rem;overflow-wrap:anywhere}
+.region-option small{color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.04em;font-size:.68rem}
+.region-option.on{background:linear-gradient(135deg,var(--yellow),var(--yellow2));color:#141000;border-color:var(--yellow)}
+.region-option.on small{color:#4a3a08}
+.region-option:focus-visible{outline:2px solid var(--yellow2);outline-offset:2px}
+.region-soon-note{max-width:560px;margin:10px auto 0;color:var(--muted);line-height:1.45}
+.landing-region{margin:4px auto 20px}
+.region-empty .btn{margin-top:14px}
+.region-head{display:flex;align-items:center;gap:6px;margin:0 0 0 auto;flex:0 1 auto;min-width:0}
+.region-head select{width:auto;max-width:196px;padding:8px 30px 8px 12px;border-radius:999px;
+  background:#241d05;color:var(--yellow);border:1px solid #4a3a08;font-weight:700}
+@media(max-width:640px){
+  .region-option{flex-basis:calc(50% - 8px);max-width:none}
+  .region-option:first-child{flex-basis:100%}
+  .region-head{order:3;margin-left:0}
+  .region-head select{max-width:170px}
+}

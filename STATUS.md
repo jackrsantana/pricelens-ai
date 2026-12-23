@@ -7,6 +7,28 @@ Quem subir código atualiza este arquivo no mesmo push.
   principal), reconciliada sobre a main 378cc901 [pessoal] da reserva
   (13 commits de 22/12 à noite preservados), sem reverter nada.
 - **Quando:** 2026-12-23 de manhã
+- **O que mudou (regiões/cidades):** expansão Rio Paranaíba/Matutina
+  preparada sem inventar oferta: seletor de cidade quase central na
+  landing e no Dashboard (e nas telas Ofertas/Comparativo/Folhetos/
+  Mercados + select no cabeçalho), São Gotardo ativa e Rio
+  Paranaíba/Matutina selecionáveis com selo "em breve" mostrando
+  estado vazio honesto com botão de voltar. Cadastro (Google e
+  e-mail/senha) pergunta a cidade/região; preferência em
+  profiles.region (escolha deslogada vale ao entrar e grava no
+  perfil) e localStorage do visitante. Filtro por região em
+  Dashboard, Ofertas, Comparativo, Mercados, Folhetos (grupos,
+  histórico/veredito, inteligência, desejos, lista/ceia e Estúdio
+  herdam), mercado novo nasce na região escolhida e formulário do
+  mercado tem cidade/região. Migração supabase/regions.sql APLICADA
+  via custom.supabase em 2026-12-23: markets.city/region (10
+  mercados atuais São Gotardo), profiles.region (7 perfis São
+  Gotardo), checks, índice, trigger lê region do cadastro, RLS
+  preservada (markets leitura pública/escrita admin; profiles só
+  atualiza a própria region, grant só dessa coluna). Vigia/cron/fila
+  intocados (fila continua São Gotardo). Changelog todos. Build ok;
+  harness de filtro ok. Arquivos: src/main.js, src/style.css,
+  src/changelog.js, supabase/regions.sql, supabase/schema.sql,
+  STATUS.md. Conferência visual logada/mobile com Jackson/principal.
 - **O que mudou (sugerir texto dinâmico):** pedido de Jackson por voz:
   título/subtítulo/rodapé do Estúdio estavam muito fixos. Gerador
   combinatório contextual em src/instagram-studio.js (tema, mascote

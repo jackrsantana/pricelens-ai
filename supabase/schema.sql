@@ -12,6 +12,8 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   email text not null,
   role text not null default 'viewer' check (role in ('admin', 'viewer')),
+  region text not null default 'sao-gotardo'
+    check (region in ('sao-gotardo', 'rio-paranaiba', 'matutina')),
   created_at timestamptz not null default now()
 );
 
@@ -37,9 +39,11 @@ create trigger profiles_admin_guard
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  insert into public.profiles (id, email, role)
+  insert into public.profiles (id, email, role, region)
   values (new.id, new.email,
-          case when lower(new.email) = 'pricelens.ai@gmail.com' then 'admin' else 'viewer' end)
+          case when lower(new.email) = 'pricelens.ai@gmail.com' then 'admin' else 'viewer' end,
+          case when new.raw_user_meta_data->>'region' in ('sao-gotardo', 'rio-paranaiba', 'matutina')
+               then new.raw_user_meta_data->>'region' else 'sao-gotardo' end)
   on conflict (id) do update set email = excluded.email;
   return new;
 end $$;
@@ -65,6 +69,9 @@ create table if not exists public.markets (
   phone text default '',
   whatsapp text default '',
   instagram text default '',
+  city text not null default 'São Gotardo',
+  region text not null default 'sao-gotardo'
+    check (region in ('sao-gotardo', 'rio-paranaiba', 'matutina')),
   lat double precision,
   lng double precision,
   created_at timestamptz not null default now()
@@ -271,6 +278,14 @@ create policy profiles_select on public.profiles
   for select to authenticated
   using (id = auth.uid() or public.is_admin());
 
+-- Usuário só atualiza a própria região (grant só da coluna region).
+drop policy if exists profiles_update_own_region on public.profiles;
+create policy profiles_update_own_region on public.profiles
+  for update to authenticated
+  using (id = auth.uid())
+  with check (id = auth.uid()
+    and region in ('sao-gotardo', 'rio-paranaiba', 'matutina'));
+
 -- tabelas públicas: SELECT para anon + authenticated; escrita só admin
 do $$
 declare t text;
@@ -330,6 +345,7 @@ grant usage on schema public to anon, authenticated;
 grant select on public.markets, public.flyers, public.offers, public.price_history to anon, authenticated;
 grant insert, update, delete on public.markets, public.flyers, public.offers to authenticated;
 grant select on public.profiles to authenticated;
+grant update (region) on public.profiles to authenticated;
 grant select, insert, update, delete on public.list_items, public.wishes to authenticated;
 grant all on public.profiles, public.markets, public.flyers, public.offers,
   public.price_history, public.list_items, public.wishes to service_role;

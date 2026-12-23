@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'regioes-seletor-cidade-2026-12-23',
+    audience: 'todos',
+    at: '2026-12-23T06:05:00-03:00',
+    when: '23/12 · 06:05',
+    icon: '📍',
+    title: 'Escolha sua cidade: São Gotardo ativa, Rio Paranaíba e Matutina em breve',
+    desc: 'A tela inicial ganhou um seletor de cidade bem no centro, e o cadastro agora pergunta sua cidade/região. Dashboard, Ofertas, Comparativo, Mercados e Folhetos mostram só a cidade escolhida, e a escolha fica salva no seu perfil (visitante: neste aparelho). São Gotardo segue ativa com todas as ofertas; Rio Paranaíba e Matutina estão em breve — ao selecionar, você vê o estado vazio honesto, sem preço de outra cidade disfarçado, e pode voltar para São Gotardo num toque. Troque quando quiser pelo seletor no topo da tela ou em Minha conta.',
+  },
+  {
     id: 'estudio-sugerir-texto-dinamico-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T05:55:00-03:00',
