@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'layout-sem-texto-vertical-graficos-ricos-2026-12-22',
+    audience: 'todos',
+    at: '2026-12-22T23:05:00-03:00',
+    when: '22/12 · 23:05',
+    icon: '📐',
+    title: 'Nada de texto na vertical, gráficos ainda mais ricos',
+    desc: 'Corrigido o texto letra por letra nos cards de ofertas e na Dashboard: o nome do mercado era espremido entre preço e diferença. Agora todo card tem largura mínima, o que não cabe quebra para a linha de baixo e nenhuma tela estreita texto em coluna. Os gráficos ganharam microcards mais ricos no toque e no mouse, com exemplos, médias, medianas e o que cada classificação da inteligência econômica significa para a sua decisão.',
+  },
+  {
     id: 'pacote-performance-graficos-comparativo-2026-12-22',
     audience: 'todos',
     at: '2026-12-22T22:45:00-03:00',

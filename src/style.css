@@ -1258,3 +1258,67 @@ input[type="time"]::-webkit-datetime-edit-fields-wrapper{color:#f5f5f0}
 .history-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));
   gap:10px;margin:12px 0;align-items:end}
 @media(max-width:640px){.compare-row{gap:7px;font-size:.84rem}}
+
+/* ===== 22/12 noite: refatoração anti texto vertical (fotos do desktop) =====
+   Causa: linhas com nome flexível (minmax(0,1fr)) ao lado de preço/diferença
+   nowrap espremiam o nome do mercado até 1 letra por linha, e grades fixas
+   de 3-6 colunas estreitavam cards em larguras intermediárias. Regra nova
+   em todo o sistema: nenhum texto vive em coluna menor que ~110px; o que
+   não cabe quebra para a linha de baixo, nunca vira coluna de letras. */
+*{box-sizing:border-box}
+body{overflow-x:hidden}
+h1,h2,h3,p,span,b,td,th,li,label{word-break:normal;overflow-wrap:break-word;hyphens:none}
+.row{flex-wrap:wrap}
+.row>*{min-width:min(150px,100%)}
+.row>.narrow,.row>button,.row>.btn{min-width:0}
+.badge{white-space:normal;text-align:left;line-height:1.35}
+/* Comparativo dentro do card: nome com largura mínima real, preço e
+   diferença quebram para baixo em card estreito. */
+.compare-row{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline}
+.compare-row>span:first-child{flex:1 1 130px;min-width:min(130px,100%);line-height:1.35}
+.compare-row>span:nth-child(2){font-weight:800;white-space:nowrap}
+.compare-row>span:last-child{margin-left:auto;white-space:normal;text-align:right}
+/* Grades: largura mínima de card sempre, colunas nascem do espaço real */
+.offergrid{grid-template-columns:repeat(auto-fill,minmax(min(235px,100%),1fr))}
+.grid.cards{grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr))}
+.grid.kpis{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+.grid.c2{grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr))}
+.grid.c3{grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr))}
+.cardlist{grid-template-columns:repeat(auto-fill,minmax(min(420px,100%),1fr))}
+.flyer-grid{grid-template-columns:repeat(auto-fill,minmax(min(420px,100%),1fr))}
+.dash-charts,.dash-grid{grid-template-columns:repeat(auto-fit,minmax(min(350px,100%),1fr))}
+.dash-top{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}
+.best-kpis,.grid.cards.offers-kpis{grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr))}
+.studio-cards.grade{grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr))}
+.history-filters{grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
+.landing-grid{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+.pair-grid{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
+/* Gráficos: rótulo nunca abaixo de 92px, legenda quebra abaixo da rosca */
+.chart-hrow{grid-template-columns:minmax(96px,1.2fr) minmax(40px,2fr) auto}
+.chart-hlabel,.chart-legend li{overflow-wrap:break-word}
+.chart-donut-wrap{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:center}
+.chart-legend{flex:1 1 190px;min-width:min(190px,100%)}
+.chart-detail{font-size:.93rem}
+.chart-detail b{display:block;font-size:1rem;margin-bottom:4px;color:var(--yellow2,#ffd54d)}
+.chart-detail ul{margin:4px 0 0;padding-left:18px;display:grid;gap:3px}
+/* Rankings, filas e linhas de lista */
+.support-ranking li,.gold-frame li{flex-wrap:wrap}
+.rank-name{flex:1 1 150px;min-width:min(150px,100%)}
+.queue-item,.alert-item{grid-template-columns:minmax(min(220px,100%),1fr) auto}
+.dash-row .row>span:first-child{flex:1 1 200px;min-width:min(200px,100%)}
+.studio-pick .grow{flex:1 1 180px;min-width:min(180px,100%)}
+/* Tabelas: rolam na horizontal em vez de espremer colunas */
+.table-wrap,.history-panel{overflow-x:auto}
+table.resp-table{min-width:min(620px,100%)}
+th,td{min-width:72px}
+th:first-child,td:first-child{min-width:130px}
+/* KPI: número nunca quebra no meio */
+.kpi .num{overflow-wrap:normal;white-space:nowrap;font-size:clamp(1.35rem,4.5vw,2rem)}
+@media(max-width:640px){
+  .offergrid{grid-template-columns:repeat(auto-fill,minmax(min(165px,100%),1fr));gap:10px}
+  .grid.cards,.grid.kpis,.grid.c2,.best-kpis,.grid.cards.offers-kpis{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+  .grid.c3{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))}
+  .chart-hrow{grid-template-columns:minmax(84px,1.1fr) minmax(32px,1.6fr) auto;gap:8px}
+  .queue-item,.alert-item{grid-template-columns:minmax(0,1fr)}
+  .compare-row{font-size:.86rem}
+}

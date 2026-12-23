@@ -1718,7 +1718,7 @@ function dashboardChartsHTML(valid, comp, wins, catSaving, byCat) {
     const disc = list.filter((o) => discountPct(o) >= 1)
     const exp = list.filter((o) => { const v = normalizeValidity(o.validUntil, o.createdAt); return v && v <= addDays(2) }).length
     return { label: m.name, value: list.length,
-      detail: `${m.name}: ${list.length} oferta(s) vigente(s) (${valid.length ? (list.length / valid.length * 100).toFixed(0) : 0}% do total) · ${disc.length} com desconto anunciado${disc.length ? ` (média −${(disc.reduce((a, o) => a + discountPct(o), 0) / disc.length).toFixed(0)}%)` : ''} · ${exp} vencendo em até 2 dias · mais barato em ${wins[m.id] || 0} produto(s) comparado(s).` }
+      detail: `${m.name}: ${list.length} oferta(s) vigente(s) (${valid.length ? (list.length / valid.length * 100).toFixed(0) : 0}% do total) · ${disc.length} com desconto anunciado${disc.length ? ` (média −${(disc.reduce((a, o) => a + discountPct(o), 0) / disc.length).toFixed(0)}%, maior −${Math.max(...disc.map(discountPct)).toFixed(0)}% em ${disc.reduce((a, o) => discountPct(o) > discountPct(a) ? o : a).product})` : ''} · ${exp} vencendo em até 2 dias · mais barato em ${wins[m.id] || 0} de ${comp.length} produto(s) comparado(s) · ${new Set(list.map((o) => categoryOf(o.product))).size} categoria(s) coberta(s).` }
   }).filter((d) => d.value > 0).sort((a, b) => b.value - a.value)
   // Vencendo nos próximos 7 dias, por dia (barras de urgência)
   const expDays = Array.from({ length: 8 }, (_, i) => {
@@ -1727,7 +1727,7 @@ function dashboardChartsHTML(valid, comp, wins, catSaving, byCat) {
     const top = [...list].sort((a, b) => discountPct(b) - discountPct(a)).slice(0, 3)
       .map((o) => `${o.product} ${money(o.price)} (${marketShort(marketName(o.marketId))})`).join(' · ')
     return { label: i === 0 ? 'hoje' : fmtDate(d).slice(0, 5), value: list.length,
-      detail: `${i === 0 ? 'Hoje' : fmtDate(d)}: ${list.length} oferta(s) vencem${top ? ` — destaques: ${top}` : ''}.` }
+      detail: `${i === 0 ? 'Hoje' : fmtDate(d)}: ${list.length} oferta(s) vencem em ${new Set(list.map((o) => o.marketId)).size} mercado(s) · ${list.filter((o) => discountPct(o) >= 10).length} com desconto anunciado de 10% ou mais${top ? ` · destaques: ${top}` : ''} · depois desta data o preço só volta se o mercado republicar.` }
   })
   const expTotal = expDays.reduce((a, d) => a + d.value, 0)
   // Desconto médio anunciado por dia, do histórico (linha/área)
@@ -1739,10 +1739,10 @@ function dashboardChartsHTML(valid, comp, wins, catSaving, byCat) {
   }
   const discountTrend = Object.entries(byDay).sort().slice(-14)
     .map(([d, vals]) => ({ label: fmtDate(d).slice(0, 5), value: vals.reduce((a, b) => a + b, 0) / vals.length,
-      detail: `${fmtDate(d)}: desconto médio anunciado de ${(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(0)}% em ${vals.length} oferta(s) com “de → por” (maior −${Math.max(...vals).toFixed(0)}%). Confira no histórico se é desconto de verdade.` }))
+      detail: `${fmtDate(d)}: desconto médio anunciado de ${(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(0)}% em ${vals.length} oferta(s) com “de → por” · mediana −${medianOf(vals).toFixed(0)}% · maior −${Math.max(...vals).toFixed(0)}% · ${vals.filter((v) => v >= 20).length} oferta(s) acima de 20% · confira no histórico se é desconto de verdade antes de decidir.` }))
   const catData = Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 8)
     .map(([label, value]) => ({ label, value,
-      detail: `${label}: ${value} oferta(s) vigente(s), ${(value / Math.max(1, valid.length) * 100).toFixed(0)}% do total${catSaving[label] ? ` · economia potencial de ${money(catSaving[label])} comparando mercados nesta categoria` : ' · ainda sem economia comparada nesta categoria'}.` }))
+      detail: `${label}: ${value} oferta(s) vigente(s), ${(value / Math.max(1, valid.length) * 100).toFixed(0)}% do total · em ${new Set(valid.filter((o) => categoryOf(o.product) === label).map((o) => o.marketId)).size} mercado(s)${catSaving[label] ? ` · economia potencial de ${money(catSaving[label])} comparando mercados` : ' · ainda sem economia comparada nesta categoria'}${(() => { const g = comp.find((x) => categoryOf(x.product) === label); return g ? ` · maior diferença: ${g.product} ${g.qty}${g.unit}, ${money(g.best.price)} no ${marketName(g.best.marketId)} contra ${money(g.worst.price)} (${g.savingPct.toFixed(0)}%)` : '' })()}.` }))
   const savingTotal = Object.values(catSaving).reduce((a, v) => a + v, 0)
   const savingData = Object.entries(catSaving).sort((a, b) => b[1] - a[1]).slice(0, 6)
     .map(([label, value]) => {
@@ -1751,7 +1751,7 @@ function dashboardChartsHTML(valid, comp, wins, catSaving, byCat) {
       return { label, value, detail: `${label}: ${money(value)} de economia somada (${savingTotal ? (value / savingTotal * 100).toFixed(0) : 0}% do total) em ${gs.length} produto(s) comparado(s)${top ? ` — maior: ${top.product} ${top.qty}${top.unit}, ${money(top.saving)} (${top.savingPct.toFixed(0)}%) no ${marketName(top.best.marketId)}` : ''}.` }
     })
   const winsData = S.markets.map((m) => ({ label: m.name, value: wins[m.id] || 0,
-      detail: `${m.name}: mais barato em ${wins[m.id] || 0} de ${comp.length} produto(s) comparado(s) (${comp.length ? ((wins[m.id] || 0) / comp.length * 100).toFixed(0) : 0}%) · ${valid.filter((o) => o.marketId === m.id).length} oferta(s) vigente(s) no total.` }))
+      detail: `${m.name}: mais barato em ${wins[m.id] || 0} de ${comp.length} produto(s) comparado(s) (${comp.length ? ((wins[m.id] || 0) / comp.length * 100).toFixed(0) : 0}%) · economia somada onde vence: ${money(comp.filter((g) => g.best.marketId === m.id).reduce((a, g) => a + g.saving, 0))} · ${valid.filter((o) => o.marketId === m.id).length} oferta(s) vigente(s) no total · vencer em muitos itens não garante a cesta mais barata: confira a Lista.` }))
     .filter((d) => d.value > 0).sort((a, b) => b.value - a.value)
   return `<div class="dash-charts">
     ${chartCard('📊 Ofertas vigentes por mercado', 'Onde há mais folheto ativo agora — mercado com pouca oferta pode estar sem folheto novo cadastrado.',
@@ -1822,10 +1822,12 @@ function economicIntel() {
   rows.filter((r) => r.cls === 'Promoção recorrente')
     .forEach((r) => { const m = marketName(r.o.marketId); recurringByMarket[m] = (recurringByMarket[m] || 0) + 1 })
   const months = {}
-  hist.forEach((h) => { const d = dateOnly(h.recordedAt); if (d) months[d.slice(0, 7)] = (months[d.slice(0, 7)] || 0) + 1 })
+  hist.forEach((h) => { const d = dateOnly(h.recordedAt); if (!d) return
+    const k = d.slice(0, 7); const e = months[k] || (months[k] = { n: 0, markets: new Set(), products: new Set() })
+    e.n++; e.markets.add(h.marketId); e.products.add(groupKey(h)) })
   const monthData = Object.entries(months).sort().slice(-8)
-    .map(([m, v]) => ({ label: `${m.slice(5)}/${m.slice(2, 4)}`, value: v,
-      detail: `${m.slice(5)}/${m.slice(0, 4)}: ${v} registro(s) de preço na base que alimenta a análise.` }))
+    .map(([m, e]) => ({ label: `${m.slice(5)}/${m.slice(2, 4)}`, value: e.n,
+      detail: `${m.slice(5)}/${m.slice(0, 4)}: ${e.n} registro(s) de preço · ${e.products.size} produto(s) distinto(s) · ${e.markets.size} mercado(s) · é esta base que permite dizer se um desconto é de verdade.` }))
   const tracked = new Set(hist.map((h) => groupKey(h))).size
   const value = { rows, counts, drops, recurring, recurringByMarket, monthData,
     records: hist.length, tracked,
@@ -1837,8 +1839,21 @@ function economicIntelHTML() {
   const e = economicIntel()
   const order = ['Nova mínima histórica', 'Abaixo do habitual', 'Preço habitual',
     'Promoção recorrente', 'Acima do habitual', 'Histórico insuficiente']
-  const classData = order.filter((c) => e.counts[c]).map((c) => ({ label: c, value: e.counts[c],
-    detail: `${c}: ${e.counts[c]} oferta(s) vigente(s) nesta classificação, contra o histórico do próprio mercado.` }))
+  const MEANING = {
+    'Nova mínima histórica': 'preço abaixo de tudo que o próprio mercado já cobrou: oportunidade forte, vale antecipar a compra',
+    'Abaixo do habitual': 'pelo menos 10% abaixo da mediana do próprio mercado: desconto real, boa hora de comprar',
+    'Preço habitual': 'perto da mediana histórica do mercado: nem pechincha nem abuso, compre se precisar',
+    'Promoção recorrente': 'desconto anunciado, mas o preço é o habitual do mercado na maioria dos registros: compare pelo preço final, não pelo percentual',
+    'Acima do habitual': 'acima da mediana do próprio mercado: se der, espere ou compare em outro mercado',
+    'Histórico insuficiente': 'menos de 3 registros anteriores no mesmo mercado: o sistema ainda não sabe dizer se é desconto de verdade, e prefere admitir a chutar',
+  }
+  const totalClass = e.rows.length || 1
+  const classData = order.filter((c) => e.counts[c]).map((c) => {
+    const ex = e.rows.filter((r) => r.cls === c).slice(0, 3)
+      .map((r) => `${r.o.product} ${r.o.qty}${r.o.unit} ${money(r.o.price)} (${marketShort(marketName(r.o.marketId))})`).join(' · ')
+    return { label: c, value: e.counts[c],
+      detail: `${c}: ${e.counts[c]} oferta(s) vigente(s), ${(e.counts[c] / totalClass * 100).toFixed(0)}% do total · o que significa: ${MEANING[c]}${ex ? ` · exemplos: ${ex}` : ''}.` }
+  })
   const recMarketData = Object.entries(e.recurringByMarket).sort((a, b) => b[1] - a[1])
     .map(([label, value]) => ({ label, value,
       detail: `${label}: ${value} promoção(ões) recorrente(s) — desconto anunciado, mas preço igual ao habitual do mercado na maioria dos registros.` }))
@@ -4851,7 +4866,13 @@ function bind() {
   document.querySelectorAll('[data-chart-tip]').forEach((el) => {
     const show = () => {
       const panel = el.closest('.chart-card')?.querySelector('.chart-detail')
-      if (panel) panel.textContent = el.dataset.chartTip
+      if (panel) {
+        const parts = String(el.dataset.chartTip || '').split(' · ')
+        const head = parts.shift() || ''
+        const ci = head.indexOf(': ')
+        panel.innerHTML = `<b>${esc(ci > 0 ? head.slice(0, ci) : head)}</b>${ci > 0 ? esc(head.slice(ci + 2)) : ''}` +
+          (parts.length ? `<ul>${parts.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '')
+      }
       el.closest('.chart-card')?.querySelectorAll('.chart-hit.on').forEach((x) => x.classList.remove('on'))
       el.classList.add('on')
     }
