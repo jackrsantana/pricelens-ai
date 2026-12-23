@@ -2,6 +2,27 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Filtro de categoria na aba Ofertas (23/12, sobre 282ab1f):**
+  Jackson pediu o filtro de categoria também na seção Ofertas, com a
+  associação correta das categorias do Estúdio, fundamental para não
+  gerar folheto inconsistente. A associação temática saiu de dentro
+  do Estúdio para `src/offer-categories.js` (THEME_CATEGORIES,
+  termos, termMatch por palavra inteira, themeMatchOffer e
+  themesOfOffer) e Estúdio e aba Ofertas importam a mesma função —
+  nenhum critério paralelo. Aba Ofertas: seletor "Categoria / tema"
+  primeiro na fileira de filtros, contagem por categoria sobre o
+  conjunto mostrado (vigência + mercado + desconto + busca, antes do
+  filtro de categoria), combinando com os filtros existentes, rolagem
+  em lotes e comparativo intactos; card e linha mostram categoria
+  principal + temas igual à lista do Estúdio. Contagem da aba é por
+  oferta listada; a do Estúdio é sobre o pool deduplicado por
+  produto+quantidade, então os números podem diferir sem a associação
+  divergir. Harness com categoryOf e Estúdio reais: associação
+  idêntica oferta a oferta, Chester Natal/Carnes/Frango & Aves,
+  vazamentos (lasanha/coxão/espeto/sachê) fora, combinação de filtros
+  e categoria vazia ok; build ok. Arquivos: src/offer-categories.js
+  (novo), src/main.js, src/instagram-studio.js, src/changelog.js,
+  STATUS.md. Próximo: Jackson conferir o filtro na aba Ofertas.
 - **Pacote de carrossel no Estúdio (23/12, sobre d673cd7):** Jackson
   pediu quantidade livre de itens por slide, capa inicial e slide
   final de CTA opcionais e ZIP único sem baixar página por página.

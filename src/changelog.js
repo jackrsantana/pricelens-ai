@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'ofertas-filtro-categoria-2026-12-23',
+    audience: 'todos',
+    at: '2026-12-23T18:03:00-03:00',
+    when: '23/12 · 18:03',
+    icon: '🏷️',
+    title: 'Ofertas: filtro por categoria igual ao do Estúdio',
+    desc: 'A aba Ofertas ganhou o filtro Categoria / tema, com a quantidade de ofertas de cada categoria, combinando com busca, mercado, só vigentes e ordenação. É a mesma associação do Estúdio de Prompts: categoria principal do produto mais os temas que se aplicam, então Chester aparece em Natal e em Carnes, e o que o filtro mostra é o que a arte usa. Cada oferta da aba, na grade e na lista, mostra a categoria principal e os temas dela para conferir.',
+  },
+  {
     id: 'estudio-pacote-carrossel-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T18:00:00-03:00',

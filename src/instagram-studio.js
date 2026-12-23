@@ -4,6 +4,8 @@
 // itens reais do Top) e Jackson cola no Gemini junto da imagem de referência
 // aprovada, que gera a arte. Nada é publicado automaticamente.
 
+import { THEME_CATEGORIES, CESTA_TERMS, themeMatchOffer, themesOfOffer } from './offer-categories.js'
+
 export function createInstagramStudio(ctx) {
   const { esc, money, marketName, todayISO, fmtDate, isValid, normalizeValidity, addDays,
     groups, categoryOf, discountPct, priceVerdict, ghostOfferScore, toast, pl } = ctx
@@ -65,108 +67,12 @@ export function createInstagramStudio(ctx) {
   const artTime = () => st.customTime || new Intl.DateTimeFormat('pt-BR',
     { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date())
 
-  // Categorias temáticas da arte (lista do Jack). O casamento usa a
-  // categoria já calculada do produto + termos do tema; é classificação
-  // para montar a arte, nunca altera preço/validade/mercado.
-  const THEME_CATEGORIES = ['Cesta Econômica', 'Hortifruti', 'Dia do Hortifruti',
-    'Quarta Verde', 'Carnes', 'Churrasco', 'Frango & Aves', 'Peixes & Frutos do Mar',
-    'Frios & Embutidos', 'Laticínios & Ovos', 'Padaria & Café da Manhã',
-    'Mercearia', 'Arroz, Feijão & Básicos', 'Massas & Molhos', 'Congelados',
-    'Bebidas', 'Vinhos', 'Cervejas', 'Refrigerantes & Sucos', 'Café & Chás',
-    'Bombonière', 'Doces & Sobremesas', 'Biscoitos & Snacks', 'Fitness',
-    'Limpeza', 'Lavanderia', 'Cuidados Pessoais', 'Beleza', 'Bebê & Crianças',
-    'Pet', 'Casa & Utilidades', 'Natal', 'Ano Novo', 'Páscoa', 'Festa Junina',
-    'Dia das Mães', 'Dia dos Pais', 'Dia dos Namorados', 'Carnaval',
-    'Volta às Aulas', 'Black Friday', 'Fim de Semana', 'Economia da Semana']
-  const THEME_TERMS = {
-    'Dia do Hortifruti': [], 'Quarta Verde': [],
-    Churrasco: ['carne', 'linguica', 'frango', 'costela', 'picanha', 'acem', 'patinho', 'pernil', 'lombo', 'carvao', 'cerveja', 'farofa', 'pao de alho'],
-    'Frango & Aves': ['frango', 'galinha', 'peito de frango', 'coxa de frango', 'sobrecoxa', 'asa de frango', 'coxinha da asa', 'file de coxa', 'chester', 'peru', 'fiesta'],
-    'Peixes & Frutos do Mar': ['peixe', 'tilapia', 'salmao', 'camarao', 'atum', 'sardinha', 'bacalhau'],
-    'Frios & Embutidos': ['presunto', 'queijo', 'mortadela', 'salame', 'bacon', 'salsicha', 'linguica', 'mussarela'],
-    'Laticínios & Ovos': ['leite', 'queijo', 'iogurte', 'manteiga', 'margarina', 'requeijao', 'ovo', 'nata'],
-    'Arroz, Feijão & Básicos': ['arroz', 'feijao', 'oleo', 'acucar', 'sal', 'farinha', 'macarrao', 'cafe'],
-    'Massas & Molhos': ['macarrao', 'massa', 'molho', 'extrato', 'lasanha', 'pizza', 'ketchup', 'maionese'],
-    Congelados: ['congelado', 'pizza', 'lasanha', 'sorvete', 'hamburguer', 'nuggets', 'batata frita', 'polpa'],
-    Vinhos: ['vinho', 'espumante', 'prosecco', 'frisante', 'sangria', 'sidra'],
-    Cervejas: ['cerveja', 'long neck', 'latao'],
-    'Refrigerantes & Sucos': ['refrigerante', 'suco', 'nectar', 'refresco', 'energetico', 'isotonico', 'agua'],
-    'Café & Chás': ['cafe', 'cha', 'achocolatado', 'capuccino', 'cappuccino'],
-    'Doces & Sobremesas': ['chocolate', 'doce', 'bombom', 'pudim', 'mousse', 'sorvete', 'panetone', 'bolo', 'leite condensado'],
-    'Biscoitos & Snacks': ['biscoito', 'bolacha', 'salgadinho', 'amendoim', 'castanha', 'pipoca', 'batata palha'],
-    Lavanderia: ['sabao', 'amaciante', 'detergente', 'agua sanitaria', 'alvejante', 'tira manchas'],
-    Beleza: ['shampoo', 'condicionador', 'hidratante', 'protetor solar', 'sabonete', 'desodorante', 'tintura'],
-    'Bebê & Crianças': ['fralda', 'lenco umedecido', 'papinha', 'leite em po', 'mucilon', 'achocolatado', 'biscoito'],
-    Pet: ['racao', 'petisco para caes', 'petisco para gatos', 'areia higienica', 'areia sanitaria', 'areia para gatos', 'sache para gatos', 'sache para caes', 'antipulgas', 'coleira'],
-    'Casa & Utilidades': ['papel higienico', 'papel toalha', 'guardanapo', 'esponja', 'saco de lixo', 'vela', 'pilha', 'lampada'],
-    Natal: ['panetone', 'chocotone', 'peru', 'chester', 'tender', 'fiesta', 'ave natalina', 'bacalhau', 'lombo', 'pernil', 'vinho', 'espumante', 'sidra', 'nozes', 'castanha', 'uva passa', 'frutas secas', 'damasco', 'tamara', 'pistache', 'amendoa', 'cereja', 'farofa', 'azeite'],
-    'Ano Novo': ['espumante', 'vinho', 'cerveja', 'lentilha', 'uva', 'pernil', 'lombo', 'queijo'],
-    'Páscoa': ['chocolate', 'ovo de pascoa', 'bacalhau', 'peixe', 'azeite', 'vinho'],
-    'Festa Junina': ['milho', 'canjica', 'pacoca', 'amendoim', 'pipoca', 'cuscuz', 'fuba', 'quentao', 'vinho'],
-    'Dia das Mães': ['chocolate', 'vinho', 'queijo', 'bolo', 'cafe', 'espumante', 'bombom'],
-    'Dia dos Pais': ['cerveja', 'carne', 'churrasco', 'vinho', 'queijo', 'amendoim'],
-    'Dia dos Namorados': ['vinho', 'chocolate', 'queijo', 'espumante', 'morango', 'fondue'],
-    Carnaval: ['cerveja', 'refrigerante', 'energetico', 'agua', 'salgadinho', 'amendoim'],
-    'Volta às Aulas': ['biscoito', 'suco', 'leite', 'achocolatado', 'cereal', 'pao', 'fruta', 'iogurte'],
-    'Black Friday': [],
-    'Fim de Semana': ['cerveja', 'carne', 'linguica', 'refrigerante', 'pizza', 'sorvete', 'chocolate'],
-    'Economia da Semana': [],
-    'Cuidados Pessoais': ['shampoo', 'condicionador', 'pasta de dente', 'creme dental',
-      'sabonete', 'desodorante', 'escova de dente', 'fio dental', 'absorvente', 'fralda',
-      'protetor solar', 'hidratante', 'barbeador', 'lenco'],
-    Fitness: ['whey', 'proteina', 'creatina', 'barra proteica', 'isotonico', 'aveia',
-      'granola', 'iogurte grego', 'castanha', 'amendoim', 'chia', 'linhaca', 'quinoa'],
-    'Padaria & Café da Manhã': ['pao', 'bolo', 'croissant', 'rosca', 'cafe', 'leite',
-      'manteiga', 'margarina', 'achocolatado', 'cereal', 'tapioca', 'cuscuz', 'queijo',
-      'presunto', 'geleia', 'mel'],
-    'Bombonière': ['chocolate', 'bala', 'bombom', 'pirulito', 'chiclete', 'pacoca',
-      'doce', 'brigadeiro', 'beijinho', 'nutella', 'bis', 'kit kat', 'sonho de valsa'],
-  }
-  // Casamento por palavra inteira (23/12): substring vazava categoria —
-  // "asa" pegava lasanha, "coxa" pegava coxão, "pet" pegava espeto e
-  // "sache" pegava sachê de azeitona. Última palavra pode vir no plural.
-  const termMatch = (product, terms) => {
-    const tokens = normTxt(product).split(/[^a-z0-9]+/).filter(Boolean)
-    return (terms || []).some((term) => {
-      const wt = normTxt(term).split(/[^a-z0-9]+/).filter(Boolean)
-      if (!wt.length) return false
-      for (let i = 0; i + wt.length <= tokens.length; i++) {
-        if (wt.every((t, j) => tokens[i + j] === t ||
-          (j === wt.length - 1 && (tokens[i + j] === t + 's' ||
-            tokens[i + j] === t + 'es')))) return true
-      }
-      return false
-    })
-  }
-  // Única associação oferta→categoria temática, usada na lista, no
-  // filtro, na seleção automática da fila/preset, na prévia, no prompt
-  // e na legenda (todos nascem dos mesmos candidatos).
-  function themeMatch(r, theme = st.themeSel) {
-    switch (theme) {
-      case 'Hortifruti': case 'Dia do Hortifruti': case 'Quarta Verde':
-        return r.category === 'Hortifruti'
-      case 'Carnes': return r.category === 'Carnes e frios'
-      case 'Black Friday': case 'Economia da Semana': return true
-      case 'Limpeza': return r.category === 'Limpeza'
-      case 'Cuidados Pessoais': return r.category === 'Higiene' ||
-        termMatch(r.o.product, THEME_TERMS['Cuidados Pessoais'])
-      case 'Bebidas': return r.category === 'Bebidas'
-      case 'Mercearia': return ['Mercearia', 'Laticínios e ovos'].includes(r.category)
-      case 'Cesta Econômica': return termMatch(r.o.product, CESTA_TERMS) &&
-        !termMatch(r.o.product, ['leite condensado', 'creme de leite',
-          'batata palha', 'batata chips', 'leite em po'])
-      default: return termMatch(r.o.product, THEME_TERMS[theme] || [])
-    }
-  }
-
-  // Associação oferta↔categoria, fonte única (23/12): categoria
-  // principal do produto (categoryOf, guardada em r.category) + temas
-  // aplicáveis derivados pelas mesmas regras. Tema se sobrepõe de
-  // propósito: Chester é Natal, Carnes e Frango & Aves; panetone é
-  // Natal e Doces & Sobremesas. Lista, filtro, fila/preset, prévia,
-  // prompt e legenda consultam esta mesma associação — nenhuma tela
-  // tem lista de palavras própria.
-  const themesOf = (r) => THEME_CATEGORIES.filter((c) => themeMatch(r, c))
+  // Associação oferta↔categoria: fonte única em offer-categories.js,
+  // a mesma da aba Ofertas. Aqui só adaptamos o candidato do Estúdio
+  // (r.o + r.category) para a função compartilhada.
+  const themeMatch = (r, theme = st.themeSel) =>
+    themeMatchOffer(r.o.product, r.category, theme)
+  const themesOf = (r) => themesOfOffer(r.o.product, r.category)
 
   // Inteligência de calendário: sugere a categoria temática do dia/data.
   function seasonalTheme(iso) {
@@ -298,9 +204,6 @@ export function createInstagramStudio(ctx) {
     if (o.unit === 'ml') return { value: o.price / (q / 1000), label: '/L' }
     return { value: o.price / q, label: o.unit === 'un' ? '/un' : `/${o.unit}` }
   }
-  const CESTA_TERMS = ['arroz', 'feijao', 'oleo', 'cafe', 'acucar', 'leite', 'ovos', 'macarrao',
-    'farinha', 'frango', 'carne', 'queijo', 'manteiga', 'margarina', 'sabao', 'detergente',
-    'papel higienico', 'sabonete', 'banana', 'tomate', 'batata', 'cebola']
   const normTxt = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 
   // Hashtags da legenda (correção de Jackson em 23/12): EXATAMENTE 5,

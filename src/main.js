@@ -4,6 +4,7 @@ import { parseFlyerLines, parseFlyerText, parseFlyerWords, guessMarketAndValidit
 import { createPwa } from './pwa.js'
 import { createNews } from './news.js'
 import { initAnalytics, trackEvent, trackPageView } from './analytics.js'
+import { THEME_CATEGORIES, themesOfOffer } from './offer-categories.js'
 
 // GA4 + UTM (23/12/2026): só mede se VITE_GA_MEASUREMENT_ID estiver
 // cadastrada na Vercel; sem ela, nenhum dado sai do navegador.
@@ -248,7 +249,7 @@ function setRegion(id) {
   if (!isRegionId(id)) return
   currentRegion = id
   dataVersion++
-  ui.bestMarket = ''; ui.offersMarket = ''; ui.flyerMarket = ''
+  ui.bestMarket = ''; ui.offersMarket = ''; ui.offersCat = ''; ui.flyerMarket = ''
   ui.bestLimit = BEST_BATCH; ui.offersLimit = OFFERS_BATCH
   persistRegion()
   bootCounts = { offersTotal: null, flyersTotal: null, flyersByMarket: {} }
@@ -610,6 +611,20 @@ function categoryOf(product) {
   return cat
 }
 
+// Temas da oferta pela MESMA associação do Estúdio de Prompts
+// (offer-categories.js): categoria principal + temas aplicáveis.
+// A aba Ofertas filtra e rotula por aqui, sem critério paralelo.
+const _themesCache = new Map()
+function offerThemes(o) {
+  const key = String(o.product || '')
+  if (!_themesCache.has(key)) _themesCache.set(key, themesOfOffer(o.product, categoryOf(o.product)))
+  return _themesCache.get(key)
+}
+const offerCategoryHTML = (o) => {
+  const themes = offerThemes(o)
+  return `<span class="badge info" title="Categoria principal">${esc(categoryOf(o.product))}</span>${themes.length > 1 ? ` <span class="small muted">${esc(themes.slice(0, 4).join(' · '))}</span>` : ''}`
+}
+
 let _groupsCache = { key: '', value: null }
 function groups(onlyValid = true) {
   const ck = `${dataVersion}|${currentRegion}|${onlyValid}|${todayISO()}`
@@ -797,7 +812,7 @@ const icon = (name, cls = 'ic-svg') =>
 
 // ---------- navegação ----------
 let view = 'landing'
-let ui = { q: '', offersQ: '', offersMarket: '', offersSort: 'economia', onlyValid: true, offersMode: 'grade',
+let ui = { q: '', offersQ: '', offersMarket: '', offersCat: '', offersSort: 'economia', onlyValid: true, offersMode: 'grade',
   bestQ: '', bestCat: '', bestMarket: '', bestSort: 'pct', bestCount: 0, bestLimit: 24, offersLimit: 30, onlyDiscount: false, flyerQ: '', flyerMarket: '', newTab: 'foto',
   marketFilter: '', listQ: '', flyersLimit: 20, authTab: 'google', authMode: 'entrar', people: 2, recipeMode: 'contendo', noBeefFish: true }
 // 4º item = rótulo curto da barra inferior mobile (9 itens do admin
@@ -2696,7 +2711,7 @@ function offerCard(o, gmap) {
       ${saving > 0 ? `<span class="badge ok">menor preço · ${money(saving)} abaixo do 2º menor, ${money(g.rival.price)} no ${esc(marketName(g.rival.marketId))}</span>` : ''}
       ${cheaper ? `<span class="badge warn">há mais barato: ${money(cheaper.price)} no ${esc(marketName(cheaper.marketId))}</span>` : ''}
       ${verdictBadge(o)}
-      <span class="badge info">${esc(categoryOf(o.product))}</span></div>
+      ${offerCategoryHTML(o)}</div>
     <div class="offer-actions"><button class="chip" data-add-list="${o.id}">+ Lista</button>
     <button class="chip" data-history="${o.id}">Histórico</button>
     ${reportButton(o)}
@@ -2705,7 +2720,7 @@ function offerCard(o, gmap) {
 }
 function offerRowHTML(o, gmap, savingOf) {
   return `<tr><td class="wide">${o.crop ? `<button class="preview mini" data-view-offer="${o.id}">${thumbImg(o.crop, 'crop', 'Recorte', 240)}</button>` : ''}</td>
-          <td class="wide" data-label="Produto"><b>${esc(o.product)}</b> ${o.qty}${esc(o.unit)} ${o.brand ? `<span class="muted">${esc(o.brand)}</span>` : ''} ${flagBadges(o)}</td>
+          <td class="wide" data-label="Produto"><b>${esc(o.product)}</b> ${o.qty}${esc(o.unit)} ${o.brand ? `<span class="muted">${esc(o.brand)}</span>` : ''} ${flagBadges(o)}<div>${offerCategoryHTML(o)}</div></td>
           <td data-label="Mercado">${esc(marketName(o.marketId))}</td><td data-label="Preço">${oldPriceHTML(o)}${money(o.price)}</td>
           <td data-label="Desconto">${discountPct(o) >= 1 ? `<span class="badge discount">−${discountPct(o).toFixed(0)}% anunciado</span>` : '—'} ${verdictBadge(o)}</td>
           <td data-label="Por unidade">${isComparable(o) ? unitPriceLabel(o) : '—'}</td>
@@ -2726,6 +2741,15 @@ function vOfertas() {
   if (ui.offersMarket) list = list.filter((o) => o.marketId === ui.offersMarket)
   if (ui.onlyDiscount) list = list.filter((o) => discountPct(o) >= 1)
   if (ui.offersQ) list = list.filter((o) => norm(o.product + ' ' + (o.brand || '')).includes(norm(ui.offersQ)))
+  // Contagem por categoria sobre o conjunto que a aba está mostrando
+  // (vigência + mercado + desconto + busca), antes do filtro de
+  // categoria: o número de cada categoria é quantas ofertas dela
+  // aparecem ao escolhê-la, pela mesma associação do Estúdio.
+  const catCounts = {}
+  for (const c of THEME_CATEGORIES) catCounts[c] = 0
+  for (const o of list) for (const c of offerThemes(o)) catCounts[c]++
+  const poolCount = list.length
+  if (ui.offersCat) list = list.filter((o) => offerThemes(o).includes(ui.offersCat))
   const savingOf = (o) => { const g = gmap.get(groupKey(o)); return g && g.markets >= 2 && g.best.id === o.id ? Math.max(0, g.rival.price - o.price) : 0 }
   if (ui.offersSort === 'economia') list.sort((a, b) => savingOf(b) - savingOf(a))
   if (ui.offersSort === 'preco') list.sort((a, b) => a.price - b.price)
@@ -2761,7 +2785,10 @@ function vOfertas() {
   </div>
   <label>Buscar produto ou marca</label>
   <input id="offers-q" placeholder="Ex.: leite, arroz..." value="${esc(ui.offersQ)}">
-  <div class="row"><div><label>Mercado</label><select id="offers-market">
+  <div class="row"><div><label>Categoria / tema</label><select id="offers-cat">
+    <option value="">Todas as categorias (${poolCount})</option>
+    ${THEME_CATEGORIES.map((c) => `<option value="${esc(c)}" ${ui.offersCat === c ? 'selected' : ''}>${esc(c)} (${catCounts[c]})</option>`).join('')}</select></div>
+    <div><label>Mercado</label><select id="offers-market">
     <option value="">Todos os mercados</option>
     ${regionMarkets().map((m) => `<option value="${m.id}" ${ui.offersMarket === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
     <div><label>Ordenar</label><select id="offers-sort">
@@ -2775,7 +2802,7 @@ function vOfertas() {
   </div>
   <div style="margin-top:14px">
   ${!list.length ? emptyBox('🦊 Faro farejou tudo e não achei...',
-      'Nenhuma oferta com esse filtro. Limpe a busca, troque o mercado ou desmarque “Só vigentes”. Se ainda não cadastrou nada, envie um folheto.',
+      'Nenhuma oferta com esse filtro. Limpe a busca, troque a categoria ou o mercado, ou desmarque “Só vigentes”. Se ainda não cadastrou nada, envie um folheto.',
       'Cadastrar ofertas', 'novo', 'anim:faro-rastro-moedas')
     : ui.offersMode === 'grade'
       ? `<div class="offergrid" data-infinite-list="offers">${list.slice(0, ui.offersLimit).map((o) => offerCard(o, gmap)).join('')}</div>`
@@ -5805,6 +5832,7 @@ function bind() {
   const bn = $('#best-count'); if (bn) bn.onchange = () => { ui.bestCount = Number(bn.value); ui.bestLimit = BEST_BATCH; render() }
   // ofertas
   const oq = $('#offers-q'); if (oq) oq.oninput = () => debounceSearch('offers-q', () => { ui.offersQ = oq.value; ui.offersLimit = OFFERS_BATCH })
+  const oc = $('#offers-cat'); if (oc) oc.onchange = () => { ui.offersCat = oc.value; ui.offersLimit = OFFERS_BATCH; render() }
   const om = $('#offers-market'); if (om) om.onchange = () => { ui.offersMarket = om.value; ui.offersLimit = OFFERS_BATCH; render() }
   const os = $('#offers-sort'); if (os) os.onchange = () => { ui.offersSort = os.value; ui.offersLimit = OFFERS_BATCH; render() }
   const ov = $('#only-valid'); if (ov) ov.onchange = () => { ui.onlyValid = ov.checked; ui.offersLimit = OFFERS_BATCH; if (!ui.onlyValid) ensureArchiveData(); render() }
