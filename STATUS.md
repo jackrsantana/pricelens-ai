@@ -2,6 +2,26 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Pacote de carrossel no Estúdio (23/12, sobre d673cd7):** Jackson
+  pediu quantidade livre de itens por slide, capa inicial e slide
+  final de CTA opcionais e ZIP único sem baixar página por página.
+  Quantidade livre de 1 a 10 (passo a passo/campo + atalhos 3/5/10)
+  na fila e no editor, cada slide de ofertas com a quantidade
+  escolhida. Checkboxes de capa inicial (apresentação genérica sem
+  ofertas, convite a conferir no site e deslizar) e CTA final
+  (curta/comenta/compartilha/salve, comparativo e folheto original
+  no site, beta/IA discreto, @ + tinyurl), desligados por padrão,
+  entrando na numeração X/N, prompt detalhado/curto, prévia e
+  legenda, sem bolinhas desenhadas. ZIP único do pacote (capa,
+  ofertas, CTA numerados, layout + folha do mascote + prompt por
+  slide, legenda única e leia-me) na fila/rascunhos agrupados e no
+  carrossel paginado do editor, mesma estrutura; prompt antigo sem
+  capa/CTA é renumerado por invólucro no download, sem reescrever
+  rascunho. Post único intacto. Harness com quantidade 4 e 7,
+  capa/CTA ligados e desligados, numeração, legenda, ZIP e post
+  único ok; build ok. Arquivos: src/instagram-studio.js,
+  src/changelog.js, STATUS.md. Próximo: Jackson testar o pacote
+  (capa/CTA e ZIP) e avaliar o texto genérico da capa e do CTA.
 - **Filtro por categoria no Estúdio (23/12, sobre 1a4f460):** Jackson
   pediu categoria como filtro principal da lista de ofertas, oferta
   vinculada aos itens de "Categoria / tema" e mesma associação na

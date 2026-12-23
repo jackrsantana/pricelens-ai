@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-pacote-carrossel-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T18:00:00-03:00',
+    when: '23/12 · 18:00',
+    icon: '🎠',
+    title: 'Estúdio: pacote de carrossel com capa, CTA e ZIP único',
+    desc: 'A quantidade de itens por slide ficou livre de 1 a 10 (passo a passo e campo, com atalhos 3, 5 e 10), na Fila de geração e no editor. Novos checkboxes opcionais de capa inicial, slide genérico de apresentação sem ofertas convidando a conferir no site e deslizar, e de slide final de CTA (curta, comenta, compartilha e salva para quando precisar, com convite para conferir o comparativo e o folheto original no site). Capa e CTA entram na numeração dos slides, no prompt, na prévia e na legenda, sem bolinhas desenhadas. E o download virou um ZIP único do pacote inteiro, capa, slides de ofertas e CTA numerados na ordem, cada um com layout, folha do mascote e prompt, mais legenda única e leia-me, tanto na fila dos mascotes quanto no carrossel paginado do editor. Post único continua como post único.',
+  },
+  {
     id: 'estudio-filtro-categoria-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T17:55:00-03:00',
