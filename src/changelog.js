@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'auditoria-confirmacao-na-pagina-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T21:21:00-03:00',
+    when: '23/12 · 21:21',
+    icon: '🔎',
+    title: 'Auditoria: confirmação da correção agora é na própria página',
+    desc: 'Salvar a correção aprovada na auditoria de quantidade não usa mais o diálogo nativo do navegador, que no celular era cancelado sozinho e a correção não salvava em silêncio. Agora, ao tocar em Salvar correção aprovada, abre uma confirmação dentro do próprio painel mostrando o antes → depois de cada campo alterado, com botões grandes Confirmar e salvar e Cancelar. Cancelar não salva nada e avisa na tela; se o salvamento falhar, o erro aparece no painel com o motivo e dá para tentar de novo; quando salva, o sucesso também fica visível no painel, com quem corrigiu e onde a trilha foi gravada. A aprovação pelo checkbox e a trilha quem/quando/antes/depois continuam iguais.',
+  },
+  {
     id: 'trava-quantidade-auditoria-estudio-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T21:14:00-03:00',

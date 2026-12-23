@@ -2,6 +2,31 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Auditoria: confirmação na página, sem diálogo nativo (23/12,
+  sobre a06d1f3, conta [pessoal]):** o `confirm()` nativo do diff era
+  cancelado sozinho pelo navegador do celular do Jackson e a correção
+  não salvava em silêncio (o toast de erro/sucesso também ficava atrás
+  do visualizador, z-index 90 < 100). Agora Salvar correção aprovada
+  abre confirmação dentro do painel: antes→depois de cada campo
+  alterado (preço em R$, mercado pelo nome, vazio rotulado), botões
+  grandes Confirmar e salvar / Cancelar, foco no confirmar e rolagem
+  até a caixa; mexer num campo com a confirmação aberta fecha a caixa
+  (diff velho) e avisa; cancelar não salva e avisa; erro de salvamento
+  (retorno ou exceção, antes exceção virava silêncio) aparece no
+  painel com motivo e salvar reabilita; sucesso aparece no painel
+  remontado (auditFlash) com quem/trilha. Sem confirm/alert/prompt em
+  nenhum passo da auditoria/correção (Estúdio incluído; diálogos
+  nativos restantes são de outros fluxos). Aprovação por checkbox,
+  trilha quem/quando/antes/depois e atualização oferta/product_key/
+  comparativo/histórico intactos; nenhum dado alterado nesta etapa —
+  as 3 correções pendentes (Avivar 400g, coalho espeto 100g, nozinho
+  100g) são refeitas pela sessão admin depois do deploy. Harness
+  executando o renderAuditPanel real extraído do main.js (jsdom, em
+  /tmp): zero diálogo nativo, cancelar não salva, confirmar salva
+  400g uma vez, erro/exceção visíveis; build de produção ok.
+  Arquivos: src/main.js, src/style.css, src/changelog.js, STATUS.md.
+  Próximo: Jackson testar no celular e a sessão admin refazer as 3
+  correções; segue pendente aplicar supabase/offer-audit.sql.
 - **Trava de quantidade + auditoria no Estúdio (23/12, sobre 31e31be,
   conta [pessoal]):** embalagem menor com marca (caso 400g desfiado/
   cozido) não entra mais como 1kg silencioso. Novo

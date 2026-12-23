@@ -4620,6 +4620,12 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
   // correção ali mesmo, com aprovação explícita. Só remonta quando a
   // oferta muda — resize/zoom não apaga o que está sendo digitado.
   let auditRenderedFor = ''
+  // Recado de sucesso/erro que sobrevive à remontagem do painel após
+  // salvar (o toast fica atrás do visualizador, z-index menor, e no
+  // celular o diálogo nativo de confirmação era cancelado sozinho:
+  // nada de confirm/alert/prompt nem de toast neste fluxo — tudo
+  // aparece dentro do próprio painel).
+  let auditFlash = null
   const renderAuditPanel = (o) => {
     const panel = modal.querySelector('.audit-panel')
     if (!panel || auditRenderedFor === o.id) return
@@ -4650,8 +4656,17 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
       <p class="small muted audit-trail">Trilha de correção: consultando…</p>
       <label class="check" style="margin:8px 0"><input type="checkbox" data-a="approve">
         Conferi no folheto e aprovo esta correção</label>
-      <button class="btn" data-a="save" disabled style="width:100%;min-height:50px">Salvar correção aprovada</button>`
+      <button class="btn" data-a="save" disabled style="width:100%;min-height:50px">Salvar correção aprovada</button>
+      <div class="audit-confirm" hidden></div>
+      <div class="audit-status" role="status" aria-live="polite"></div>`
     const get = (f) => panel.querySelector(`[data-a="${f}"]`)
+    const statusBox = panel.querySelector('.audit-status')
+    const confirmBox = panel.querySelector('.audit-confirm')
+    const showStatus = (kind, msg) => {
+      statusBox.innerHTML = `<div class="notice ${kind}" style="margin:10px 0">${esc(msg)}</div>`
+      statusBox.scrollIntoView({ block: 'nearest' })
+    }
+    if (auditFlash) { showStatus(auditFlash.kind, auditFlash.msg); auditFlash = null }
     const fields = () => ({ product: get('product').value.trim(),
       brand: get('brand').value.trim(), qty: Number(get('qty').value) || 0,
       unit: get('unit').value, price: Number(get('price').value) || 0,
@@ -4678,10 +4693,19 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
       panel.querySelector('.audit-key').textContent = keyNow === keyNext
         ? `Chave de comparação: ${keyNext} (sem mudança)`
         : `Chave de comparação: ${keyNow} → ${keyNext} (comparativo e histórico acompanham)`
-      get('save').disabled = !get('approve').checked
+      get('save').disabled = saving || !get('approve').checked
     }
+    let saving = false
     panel.querySelectorAll('[data-a]').forEach((el) =>
-      el.addEventListener('input', refreshIssues))
+      el.addEventListener('input', () => {
+        // Mexeu num campo com a confirmação aberta: o antes→depois
+        // mostrado ficou velho, fecha e pede salvar de novo.
+        if (!confirmBox.hidden && el.dataset.a !== 'approve') {
+          confirmBox.hidden = true; confirmBox.innerHTML = ''
+          showStatus('', 'Campos alterados — a confirmação anterior foi fechada. Confira e toque em Salvar correção aprovada de novo.')
+        }
+        refreshIssues()
+      }))
     refreshIssues()
     latestAuditTrail(o.id).then((t) => {
       const el = panel.querySelector('.audit-trail')
@@ -4690,34 +4714,89 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
         ? `Última correção: ${t.by} em ${new Date(t.at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`
         : 'Sem correção registrada nesta oferta ainda.'
     })
-    get('save').onclick = async () => {
-      if (!requireAdmin()) return
+    get('save').onclick = () => {
+      if (saving) return
+      if (!isAdmin()) {
+        showStatus('err', '⚠️ Esta área é só do administrador do PriceLens.AI — nada foi salvo.')
+        return
+      }
       const f = fields()
       if (!f.product || !(f.qty > 0) || !(f.price > 0) || !f.marketId) {
-        toast('Preencha produto, quantidade, preço e mercado para corrigir.'); return
+        showStatus('err', '⚠️ Preencha produto, quantidade, preço e mercado para corrigir — nada foi salvo.')
+        return
       }
       const labels = { product: 'Produto', brand: 'Marca', qty: 'Quantidade', unit: 'Unidade',
         price: 'Preço', oldPrice: 'Preço antigo', marketId: 'Mercado',
         validUntil: 'Validade', condition: 'Condição', alert: 'Alerta' }
+      const show = (k, v) => {
+        if (v === '' || v == null) return '(vazio)'
+        if (k === 'marketId') return marketName(v)
+        if (k === 'price' || k === 'oldPrice') return money(Number(v))
+        return String(v)
+      }
       const before = auditSnapshot(o)
       const diffs = Object.keys(labels)
         .filter((k) => String(before[k] ?? '') !== String(f[k] ?? ''))
-        .map((k) => `• ${labels[k]}: ${k === 'marketId' ? marketName(before[k]) : (before[k] ?? '—')} → ${k === 'marketId' ? marketName(f[k]) : (f[k] ?? '—')}`)
-      if (!diffs.length) { toast('Nada mudou nos campos — correção não necessária.'); return }
-      if (!confirm(`Salvar a correção aprovada desta oferta?\n\n${diffs.join('\n')}\n\nOferta, chave de comparação, comparativo e histórico atualizam juntos, com trilha de quem corrigiu e quando.`)) return
-      const btn = get('save'); btn.disabled = true; btn.textContent = 'Salvando correção…'
-      const out = await saveAuditCorrection(o, f)
-      if (!out.ok) {
-        btn.disabled = false; btn.textContent = 'Salvar correção aprovada'
-        toast(out.problems.join(' · '), { title: '⚠️ Correção não salvou', duration: 15000 })
+        .map((k) => ({ label: labels[k], from: show(k, before[k]), to: show(k, f[k]) }))
+      if (!diffs.length) {
+        showStatus('', 'Nada mudou nos campos — correção não necessária, nada foi salvo.')
         return
       }
-      siblings[idx] = out.after
-      auditRenderedFor = '' // remonta o painel já com os valores corrigidos
-      render() // Estúdio atrás recalcula lista/comparativo/arte
-      renderViewer(true)
-      toast(`Correção salva por ${out.by} · trilha ${out.trailWhere}${out.problems.length ? ' · ' + out.problems.join(' · ') : ''}`,
-        { title: '🔎 Oferta corrigida', duration: 12000 })
+      // Confirmação dentro da própria página (nunca diálogo nativo,
+      // que o navegador do celular cancela sozinho): antes→depois de
+      // cada campo alterado e botões grandes de confirmar/cancelar.
+      statusBox.innerHTML = ''
+      confirmBox.hidden = false
+      confirmBox.innerHTML = `
+        <div role="alertdialog" aria-label="Confirmar correção da oferta">
+          <b>Salvar esta correção?</b>
+          <p class="small" style="margin:4px 0">Confira o antes → depois. Oferta, chave de comparação, comparativo e histórico atualizam juntos, com trilha de quem corrigiu e quando.</p>
+          <div class="audit-diff">${diffs.map((d) => `
+            <div class="audit-diff-row"><span class="audit-diff-label">${esc(d.label)}</span>
+              <span class="audit-diff-from">${esc(d.from)}</span>
+              <span aria-hidden="true">→</span>
+              <span class="audit-diff-to">${esc(d.to)}</span></div>`).join('')}
+          </div>
+          <div class="audit-confirm-actions">
+            <button type="button" class="btn" data-a="confirm-save">✅ Confirmar e salvar</button>
+            <button type="button" class="btn ghost" data-a="cancel-save">Cancelar</button>
+          </div>
+        </div>`
+      get('save').disabled = true
+      const confirmBtn = confirmBox.querySelector('[data-a="confirm-save"]')
+      const cancelBtn = confirmBox.querySelector('[data-a="cancel-save"]')
+      confirmBox.scrollIntoView({ block: 'nearest' })
+      confirmBtn.focus({ preventScroll: true })
+      cancelBtn.onclick = () => {
+        confirmBox.hidden = true; confirmBox.innerHTML = ''
+        refreshIssues()
+        showStatus('', 'Cancelado — nada foi salvo. Os campos continuam como você deixou.')
+      }
+      confirmBtn.onclick = async () => {
+        if (saving) return
+        saving = true
+        confirmBtn.disabled = true; cancelBtn.disabled = true
+        confirmBtn.textContent = 'Salvando correção…'
+        let out
+        try {
+          out = await saveAuditCorrection(o, f)
+        } catch (e) {
+          out = { ok: false, problems: [`erro inesperado: ${e?.message || e}`] }
+        }
+        saving = false
+        if (!out.ok) {
+          confirmBox.hidden = true; confirmBox.innerHTML = ''
+          refreshIssues()
+          showStatus('err', `⚠️ Correção NÃO salvou: ${out.problems.join(' · ')} Confira a conexão e toque em Salvar correção aprovada para tentar de novo.`)
+          return
+        }
+        siblings[idx] = out.after
+        auditFlash = { kind: 'ok',
+          msg: `✅ Correção salva por ${out.by} · trilha ${out.trailWhere}${out.problems.length ? ' · ⚠️ ' + out.problems.join(' · ') : ''}` }
+        auditRenderedFor = '' // remonta o painel já com os valores corrigidos
+        render() // Estúdio atrás recalcula lista/comparativo/arte
+        renderViewer(true)
+      }
     }
   }
   const renderViewer = (fit = false) => {
