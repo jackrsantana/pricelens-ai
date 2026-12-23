@@ -7,6 +7,16 @@ Quem subir código atualiza este arquivo no mesmo push.
   principal), reconciliada sobre a main 378cc901 [pessoal] da reserva
   (13 commits de 22/12 à noite preservados), sem reverter nada.
 - **Quando:** 2026-12-23 de manhã
+- **O que mudou (baixar rascunho):** sugestão de Jackson testando no
+  computador: lista de rascunhos com Baixar tudo (.zip) sem abrir —
+  nome pricelens-<categoria>-<data>-<mascote>.zip, dentro
+  1-layout-aprovado.jpg, 2-mascote-<mascote>.jpg, 3-prompt.txt e
+  4-legenda.txt (ZIP store montado no cliente, sem biblioteca nova);
+  botões avulsos Prompt (.txt), Legenda (.txt) e Kit de referências.
+  Rascunho aberto mostra "✅ Rascunho salvo" desabilitado e só vira
+  "💾 Atualizar rascunho" com alteração real (snapshot comparável;
+  salvar atualiza o mesmo registro, sem duplicar). Changelog admin.
+  Arquivos: src/instagram-studio.js, src/changelog.js, STATUS.md.
 - **O que mudou (rascunhos do Estúdio):** pedido de Jackson por voz:
   acessar os conjuntos direto pelo site sem depender do Muse.
   Tabela studio_drafts no Supabase (migração

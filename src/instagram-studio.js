@@ -44,6 +44,8 @@ export function createInstagramStudio(ctx) {
     drafts: null, // null = ainda não carregou do Supabase
     draftsError: '',
     savingDraft: false,
+    openDraftId: null, // rascunho aberto no editor (null = conjunto novo)
+    openDraftSnapshot: '', // foto do rascunho aberto p/ detectar alteração
   }
   const mascotName = () => ({ faro: 'Faro', olivia: 'Olívia' }[st.mascot] || 'Lupi')
   const baseDate = () => st.customDate || addDays(st.baseOffset)
@@ -1228,6 +1230,11 @@ export function createInstagramStudio(ctx) {
       olivia: 'olivia-olho-vivo' }[st.mascot] || 'lupi-acenando'
     const suggestBtn = (field) =>
       `<button type="button" class="suggest-btn" data-studio-suggest="${field}">Sugerir texto</button>`
+    const draftDirty = Boolean(st.openDraftId) &&
+      draftComparable(items) !== st.openDraftSnapshot
+    const saveDraftLabel = st.savingDraft ? 'Salvando…'
+      : st.openDraftId ? (draftDirty ? '💾 Atualizar rascunho' : '✅ Rascunho salvo')
+      : '💾 Salvar rascunho'
     const rivalHtml = (r) => {
       const rival = rivalBest(r)
       if (!rival) return ''
@@ -1247,7 +1254,7 @@ export function createInstagramStudio(ctx) {
     <div class="card" style="margin-bottom:14px">
       <h3 style="margin-top:0">📝 Rascunhos salvos</h3>
       <p class="small muted" style="margin-top:0">Conjuntos guardados na sua conta de admin: abra de qualquer aparelho,
-        copie prompt e legenda direto da lista e marque como postado depois de publicar no Instagram.</p>
+        copie ou baixe prompt, legenda e kit de referências direto da lista, sem abrir, e marque como postado depois de publicar no Instagram.</p>
       ${draftsHTML()}
     </div>
     <div class="studio-clean">
@@ -1348,7 +1355,7 @@ export function createInstagramStudio(ctx) {
           <textarea id="studio-gemini-prompt" rows="14">${esc(st.geminiPrompt)}</textarea>
           <div class="community-actions" style="margin-top:10px">
             <button class="btn narrow" id="studio-copy-prompt">Copiar prompt</button>
-            <button class="btn narrow" id="studio-save-draft" ${st.savingDraft ? 'disabled' : ''}>${st.savingDraft ? 'Salvando…' : '💾 Salvar rascunho'}</button>
+            <button class="btn narrow" id="studio-save-draft" ${st.savingDraft || (st.openDraftId && !draftDirty) ? 'disabled' : ''}>${saveDraftLabel}</button>
             <button class="btn ghost narrow" id="studio-download-kit">⬇️ Kit de referências</button>
             <button class="btn ghost narrow" id="studio-regen-prompt">Regerar</button>
           </div>
@@ -1395,13 +1402,149 @@ export function createInstagramStudio(ctx) {
         </div>
         <div class="community-actions">
           <button type="button" class="btn narrow" data-draft-open="${d.id}">Abrir</button>
+          <button type="button" class="btn narrow" data-draft-download-all="${d.id}">⬇️ Baixar tudo (.zip)</button>
           <button type="button" class="btn ghost narrow" data-draft-copy-prompt="${d.id}">Copiar prompt</button>
           <button type="button" class="btn ghost narrow" data-draft-copy-caption="${d.id}">Copiar legenda</button>
+          <button type="button" class="btn ghost narrow" data-draft-download-prompt="${d.id}">⬇️ Prompt (.txt)</button>
+          <button type="button" class="btn ghost narrow" data-draft-download-caption="${d.id}">⬇️ Legenda (.txt)</button>
+          <button type="button" class="btn ghost narrow" data-draft-download-kit="${d.id}">⬇️ Kit de referências</button>
           <button type="button" class="btn ghost narrow" data-draft-posted="${d.id}">${d.status === 'postado' ? 'Voltar a rascunho' : 'Marcar postado'}</button>
           <button type="button" class="btn ghost narrow" data-draft-delete="${d.id}">Excluir</button>
         </div>
       </div>`).join('')
   }
+  // Baixar do rascunho sem abrir (pedido de Jackson em 23/12): ZIP único
+  // com nome sugestivo (categoria + data + mascote) contendo as duas
+  // referências numeradas na ordem de anexar no Gemini, prompt e legenda
+  // em .txt. ZIP montado aqui mesmo (método store, sem biblioteca nova).
+  const slugify = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'rascunho'
+  const draftZipName = (d) =>
+    `pricelens-${slugify(d.theme)}-${d.art_date || baseDate()}-${slugify(d.mascot)}.zip`
+  function downloadBlob(blob, name) {
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = name
+    a.rel = 'noopener'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 4000)
+  }
+  const downloadText = (name, text) =>
+    downloadBlob(new Blob([text || ''], { type: 'text/plain;charset=utf-8' }), name)
+  const CRC_TABLE = (() => {
+    const table = new Int32Array(256)
+    for (let n = 0; n < 256; n++) {
+      let c = n
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+      table[n] = c
+    }
+    return table
+  })()
+  const crc32 = (bytes) => {
+    let crc = -1
+    for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ CRC_TABLE[(crc ^ bytes[i]) & 0xff]
+    return (crc ^ -1) >>> 0
+  }
+  function makeZip(files) { // files: [{name, bytes:Uint8Array}]
+    const enc = new TextEncoder()
+    const chunks = []
+    const central = []
+    let offset = 0
+    for (const f of files) {
+      const nameBytes = enc.encode(f.name)
+      const crc = crc32(f.bytes)
+      const local = new DataView(new ArrayBuffer(30))
+      local.setUint32(0, 0x04034b50, true)
+      local.setUint16(4, 20, true)
+      local.setUint16(6, 0x0800, true) // nomes em UTF-8
+      local.setUint32(14, crc, true)
+      local.setUint32(18, f.bytes.length, true)
+      local.setUint32(22, f.bytes.length, true)
+      local.setUint16(26, nameBytes.length, true)
+      chunks.push(new Uint8Array(local.buffer), nameBytes, f.bytes)
+      const cen = new DataView(new ArrayBuffer(46))
+      cen.setUint32(0, 0x02014b50, true)
+      cen.setUint16(4, 20, true)
+      cen.setUint16(6, 20, true)
+      cen.setUint16(8, 0x0800, true)
+      cen.setUint32(16, crc, true)
+      cen.setUint32(20, f.bytes.length, true)
+      cen.setUint32(24, f.bytes.length, true)
+      cen.setUint16(28, nameBytes.length, true)
+      cen.setUint32(42, offset, true)
+      central.push(new Uint8Array(cen.buffer), nameBytes)
+      offset += 30 + nameBytes.length + f.bytes.length
+    }
+    const centralSize = central.reduce((a, c) => a + c.length, 0)
+    const end = new DataView(new ArrayBuffer(22))
+    end.setUint32(0, 0x06054b50, true)
+    end.setUint16(8, files.length, true)
+    end.setUint16(10, files.length, true)
+    end.setUint32(12, centralSize, true)
+    end.setUint32(16, offset, true)
+    return new Blob([...chunks, ...central, new Uint8Array(end.buffer)],
+      { type: 'application/zip' })
+  }
+  async function downloadDraftZip(d) {
+    try {
+      const mascot = ['lupi', 'faro', 'olivia'].includes(d.mascot) ? d.mascot : 'lupi'
+      const [layoutRes, mascotRes] = await Promise.all([
+        fetch('/studio-ref-layout.jpg'), fetch(`/studio-mascote-${mascot}.jpg`),
+      ])
+      if (!layoutRes.ok || !mascotRes.ok) throw new Error('referência não encontrada')
+      const enc = new TextEncoder()
+      const zip = makeZip([
+        { name: '1-layout-aprovado.jpg', bytes: new Uint8Array(await layoutRes.arrayBuffer()) },
+        { name: `2-mascote-${mascot}.jpg`, bytes: new Uint8Array(await mascotRes.arrayBuffer()) },
+        { name: '3-prompt.txt', bytes: enc.encode(d.prompt || '') },
+        { name: '4-legenda.txt', bytes: enc.encode(d.caption || '') },
+      ])
+      downloadBlob(zip, draftZipName(d))
+      toast('ZIP baixado: anexe 1-layout e 2-mascote no Gemini, cole o 3-prompt e guarde a 4-legenda ✨')
+    } catch {
+      toast('Não consegui montar o ZIP — baixe prompt, legenda e kit pelos botões ao lado.')
+    }
+  }
+  function downloadDraftKit(d) {
+    const mascot = ['lupi', 'faro', 'olivia'].includes(d.mascot) ? d.mascot : 'lupi'
+    for (const [href, name] of [
+      ['/studio-ref-layout.jpg', '1-layout-aprovado.jpg'],
+      [`/studio-mascote-${mascot}.jpg`, `2-mascote-${mascot}.jpg`],
+    ]) {
+      const a = document.createElement('a')
+      a.href = href
+      a.download = name
+      a.rel = 'noopener'
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+    }
+    toast('Kit baixado: anexe 1-layout e 2-mascote no Gemini, nessa ordem ✨')
+  }
+  // Foto comparável do conjunto aberto: o botão Salvar só vira Atualizar
+  // quando algo muda de verdade; sem mudança, mostra "Rascunho salvo".
+  function draftComparable(items) {
+    return JSON.stringify({
+      title: st.customTitle.trim() || suggestPreviewTitle(items),
+      subtitle: st.customSubtitle.trim(), footer: st.footerText.trim(),
+      theme: st.themeSel, criteria: st.criteria, mascot: st.mascot,
+      layout: st.layout, format: st.format,
+      art_date: baseDate(), art_time: artTime(),
+      prompt: st.geminiPrompt, caption: st.caption,
+      itemIds: st.selectedIds || items.map((r) => r.o.id),
+    })
+  }
+  const draftSnapshotOf = (d) => JSON.stringify({
+    title: d.title || '', subtitle: d.subtitle || '', footer: d.footer || '',
+    theme: d.theme || '', criteria: Array.isArray(d.criteria) ? d.criteria : [],
+    mascot: d.mascot || 'lupi', layout: d.layout || 'grade',
+    format: d.format || 'unico', art_date: d.art_date || '',
+    art_time: d.art_time || '', prompt: d.prompt || '', caption: d.caption || '',
+    itemIds: Array.isArray(d.items) ? d.items.map((i) => i.id).filter(Boolean) : [],
+  })
   function draftPayload(items) {
     return {
       title: st.customTitle.trim() || suggestPreviewTitle(items),
@@ -1443,6 +1586,8 @@ export function createInstagramStudio(ctx) {
     st.promptDirty = Boolean(d.prompt)
     st.caption = d.caption || ''
     st.captionDirty = Boolean(d.caption)
+    st.openDraftId = d.id
+    st.openDraftSnapshot = draftSnapshotOf(d)
     rerender()
     toast('Rascunho aberto no Estúdio 📝')
   }
@@ -1477,6 +1622,15 @@ export function createInstagramStudio(ctx) {
       catch { prompt('Copie o texto:', text || '') }
     }
     const findDraft = (id) => (st.drafts || []).find((d) => d.id === id)
+    // Sem remontar a tela: digitar já acende "Atualizar rascunho".
+    const refreshSaveDraftBtn = () => {
+      const btn = document.querySelector('#studio-save-draft')
+      if (!btn || st.savingDraft) return
+      if (!st.openDraftId) { btn.disabled = false; btn.textContent = '💾 Salvar rascunho'; return }
+      const dirty = draftComparable(currentItems()) !== st.openDraftSnapshot
+      btn.disabled = !dirty
+      btn.textContent = dirty ? '💾 Atualizar rascunho' : '✅ Rascunho salvo'
+    }
     document.querySelectorAll('[data-draft-open]').forEach((b) => {
       b.onclick = () => { const d = findDraft(b.dataset.draftOpen); if (d) openDraft(d) }
     })
@@ -1485,6 +1639,24 @@ export function createInstagramStudio(ctx) {
     })
     document.querySelectorAll('[data-draft-copy-caption]').forEach((b) => {
       b.onclick = () => { const d = findDraft(b.dataset.draftCopyCaption); if (d) copyDraftText(d.caption, 'Legenda do rascunho copiada') }
+    })
+    document.querySelectorAll('[data-draft-download-all]').forEach((b) => {
+      b.onclick = () => { const d = findDraft(b.dataset.draftDownloadAll); if (d) downloadDraftZip(d) }
+    })
+    document.querySelectorAll('[data-draft-download-prompt]').forEach((b) => {
+      b.onclick = () => {
+        const d = findDraft(b.dataset.draftDownloadPrompt)
+        if (d) { downloadText(`prompt-${slugify(d.theme)}-${d.art_date || baseDate()}-${slugify(d.mascot)}.txt`, d.prompt); toast('Prompt baixado em arquivo de texto ⬇️') }
+      }
+    })
+    document.querySelectorAll('[data-draft-download-caption]').forEach((b) => {
+      b.onclick = () => {
+        const d = findDraft(b.dataset.draftDownloadCaption)
+        if (d) { downloadText(`legenda-${slugify(d.theme)}-${d.art_date || baseDate()}-${slugify(d.mascot)}.txt`, d.caption); toast('Legenda baixada em arquivo de texto ⬇️') }
+      }
+    })
+    document.querySelectorAll('[data-draft-download-kit]').forEach((b) => {
+      b.onclick = () => { const d = findDraft(b.dataset.draftDownloadKit); if (d) downloadDraftKit(d) }
     })
     document.querySelectorAll('[data-draft-posted]').forEach((b) => {
       b.onclick = async () => {
@@ -1510,6 +1682,7 @@ export function createInstagramStudio(ctx) {
         const { error } = await sb.from('studio_drafts').delete().eq('id', d.id)
         if (error) { toast('Não consegui excluir o rascunho.'); return }
         st.drafts = st.drafts.filter((x) => x.id !== d.id)
+        if (st.openDraftId === d.id) { st.openDraftId = null; st.openDraftSnapshot = '' }
         rerender()
         toast('Rascunho excluído')
       }
@@ -1523,13 +1696,25 @@ export function createInstagramStudio(ctx) {
       st.savingDraft = true
       saveDraft.disabled = true
       saveDraft.textContent = 'Salvando…'
-      const { data, error } = await sb.from('studio_drafts')
-        .insert(draftPayload(currentItems())).select().single()
+      const payload = draftPayload(currentItems())
+      const updating = Boolean(st.openDraftId)
+      if (updating) {
+        const current = findDraft(st.openDraftId)
+        if (current?.status) payload.status = current.status
+      }
+      const query = updating
+        ? sb.from('studio_drafts').update(payload).eq('id', st.openDraftId)
+        : sb.from('studio_drafts').insert(payload)
+      const { data, error } = await query.select().single()
       st.savingDraft = false
       if (error) { toast('Não consegui salvar o rascunho.'); rerender(); return }
-      st.drafts = [data, ...(st.drafts || [])]
+      st.drafts = updating
+        ? (st.drafts || []).map((x) => (x.id === data.id ? data : x))
+        : [data, ...(st.drafts || [])]
+      st.openDraftId = data.id
+      st.openDraftSnapshot = draftSnapshotOf(data)
       rerender()
-      toast('Rascunho salvo 📝 Acesse de qualquer aparelho logado como admin.')
+      toast(updating ? 'Rascunho atualizado 📝' : 'Rascunho salvo 📝 Acesse de qualquer aparelho logado como admin.')
     }
     fitAllAutoGrow()
     requestAnimationFrame(fitAllAutoGrow)
@@ -1580,6 +1765,7 @@ export function createInstagramStudio(ctx) {
           const cap = document.querySelector('#studio-caption')
           if (cap) { st.caption = top14Caption(items); cap.value = st.caption }
         }
+        refreshSaveDraftBtn()
         }, 250)
       }
     }
@@ -1626,7 +1812,7 @@ export function createInstagramStudio(ctx) {
       }
     })
     const promptTa = document.querySelector('#studio-gemini-prompt')
-    if (promptTa) promptTa.oninput = () => { st.geminiPrompt = promptTa.value; st.promptDirty = true }
+    if (promptTa) promptTa.oninput = () => { st.geminiPrompt = promptTa.value; st.promptDirty = true; refreshSaveDraftBtn() }
     const kitBtn = document.querySelector('#studio-download-kit')
     if (kitBtn) kitBtn.onclick = () => {
       // Download direto por âncora same-origin, sem fetch/blob/espera:
@@ -1692,7 +1878,7 @@ export function createInstagramStudio(ctx) {
     if (copyShort) copyShort.onclick = () =>
       copyText(document.querySelector('#studio-short-prompt')?.value || '', 'Prompt curto copiado')
     const caption = document.querySelector('#studio-caption')
-    if (caption) caption.oninput = () => { st.caption = caption.value; st.captionDirty = true }
+    if (caption) caption.oninput = () => { st.caption = caption.value; st.captionDirty = true; refreshSaveDraftBtn() }
     const regen = document.querySelector('#studio-regen-caption')
     if (regen) regen.onclick = () => { st.captionDirty = false; rerender() }
     const copyCaption = document.querySelector('#studio-copy-caption')

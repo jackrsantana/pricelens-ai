@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-rascunho-baixar-zip-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T06:20:00-03:00',
+    when: '23/12 · 06:20',
+    icon: '⬇️',
+    title: 'Estúdio: baixar rascunho completo em ZIP, sem abrir',
+    desc: 'Cada rascunho salvo ganhou Baixar tudo (.zip) direto da lista, com nome sugestivo por categoria, data e mascote (ex.: pricelens-hortifruti-2026-12-23-faro.zip). Dentro vão 1-layout-aprovado.jpg, 2-mascote, 3-prompt.txt e 4-legenda.txt, numerados na ordem de anexar no Gemini. Também dá para baixar prompt e legenda separados em .txt e o kit de referências. Ao abrir um rascunho já salvo, o botão mostra Rascunho salvo e só vira Atualizar rascunho quando algo muda.',
+  },
+  {
     id: 'estudio-rascunhos-salvos-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T09:03:00-03:00',
