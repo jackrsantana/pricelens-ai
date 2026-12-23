@@ -1159,6 +1159,12 @@ button.kpi .num{font-size:clamp(1.25rem,4.5vw,1.75rem)}
 .studio-card b{display:block;line-height:1.3}
 .studio-card .price{font-size:1.25rem;font-weight:900;color:var(--yellow)}
 .studio-card .rival{display:block;font-size:.8rem;color:var(--muted);margin-top:8px;padding-top:6px;border-top:1px dashed #4a3a08;line-height:1.4}
+.studio-draft{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px;
+  border:1px solid var(--line);border-radius:14px;margin:8px 0;background:#101010}
+.studio-draft.posted{opacity:.72}
+.studio-draft .grow{flex:1 1 220px;min-width:0}
+.studio-draft .rival{display:block;font-size:.8rem;color:var(--muted);margin-top:2px}
+.studio-draft .community-actions{flex:1 1 260px}
 .studio-clean details{border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-top:12px}
 .studio-clean summary{cursor:pointer;font-weight:800;color:var(--yellow)}
 

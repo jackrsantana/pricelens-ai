@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-rascunhos-salvos-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T09:03:00-03:00',
+    when: '23/12 · 09:03',
+    icon: '📝',
+    title: 'Estúdio: rascunhos salvos na sua conta de admin',
+    desc: 'O Estúdio ganhou Rascunhos salvos: monte o conjunto e toque em Salvar rascunho para guardar tema, mascote, título, subtítulo, rodapé, prompt, legenda e itens na sua conta. A lista fica no topo do Estúdio, acessível de qualquer aparelho logado como admin, com Abrir, Copiar prompt, Copiar legenda, Marcar postado e Excluir. Os três conjuntos de 23/12 (Lupi ceia, Faro hortifruti e Olívia carnes e vinho) já estão lá dentro.',
+  },
+  {
     id: 'regioes-seletor-cidade-2026-12-23',
     audience: 'todos',
     at: '2026-12-23T06:05:00-03:00',

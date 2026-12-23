@@ -7,6 +7,20 @@ Quem subir código atualiza este arquivo no mesmo push.
   principal), reconciliada sobre a main 378cc901 [pessoal] da reserva
   (13 commits de 22/12 à noite preservados), sem reverter nada.
 - **Quando:** 2026-12-23 de manhã
+- **O que mudou (rascunhos do Estúdio):** pedido de Jackson por voz:
+  acessar os conjuntos direto pelo site sem depender do Muse.
+  Tabela studio_drafts no Supabase (migração
+  supabase/studio-drafts.sql APLICADA, RLS só admin) com tema/
+  critérios, mascote, título, subtítulo, rodapé, prompt, legenda,
+  itens, data/horário e status rascunho/postado. Estúdio: card
+  Rascunhos salvos no topo (Abrir, Copiar prompt/legenda direto da
+  lista, Marcar postado/voltar, Excluir) + botão Salvar rascunho
+  junto do Copiar prompt. Os 3 conjuntos de 23/12 (Lupi ceia,
+  Faro hortifruti, Olívia carnes e vinho) já semeados na tabela.
+  Changelog admin. Arquivos: src/instagram-studio.js, src/main.js,
+  src/style.css, src/changelog.js, supabase/studio-drafts.sql,
+  supabase/schema.sql, STATUS.md. Build ok; conferência visual
+  logada/mobile com Jackson.
 - **O que mudou (regiões/cidades):** expansão Rio Paranaíba/Matutina
   preparada sem inventar oferta: seletor de cidade quase central na
   landing e no Dashboard (e nas telas Ofertas/Comparativo/Folhetos/

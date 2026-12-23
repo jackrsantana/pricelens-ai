@@ -778,6 +778,7 @@ function ensureStudio() {
       getOffers: () => regionOffers(), getMarkets: () => regionMarkets(), marketName, money, esc,
       todayISO, fmtDate, isValid, normalizeValidity, addDays: (n) => addDays(n),
       groups, categoryOf, discountPct, priceVerdict, ghostOfferScore, toast,
+      getSb: () => sb, isAdmin,
       render: () => render(),
     })
     if (view === 'estudio') render()

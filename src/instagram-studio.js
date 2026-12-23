@@ -41,6 +41,9 @@ export function createInstagramStudio(ctx) {
     selectedIds: null, // null = padrão (primeiros candidatos); depois, checkboxes
     customRef: (() => { try { return JSON.parse(localStorage.getItem('pricelens-studio-custom-ref') || 'null') } catch { return null } })(), // {name,dataUrl} layout anexado por Jack
     suggestIdx: {}, // contador isolado por campo do "Sugerir texto"
+    drafts: null, // null = ainda não carregou do Supabase
+    draftsError: '',
+    savingDraft: false,
   }
   const mascotName = () => ({ faro: 'Faro', olivia: 'Olívia' }[st.mascot] || 'Lupi')
   const baseDate = () => st.customDate || addDays(st.baseOffset)
@@ -1241,6 +1244,12 @@ export function createInstagramStudio(ctx) {
       <span class="small muted">@pricelens.ai · São Gotardo/MG · só admin · o prompt sai daqui, quem gera a arte é o Gemini</span></div>
       <span class="ai-badge">conteúdo assistido por IA</span>
     </div>
+    <div class="card" style="margin-bottom:14px">
+      <h3 style="margin-top:0">📝 Rascunhos salvos</h3>
+      <p class="small muted" style="margin-top:0">Conjuntos guardados na sua conta de admin: abra de qualquer aparelho,
+        copie prompt e legenda direto da lista e marque como postado depois de publicar no Instagram.</p>
+      ${draftsHTML()}
+    </div>
     <div class="studio-clean">
       <section>
         <div class="card">
@@ -1339,6 +1348,7 @@ export function createInstagramStudio(ctx) {
           <textarea id="studio-gemini-prompt" rows="14">${esc(st.geminiPrompt)}</textarea>
           <div class="community-actions" style="margin-top:10px">
             <button class="btn narrow" id="studio-copy-prompt">Copiar prompt</button>
+            <button class="btn narrow" id="studio-save-draft" ${st.savingDraft ? 'disabled' : ''}>${st.savingDraft ? 'Salvando…' : '💾 Salvar rascunho'}</button>
             <button class="btn ghost narrow" id="studio-download-kit">⬇️ Kit de referências</button>
             <button class="btn ghost narrow" id="studio-regen-prompt">Regerar</button>
           </div>
@@ -1356,6 +1366,85 @@ export function createInstagramStudio(ctx) {
         </div>
       </section>
     </div>`
+  }
+
+  // ---------- rascunhos salvos (Supabase, só admin) ----------
+  // Jackson pediu em 23/12: acessar os conjuntos direto pelo site, de
+  // qualquer aparelho logado como admin, sem depender do Muse.
+  const MASCOT_LABEL = { lupi: '🔎 Lupi', faro: '🦊 Faro', olivia: '🦉 Olívia' }
+  async function loadDrafts() {
+    const sb = ctx.getSb?.()
+    if (!sb || !ctx.isAdmin?.()) { st.drafts = []; return }
+    const { data, error } = await sb.from('studio_drafts')
+      .select('*').order('created_at', { ascending: false }).limit(100)
+    if (error) { st.drafts = []; st.draftsError = error.message; return }
+    st.drafts = data || []
+    st.draftsError = ''
+  }
+  function draftsHTML() {
+    if (st.drafts === null) return '<p class="small muted">Carregando rascunhos salvos…</p>'
+    if (st.draftsError) return `<p class="small muted">Não consegui carregar os rascunhos (${esc(st.draftsError)}).
+      <button type="button" class="btn ghost narrow" id="studio-drafts-retry">Tentar de novo</button></p>`
+    if (!st.drafts.length) return '<p class="small muted">Nenhum rascunho salvo ainda. Monte o conjunto e toque em “💾 Salvar rascunho”.</p>'
+    return st.drafts.map((d) => `
+      <div class="studio-draft ${d.status === 'postado' ? 'posted' : ''}">
+        <div class="grow">
+          <b>${esc(d.title || d.theme || 'Sem título')}</b>
+          <span class="badge ${d.status === 'postado' ? 'ok' : 'warn'}">${d.status === 'postado' ? '✅ postado' : '📝 rascunho'}</span>
+          <span class="rival">${esc(MASCOT_LABEL[d.mascot] || d.mascot)} · ${esc(d.theme || 'sem tema')}${d.art_date ? ` · ${fmtDate(d.art_date)}${d.art_time ? ` às ${esc(d.art_time)}` : ''}` : ''}${Array.isArray(d.items) && d.items.length ? ` · ${d.items.length} itens` : ''}</span>
+        </div>
+        <div class="community-actions">
+          <button type="button" class="btn narrow" data-draft-open="${d.id}">Abrir</button>
+          <button type="button" class="btn ghost narrow" data-draft-copy-prompt="${d.id}">Copiar prompt</button>
+          <button type="button" class="btn ghost narrow" data-draft-copy-caption="${d.id}">Copiar legenda</button>
+          <button type="button" class="btn ghost narrow" data-draft-posted="${d.id}">${d.status === 'postado' ? 'Voltar a rascunho' : 'Marcar postado'}</button>
+          <button type="button" class="btn ghost narrow" data-draft-delete="${d.id}">Excluir</button>
+        </div>
+      </div>`).join('')
+  }
+  function draftPayload(items) {
+    return {
+      title: st.customTitle.trim() || suggestPreviewTitle(items),
+      subtitle: st.customSubtitle.trim(),
+      footer: st.footerText.trim(),
+      theme: st.themeSel,
+      criteria: st.criteria,
+      mascot: st.mascot,
+      layout: st.layout,
+      format: st.format,
+      art_date: baseDate(),
+      art_time: artTime(),
+      prompt: document.querySelector('#studio-gemini-prompt')?.value || st.geminiPrompt,
+      caption: document.querySelector('#studio-caption')?.value || st.caption,
+      items: items.map((r) => ({
+        id: r.o.id, product: r.o.product, brand: r.o.brand || '', qty: r.o.qty,
+        unit: r.o.unit, price: r.o.price, oldPrice: r.o.oldPrice || null,
+        market: marketName(r.o.marketId), validUntil: r.valid || '',
+        condition: r.condition || '', alert: r.alert || '',
+      })),
+      status: 'rascunho',
+      updated_at: new Date().toISOString(),
+    }
+  }
+  function openDraft(d) {
+    st.themeSel = THEME_CATEGORIES.includes(d.theme) ? d.theme : st.themeSel
+    st.criteria = Array.isArray(d.criteria) ? d.criteria : []
+    st.mascot = ['lupi', 'faro', 'olivia'].includes(d.mascot) ? d.mascot : 'lupi'
+    st.layout = d.layout || 'grade'
+    st.format = d.format || 'unico'
+    st.customTitle = d.title || ''
+    st.customSubtitle = d.subtitle || ''
+    st.footerText = d.footer || ''
+    st.customDate = d.art_date || ''
+    st.customTime = d.art_time || ''
+    st.selectedIds = Array.isArray(d.items) && d.items.length
+      ? d.items.map((i) => i.id).filter(Boolean) : null
+    st.geminiPrompt = d.prompt || ''
+    st.promptDirty = Boolean(d.prompt)
+    st.caption = d.caption || ''
+    st.captionDirty = Boolean(d.caption)
+    rerender()
+    toast('Rascunho aberto no Estúdio 📝')
   }
 
   const rerender = () => {
@@ -1382,6 +1471,66 @@ export function createInstagramStudio(ctx) {
     document.querySelectorAll('.studio-field textarea.auto-grow').forEach(fitAutoGrow)
 
   function bind() {
+    if (st.drafts === null) loadDrafts().then(() => rerender())
+    const copyDraftText = async (text, okMsg) => {
+      try { await navigator.clipboard.writeText(text || ''); toast(okMsg) }
+      catch { prompt('Copie o texto:', text || '') }
+    }
+    const findDraft = (id) => (st.drafts || []).find((d) => d.id === id)
+    document.querySelectorAll('[data-draft-open]').forEach((b) => {
+      b.onclick = () => { const d = findDraft(b.dataset.draftOpen); if (d) openDraft(d) }
+    })
+    document.querySelectorAll('[data-draft-copy-prompt]').forEach((b) => {
+      b.onclick = () => { const d = findDraft(b.dataset.draftCopyPrompt); if (d) copyDraftText(d.prompt, 'Prompt do rascunho copiado ✨') }
+    })
+    document.querySelectorAll('[data-draft-copy-caption]').forEach((b) => {
+      b.onclick = () => { const d = findDraft(b.dataset.draftCopyCaption); if (d) copyDraftText(d.caption, 'Legenda do rascunho copiada') }
+    })
+    document.querySelectorAll('[data-draft-posted]').forEach((b) => {
+      b.onclick = async () => {
+        const d = findDraft(b.dataset.draftPosted)
+        const sb = ctx.getSb?.()
+        if (!d || !sb) return
+        const next = d.status === 'postado' ? 'rascunho' : 'postado'
+        const { error } = await sb.from('studio_drafts')
+          .update({ status: next, posted_at: next === 'postado' ? new Date().toISOString() : null,
+            updated_at: new Date().toISOString() }).eq('id', d.id)
+        if (error) { toast('Não consegui atualizar o rascunho.'); return }
+        d.status = next
+        rerender()
+        toast(next === 'postado' ? 'Marcado como postado ✅' : 'Voltou para rascunho 📝')
+      }
+    })
+    document.querySelectorAll('[data-draft-delete]').forEach((b) => {
+      b.onclick = async () => {
+        const d = findDraft(b.dataset.draftDelete)
+        const sb = ctx.getSb?.()
+        if (!d || !sb) return
+        if (!confirm(`Excluir o rascunho “${d.title || d.theme}”?`)) return
+        const { error } = await sb.from('studio_drafts').delete().eq('id', d.id)
+        if (error) { toast('Não consegui excluir o rascunho.'); return }
+        st.drafts = st.drafts.filter((x) => x.id !== d.id)
+        rerender()
+        toast('Rascunho excluído')
+      }
+    })
+    const retryDrafts = document.querySelector('#studio-drafts-retry')
+    if (retryDrafts) retryDrafts.onclick = () => { st.drafts = null; rerender() }
+    const saveDraft = document.querySelector('#studio-save-draft')
+    if (saveDraft) saveDraft.onclick = async () => {
+      const sb = ctx.getSb?.()
+      if (!sb || !ctx.isAdmin?.()) { toast('Entre como admin para salvar rascunho.'); return }
+      st.savingDraft = true
+      saveDraft.disabled = true
+      saveDraft.textContent = 'Salvando…'
+      const { data, error } = await sb.from('studio_drafts')
+        .insert(draftPayload(currentItems())).select().single()
+      st.savingDraft = false
+      if (error) { toast('Não consegui salvar o rascunho.'); rerender(); return }
+      st.drafts = [data, ...(st.drafts || [])]
+      rerender()
+      toast('Rascunho salvo 📝 Acesse de qualquer aparelho logado como admin.')
+    }
     fitAllAutoGrow()
     requestAnimationFrame(fitAllAutoGrow)
     document.querySelectorAll('[data-studio-mascot]').forEach((b) => {
