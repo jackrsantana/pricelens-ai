@@ -416,7 +416,9 @@ const LOADING_MIN_MS = () => 0 // sem espera artificial: overlay só enquanto h�
 // olho vivo) confere histórico e veredito. Animação e frase combinam com o papel.
 // Biblioteca de animações dos mascotes (public/anim/): vídeo curto em loop
 // fluido por contexto; com prefers-reduced-motion vira o poster estático.
+const ANIM_VERSION = { 'lupi-ampliando': 'lupi-ampliando-v2' } // asset trocado = nome novo: /anim tem cache imutavel
 function mascotAnim(name, cls = '', eager = false) {
+  name = ANIM_VERSION[name] || name
   // Moldura fixa: borda da paleta, cantos arredondados, aspect-ratio,
   // overflow hidden e safe-padding; mídia em contain, nunca cortada.
   if (reducedMotion()) return `<span class="mascot-frame ${cls}"><img src="/anim/${name}.jpg" alt="" loading="lazy" decoding="async"></span>`
@@ -424,7 +426,7 @@ function mascotAnim(name, cls = '', eager = false) {
   // preload="none" o autoplay não carregava e o mascote ficava estático
   // no poster (relato de Jackson em 21/12). Fora da abertura, preload="none"
   // + IntersectionObserver economiza CPU/bateria.
-  return `<span class="mascot-frame ${cls}"><video class="mascot-video" src="/anim/${name}.mp4" poster="/anim/${name}.jpg" autoplay muted loop playsinline preload="${eager ? 'metadata' : 'none'}"${eager ? ' data-eager-play="1"' : ''} aria-hidden="true"></video></span>`
+  return `<span class="mascot-frame ${cls}"><video class="mascot-video" src="/anim/${name}.mp4" poster="/anim/${name}.jpg" muted loop playsinline preload="none"${eager ? ' data-eager-play="1"' : ''} aria-hidden="true"></video></span>`
 }
 function playEagerMascots(root = document) {
   root.querySelectorAll('video[data-eager-play]').forEach((v) => {
@@ -4671,7 +4673,7 @@ function render() {
       // vídeo do mascote a cada render do boot.
       if (!$('#app .boot-splash')) {
         $('#app').innerHTML = `<div class="boot-splash" role="status" aria-label="Carregando o PriceLens.AI">
-          ${mascotAnim('lupi-ampliando', 'boot-anim', true)}
+          <span class="mascot-frame boot-anim"><img src="/anim/lupi-ampliando-v2.jpg" alt="" decoding="async"></span>
           <b>PriceLens.AI</b>
           <p>Lupi está ampliando os preços na lupa pra você…</p>
           <div class="loading-bar boot-bar" aria-hidden="true"><div></div></div>
@@ -4729,11 +4731,12 @@ function setupVideoVisibility() {
     }, 6000)
   })
   if (videoObserver) videoObserver.disconnect()
-  const videos = document.querySelectorAll('video[autoplay]')
+  const videos = document.querySelectorAll('video.mascot-video')
   if (!videos.length || !('IntersectionObserver' in window)) return
   videoObserver = new IntersectionObserver((entries) => {
+    let playing = [...document.querySelectorAll('video.mascot-video')].filter((v) => !v.paused).length
     for (const e of entries) {
-      if (e.isIntersecting) e.target.play?.().catch(() => {})
+      if (e.isIntersecting && playing < 2) { e.target.play?.().catch(() => {}); playing++ }
       else e.target.pause?.()
     }
   }, { threshold: 0.15 })

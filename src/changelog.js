@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'splash-lupi-inteiro-sem-travar-2026-12-22',
+    audience: 'todos',
+    at: '2026-12-22T22:10:00-03:00',
+    when: '22/12 · 22:10',
+    icon: '🔎',
+    title: 'Abertura leve e Lupi inteiro',
+    desc: 'A tela de abertura agora mostra o Lupi inteiro, com respiro, sem decodificar vídeo enquanto o app carrega, e as animações dos mascotes tocam no máximo duas por vez. Corrigido o cache que servia a animação antiga cortada mesmo depois da troca do arquivo.',
+  },
+  {
     id: 'estudio-titulo-mascote-prompt-2026-12-22',
     audience: 'admin',
     at: '2026-12-22T21:05:00-03:00',

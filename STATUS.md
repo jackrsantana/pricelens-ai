@@ -9,7 +9,8 @@ Quem subir código atualiza este arquivo no mesmo push.
   deploy 2eec424, reconciliada sobre a main 2eec424 [pessoal] (que já
   trazia acabamento mobile + correção da animação do Lupi), sem
   reverter nada disso.
-- **Quando:** 2026-12-22 à noite
+- **Quando:** 2026-12-22 à noite (correção splash/cache sobre 35bda63)
+- **O que mudou (splash):** causa do Lupi cortado na foto de Jackson era cache: /anim tinha Cache-Control imutável de 1 ano + SW cache-first e o vídeo reencodado manteve o mesmo nome, então o navegador servia o asset antigo com zoom para sempre. Correção: asset versionado lupi-ampliando-v2 (b64 novo), splash só com poster estático inteiro sem decodificar vídeo no boot, vídeos de mascote sem autoplay (observer toca no máximo 2 visíveis), SW rede-primeiro em /anim e header /anim max-age=86400 must-revalidate. Regra: trocar asset de mascote exige nome novo.
 - **O que mudou (última correção):** 1) Título/subtítulo/rodapé com
   altura automática (auto-grow ao digitar/sugerir/trocar categoria,
   mínimo de 3 linhas, sem rolagem interna nem corte vertical).

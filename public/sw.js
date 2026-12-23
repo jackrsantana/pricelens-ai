@@ -92,6 +92,15 @@ self.addEventListener('fetch', (e) => {
     return
   }
 
+  // Animacoes: rede primeiro. Asset de mascote ja foi trocado mantendo o
+  // nome e o cache-first servia o video antigo cortado para sempre.
+  if (url.origin === self.location.origin && url.pathname.startsWith('/anim/')) {
+    e.respondWith(fetch(request).then((r) => {
+      if (r.ok) { const copy = r.clone(); caches.open(SHELL).then((c) => c.put(request, copy)) }
+      return r
+    }).catch(async () => (await caches.match(request)) || new Response('', { status: 504 })))
+    return
+  }
   // Assets do próprio site: cache primeiro, atualiza em segundo plano.
   if (url.origin === self.location.origin && !url.pathname.startsWith('/api/')) {
     e.respondWith(
