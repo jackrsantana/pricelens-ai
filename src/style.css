@@ -1361,3 +1361,5 @@ th:first-child,td:first-child{min-width:130px}
   .region-head{order:3;margin-left:0}
   .region-head select{max-width:170px}
 }
+.studio-carousel-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px;border:1px solid var(--border,#333);border-radius:12px;margin-bottom:4px}
+.studio-carousel-bar .small{flex:1 1 220px;min-width:0}

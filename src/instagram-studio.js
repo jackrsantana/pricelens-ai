@@ -46,6 +46,8 @@ export function createInstagramStudio(ctx) {
     savingDraft: false,
     openDraftId: null, // rascunho aberto no editor (null = conjunto novo)
     openDraftSnapshot: '', // foto do rascunho aberto p/ detectar alteração
+    carouselIds: [], // rascunhos agrupados p/ carrossel, na ordem dos slides
+    carouselTouched: false, // Jackson mexeu na seleção (não pré-agrupar de novo)
   }
   const mascotName = () => ({ faro: 'Faro', olivia: 'Olívia' }[st.mascot] || 'Lupi')
   const baseDate = () => st.customDate || addDays(st.baseOffset)
@@ -1387,13 +1389,42 @@ export function createInstagramStudio(ctx) {
     if (error) { st.drafts = []; st.draftsError = error.message; return }
     st.drafts = data || []
     st.draftsError = ''
+    // Carrossel pronto: os conjuntos de hoje com os 3 mascotes já vêm
+    // agrupados na ordem Lupi -> Faro -> Olívia (pedido de Jackson em
+    // 23/12); se ele mexer na seleção, a escolha dele manda.
+    if (!st.carouselTouched) {
+      const today = todayISO()
+      const picked = []
+      for (const m of ['lupi', 'faro', 'olivia']) {
+        const d = st.drafts.find((x) => x.mascot === m &&
+          (x.art_date === today || String(x.created_at || '').slice(0, 10) === today))
+        if (d) picked.push(d.id)
+      }
+      if (picked.length >= 2) st.carouselIds = picked
+    }
   }
   function draftsHTML() {
     if (st.drafts === null) return '<p class="small muted">Carregando rascunhos salvos…</p>'
     if (st.draftsError) return `<p class="small muted">Não consegui carregar os rascunhos (${esc(st.draftsError)}).
       <button type="button" class="btn ghost narrow" id="studio-drafts-retry">Tentar de novo</button></p>`
     if (!st.drafts.length) return '<p class="small muted">Nenhum rascunho salvo ainda. Monte o conjunto e toque em “💾 Salvar rascunho”.</p>'
-    return st.drafts.map((d) => `
+    const sel = st.carouselIds.filter((id) => st.drafts.some((d) => d.id === id))
+    const selDrafts = sel.map((id) => st.drafts.find((d) => d.id === id))
+    const carouselBar = `
+      <div class="studio-carousel-bar">
+        <span class="small"><b>🎠 Carrossel:</b> ${sel.length
+          ? selDrafts.map((d, i) => `${i + 1}. ${esc(MASCOT_LABEL[d.mascot] || d.mascot)} ${esc(d.theme || '')}`).join(' → ')
+          : 'marque de 2 a 3 rascunhos abaixo, na ordem dos slides'}</span>
+        <button type="button" class="btn narrow" id="studio-carousel-download" ${sel.length < 2 ? 'disabled' : ''}>⬇️ Baixar carrossel (.zip)</button>
+        <button type="button" class="btn ghost narrow" id="studio-carousel-caption" ${sel.length < 2 ? 'disabled' : ''}>Copiar legenda do carrossel</button>
+        ${sel.length ? '<button type="button" class="btn ghost narrow" id="studio-carousel-clear">Limpar seleção</button>' : ''}
+      </div>
+      <p class="small muted" style="margin:4px 0 10px">Um ZIP só com os slides numerados na ordem, prompt de cada slide com numeração e “deslize”, referências e uma legenda única do carrossel. No Instagram, suba as artes geradas na mesma ordem: as bolinhas de paginação aparecem sozinhas.</p>`
+    return carouselBar + st.drafts.map((d) => `
+      <label class="check studio-check" style="margin:8px 0 0">
+        <input type="checkbox" data-draft-carousel="${d.id}" ${sel.includes(d.id) ? 'checked' : ''}>
+        🎠 Slide do carrossel${sel.includes(d.id) ? ` <b>(${sel.indexOf(d.id) + 1}/${sel.length})</b>` : ''}
+      </label>` + `
       <div class="studio-draft ${d.status === 'postado' ? 'posted' : ''}">
         <div class="grow">
           <b>${esc(d.title || d.theme || 'Sem título')}</b>
@@ -1524,6 +1555,79 @@ export function createInstagramStudio(ctx) {
       toast('ZIP baixado: anexe 1-layout e 2-mascote no Gemini, cole o 3-prompt e guarde a 4-legenda ✨')
     } catch {
       toast('Não consegui montar o ZIP — baixe prompt, legenda e kit pelos botões ao lado.')
+    }
+  }
+  // ---------- carrossel de rascunhos (pedido de Jackson em 23/12) ----------
+  // Agrupa 2-3 rascunhos salvos num ZIP único: slides numerados na ordem
+  // escolhida, cada um com layout + folha do mascote + prompt instruindo
+  // mesmo molde, numeração X/N e indicador de arrastar sem sobreposição,
+  // para as bolinhas nativas do Instagram fazerem sentido. Legenda única
+  // combinando os slides. Nome: categoria(s)-data-horário-carrossel.
+  const carouselDrafts = () => st.carouselIds
+    .map((id) => (st.drafts || []).find((d) => d.id === id)).filter(Boolean)
+  function carouselPrompt(d, i, n) {
+    const last = i === n - 1
+    return [
+      `CAROUSEL SLIDE ${i + 1} OF ${n} — generate ONLY this slide now, as one image of an Instagram carousel.`,
+      '- Same approved template, logo, palette, typography and card layout as the other slides of this carousel: the set must look like one single post when swiping.',
+      `- Page indicator: small "${i + 1}/${n}" in a discreet corner with clear margin, never overlapping title, mascot, cards, prices or footer.`,
+      last
+        ? '- This is the LAST slide: no swipe arrow; keep the footer/CTA inviting to check the full comparison on the site.'
+        : '- Swipe hint: small "deslize →" in Portuguese near the page indicator, with clear margin and no overlap with any element.',
+      '- Do NOT draw fake pagination dots: Instagram shows its own dots below the post.',
+      '',
+      d.prompt || '',
+    ].join('\n')
+  }
+  function carouselCaption(drafts) {
+    const hashtags = new Set()
+    const parts = drafts.map((d, i) => {
+      const lines = String(d.caption || '').split('\n').filter((line) => {
+        if (/^\s*#/.test(line)) { line.split(/\s+/).forEach((h) => h && hashtags.add(h)); return false }
+        return true
+      })
+      return `— ${i + 1}/${drafts.length} ${MASCOT_LABEL[d.mascot] || d.mascot} · ${d.theme || ''} —\n${lines.join('\n').trim()}`
+    })
+    return [`🎠 Deslize para o lado: ${drafts.length} conjuntos de ofertas num post só!`, '',
+      ...parts, '', [...hashtags].join(' ')].filter((x) => x !== undefined).join('\n').trim() + '\n'
+  }
+  const carouselZipName = (drafts) =>
+    `pricelens-${drafts.map((d) => slugify(d.theme)).join('-')}-${draftStamp(drafts[0])}-carrossel.zip`
+  async function downloadCarouselZip() {
+    const drafts = carouselDrafts()
+    if (drafts.length < 2) { toast('Marque de 2 a 3 rascunhos para o carrossel.'); return }
+    try {
+      const enc = new TextEncoder()
+      const layoutBytes = new Uint8Array(await (await fetch('/studio-ref-layout.jpg')).arrayBuffer())
+      const files = []
+      for (const [i, d] of drafts.entries()) {
+        const mascot = ['lupi', 'faro', 'olivia'].includes(d.mascot) ? d.mascot : 'lupi'
+        const dir = `slide-${i + 1}-${mascot}-${slugify(d.theme)}`
+        const mascotRes = await fetch(`/studio-mascote-${mascot}.jpg`)
+        if (!mascotRes.ok) throw new Error('mascote não encontrado')
+        files.push(
+          { name: `${dir}/1-layout-aprovado.jpg`, bytes: layoutBytes },
+          { name: `${dir}/2-mascote-${mascot}.jpg`, bytes: new Uint8Array(await mascotRes.arrayBuffer()) },
+          { name: `${dir}/3-prompt.txt`, bytes: enc.encode(carouselPrompt(d, i, drafts.length)) },
+        )
+      }
+      files.push(
+        { name: 'legenda-carrossel.txt', bytes: enc.encode(carouselCaption(drafts)) },
+        { name: 'leia-me.txt', bytes: enc.encode([
+          'Carrossel PriceLens.AI — como usar',
+          '',
+          ...drafts.map((d, i) => `Slide ${i + 1}/${drafts.length}: ${MASCOT_LABEL[d.mascot] || d.mascot} · ${d.theme || ''} — ${d.title || ''}`),
+          '',
+          '1) Para cada slide, anexe no Gemini 1-layout-aprovado.jpg e 2-mascote, nessa ordem, e cole o 3-prompt.txt da pasta do slide.',
+          '2) Confira cada arte: mesmo molde, numeração do slide e nenhum texto sobreposto.',
+          '3) No Instagram, crie um post em carrossel e selecione as artes geradas na ordem slide-1, slide-2, slide-3. As bolinhas de paginação aparecem sozinhas.',
+          '4) Cole a legenda-carrossel.txt como legenda única do post.',
+        ].join('\n')) },
+      )
+      downloadBlob(makeZip(files), carouselZipName(drafts))
+      toast('ZIP do carrossel baixado: gere cada slide no Gemini e poste na ordem 🎠')
+    } catch {
+      toast('Não consegui montar o ZIP do carrossel — tente de novo.')
     }
   }
   function downloadDraftKit(d) {
@@ -1700,11 +1804,34 @@ export function createInstagramStudio(ctx) {
         const { error } = await sb.from('studio_drafts').delete().eq('id', d.id)
         if (error) { toast('Não consegui excluir o rascunho.'); return }
         st.drafts = st.drafts.filter((x) => x.id !== d.id)
+        st.carouselIds = st.carouselIds.filter((x) => x !== d.id)
         if (st.openDraftId === d.id) { st.openDraftId = null; st.openDraftSnapshot = '' }
         rerender()
         toast('Rascunho excluído')
       }
     })
+    document.querySelectorAll('[data-draft-carousel]').forEach((box) => {
+      box.onchange = () => {
+        st.carouselTouched = true
+        const id = box.dataset.draftCarousel
+        if (box.checked) {
+          if (st.carouselIds.length >= 3) { toast('Carrossel com no máximo 3 slides por aqui.'); rerender(); return }
+          st.carouselIds = [...st.carouselIds, id]
+        } else {
+          st.carouselIds = st.carouselIds.filter((x) => x !== id)
+        }
+        rerender()
+      }
+    })
+    const carouselDownload = document.querySelector('#studio-carousel-download')
+    if (carouselDownload) carouselDownload.onclick = () => downloadCarouselZip()
+    const carouselCaptionBtn = document.querySelector('#studio-carousel-caption')
+    if (carouselCaptionBtn) carouselCaptionBtn.onclick = () =>
+      copyDraftText(carouselCaption(carouselDrafts()), 'Legenda única do carrossel copiada 🎠')
+    const carouselClear = document.querySelector('#studio-carousel-clear')
+    if (carouselClear) carouselClear.onclick = () => {
+      st.carouselTouched = true; st.carouselIds = []; rerender()
+    }
     const retryDrafts = document.querySelector('#studio-drafts-retry')
     if (retryDrafts) retryDrafts.onclick = () => { st.drafts = null; rerender() }
     const saveDraft = document.querySelector('#studio-save-draft')

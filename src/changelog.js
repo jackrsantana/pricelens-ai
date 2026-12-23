@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-carrossel-rascunhos-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T06:24:00-03:00',
+    when: '23/12 · 06:24',
+    icon: '🎠',
+    title: 'Estúdio: carrossel agrupando rascunhos salvos',
+    desc: 'Nos Rascunhos salvos, marque de 2 a 3 conjuntos na ordem dos slides e baixe um ZIP único do carrossel (nome por categorias, data e horário): pastas slide-1, slide-2 e slide-3 com layout, folha do mascote e prompt de cada slide pedindo mesmo molde, numeração 1/3, 2/3, 3/3 e “deslize →” sem sobreposição, mais legenda única combinando os três e leia-me. Os três conjuntos de hoje (Lupi ceia, Faro hortifruti e Olívia carnes e vinho) já vêm agrupados. No Instagram, suba as artes geradas na ordem dos slides: as bolinhas de paginação aparecem sozinhas.',
+  },
+  {
     id: 'estudio-rascunho-zip-horario-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T06:25:00-03:00',

@@ -7,6 +7,20 @@ Quem subir código atualiza este arquivo no mesmo push.
   principal), reconciliada sobre a main 378cc901 [pessoal] da reserva
   (13 commits de 22/12 à noite preservados), sem reverter nada.
 - **Quando:** 2026-12-23 de manhã
+- **O que mudou (carrossel de rascunhos):** Jackson quer postar os 3
+  mascotes/categorias em carrossel. Rascunhos salvos ganharam seleção
+  ordenada de 2-3 slides (checkbox por rascunho com posição X/N, barra
+  do carrossel com ordem, baixar e copiar legenda única, limpar) e ZIP
+  único pricelens-<categorias>-<data>-<HHhMM>-carrossel.zip com pastas
+  slide-N-<mascote>-<categoria>/ (1-layout, 2-mascote, 3-prompt com
+  instrução de mesmo molde, numeração X/N, "deslize →" exceto no
+  último, sem bolinhas falsas e sem sobreposição), legenda-carrossel.txt
+  combinando os slides (hashtags deduplicadas no fim) e leia-me.txt.
+  Os 3 conjuntos de hoje (Lupi/Faro/Olívia) já vêm pré-agrupados ao
+  carregar; mexer na seleção desliga o pré-agrupamento. Changelog
+  admin. Arquivos: src/instagram-studio.js, src/style.css,
+  src/changelog.js, STATUS.md. Build ok; teste visual/download com
+  Jackson.
 - **O que mudou (horário no ZIP):** Jackson pediu incluir o horário
   no nome do ZIP do rascunho (mais de uma postagem no mesmo dia):
   pricelens-<categoria>-<data>-<HHhMM>-<mascote>.zip, horário de
