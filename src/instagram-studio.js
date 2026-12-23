@@ -359,7 +359,10 @@ export function createInstagramStudio(ctx) {
     const base = baseDate()
     const byMarket = new Map()
     for (const o of r.g.offers) {
-      if (o.marketId === r.o.marketId || !(o.price > 0)) continue
+      // Comparativo NUNCA mostra rival mais barato (nem igual) que o
+      // destaque: se existe equivalente mais barato, o destaque está
+      // errado e normalizeHighlight troca antes de chegar aqui.
+      if (o.marketId === r.o.marketId || !(o.price > r.o.price)) continue
       if (String(o.condition ?? o.condicao ?? '').trim()) continue
       if (String(o.alert ?? o.alerta ?? '').trim()) continue
       const valid = normalizeValidity(o.validUntil, o.createdAt)
@@ -368,7 +371,7 @@ export function createInstagramStudio(ctx) {
       if (!cur || o.price < cur.price) byMarket.set(o.marketId, o)
     }
     return [...byMarket.values()].sort((a, b) => a.price - b.price).slice(0, 3)
-      .map((o) => ({ marketId: o.marketId, price: o.price }))
+      .map((o) => ({ marketId: o.marketId, price: o.price, o }))
   }
   const rivalLine = (r) => (r.rivals && r.rivals.length)
     ? [r.o, ...r.rivals].map((x) => `${marketName(x.marketId)} ${money(x.price)}`).join(' · ') +
@@ -402,6 +405,47 @@ export function createInstagramStudio(ctx) {
         rivals: rivalsOf({ o: r.o, g, condition: r.condition, alert: r.alert }),
         ageDays: r.o.createdAt ? Math.max(0, Math.floor((Date.now() - Date.parse(r.o.createdAt)) / 864e5)) : 99 }
     })
+  }
+  // Trava do destaque (bug 22/12: Lombo ABC R$ 17,98 em destaque com
+  // Camargos R$ 14,99 no comparativo): o card SEMPRE destaca o menor
+  // preço vigente do equivalente (produto+quantidade), sem condição/
+  // alerta, mesmo que o critério/filtro (desconto, só novas, tema) tenha
+  // escolhido outra oferta do grupo. Se houver equivalente mais barato,
+  // troca o destaque por ele e recalcula badge/why/rivais.
+  function cheapestEquivalent(r) {
+    if (!r.g) return null
+    const base = baseDate()
+    let best = null
+    for (const o of r.g.offers) {
+      if (!(o.price > 0)) continue
+      if (String(o.condition ?? o.condicao ?? '').trim()) continue
+      if (String(o.alert ?? o.alerta ?? '').trim()) continue
+      const valid = normalizeValidity(o.validUntil, o.createdAt)
+      if (valid && valid < base) continue
+      if (!best || o.price < best.price) best = o
+    }
+    return best
+  }
+  function normalizeHighlight(r) {
+    const best = cheapestEquivalent(r)
+    if (!best || best.id === r.o.id || !(best.price < r.o.price)) {
+      return { ...r, rivals: (r.rivals || []).filter((x) => x.price > r.o.price) }
+    }
+    const [swapped] = enrichRows([basicRow(best)])
+    const scored = scoreCriterion(swapped, 'batalha') || scoreCriterion(swapped, 'desconto') ||
+      scoreCriterion(swapped, 'preco') || {}
+    return { ...swapped, badge: scored.badge || r.badge || '', why: scored.why || r.why || '',
+      opp: r.opp, score: r.score, matched: r.matched, swappedFrom: r.o.id }
+  }
+  const normalizeItems = (items) => {
+    const seen = new Set(), out = []
+    for (const r of items) {
+      const n = normalizeHighlight(r)
+      const k = `${normTxt(n.o.product)}|${n.o.qty}${n.o.unit}`
+      if (seen.has(k)) continue
+      seen.add(k); out.push(n)
+    }
+    return out
   }
   function topPool() {
     const base = baseDate()
@@ -751,7 +795,7 @@ export function createInstagramStudio(ctx) {
     const items = active.length > 1
       ? selectCombined(pool, active, st.topCount)
       : sortItems(selectCriterion(pool, criterion, st.topCount))
-    return items.map((r) => ({ ...r, opp: opportunityScore(r) }))
+    return normalizeItems(items).map((r) => ({ ...r, opp: opportunityScore(r) }))
   }
   const criterionMeta = () => TOP_CRITERIA[st.resolvedCriterion || 'desconto'] || TOP_CRITERIA.desconto
   function top14Caption(items) {
@@ -798,9 +842,11 @@ export function createInstagramStudio(ctx) {
       .filter((r) => !r.alert && (!r.valid || r.valid >= base) && themeMatch(r) &&
         (!st.onlyNew || (r.o.createdAt && Date.now() - Date.parse(r.o.createdAt) < 72 * 3600e3))))
     const seen = new Set(), out = []
-    for (const r of pool.map((x) => ({ ...x, opp: opportunityScore(x) }))
+    for (const r of pool.map((x) => normalizeHighlight({ ...x, opp: opportunityScore(x) }))
       .sort((a, b) => (b.opp.total + Math.min(b.disc, 50)) - (a.opp.total + Math.min(a.disc, 50)))) {
-      const k = `${normTxt(r.o.product)}|${r.o.qty}${r.o.unit}|${r.o.marketId}`
+      // Um candidato por equivalente, e ele é o mais barato vigente:
+      // nunca duas ofertas do mesmo produto+quantidade disputando a arte.
+      const k = `${normTxt(r.o.product)}|${r.o.qty}${r.o.unit}`
       if (seen.has(k)) continue
       seen.add(k)
       const scored = scoreCriterion(r, 'batalha') || scoreCriterion(r, 'desconto') ||
@@ -813,7 +859,7 @@ export function createInstagramStudio(ctx) {
   const selectedItems = (cands) => {
     const ids = st.selectedIds === null
       ? new Set(cands.slice(0, 10).map((r) => r.o.id)) : new Set(st.selectedIds)
-    return cands.filter((r) => ids.has(r.o.id))
+    return normalizeItems(cands.filter((r) => ids.has(r.o.id)))
   }
   // Comparativo equivalente: mesmo produto+quantidade (grupo já validado)
   // em outro mercado vigente e sem condição/alerta. Sem match, oculta.

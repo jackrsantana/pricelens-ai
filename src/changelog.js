@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-destaque-mais-barato-2026-12-22',
+    audience: 'admin',
+    at: '2026-12-22T23:55:00-03:00',
+    when: '22/12 · 23:55',
+    icon: '⚔️',
+    title: 'Estúdio: destaque é sempre o mais barato do equivalente',
+    desc: 'Corrigido o card que destacava oferta mais cara que o comparativo (lombo ABC R$ 17,98 com Camargos R$ 14,99 na linhazinha): a seleção agora deduplica por produto+quantidade ficando com o menor preço vigente, o comparativo só mostra rivais mais caros e uma trava troca automaticamente o destaque se algum critério ou filtro escolher oferta que não é a mais barata do grupo.',
+  },
+  {
     id: 'boot-f5-vigia-relatorio-trava-duplicado-2026-12-22',
     audience: 'admin',
     at: '2026-12-22T23:45:00-03:00',
