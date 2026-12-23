@@ -2,6 +2,35 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Prompts do Estúdio sem contradição (23/12, sobre d2e433a):**
+  Jackson anexou layout aprovado + folha do Lupi no Gemini, gerou a
+  capa do carrossel de Natal e aprovou as melhorias. Causa dos
+  defeitos: prompt pedia template idêntico de 10 cards + checklist de
+  10 e, no fim, carrossel com capa de 3. Agora modos separados:
+  post único em grade (exatamente N cards, rodapé completo) OU
+  carrossel de uma seleção em blocos coláveis um por slide (capa 3
+  cards full-width empilhados com geometria própria, seguintes até
+  5, numeração contínua, indicador X/N e "deslize →" fora do
+  último; itens reservados listados com ordem de não desenhar).
+  Comparativo na arte sem frase de motivo duplicada e sem percentual
+  da economia (competia com badge do "De:"); legenda mantém %.
+  Rodapé curto "@pricelens.ai • tinyurl.com/pricelens-ai" na capa/
+  intermediárias, completo (beta/apoio, @+tinyurl, histórico desde
+  jan/2026, divulgação IA discreta) só no último slide/post único,
+  tinyurl nunca omitido. Sem pílula flutuante de IA (selo só na
+  imagem), anatomia única do card (medalha sem sobrepor imagem,
+  badge sempre no topo direito, "De:" riscado, sem vazio no meio),
+  produto genérico sem texto legível de embalagem, logo travada sem
+  redesenhar ícone (logo oficial existe em assets/logo.webp.b64 ->
+  /logo.webp; prompt manda usar verbatim se anexada isolada). Fila
+  de carrossel de categorias: cada rascunho nasce como slide único
+  em grade (rodapé curto/completo conforme posição); wrapper do ZIP
+  não duplica prompt novo e desfaz contradições de rascunho antigo.
+  Prompt curto idem (carrossel = só capa). Harness Node dos modos
+  (único, capa, meio, último, com/sem comparativo, condicionado)
+  ok; build ok. Arquivos: src/instagram-studio.js,
+  src/changelog.js, STATUS.md. Sem mexer em dados nem prompts/artes
+  já gerados. Próximo: Jackson testar prompt novo de Natal no Gemini.
 - **Atalho Google Analytics (23/12, sobre cf5346cd):** Jackson pediu
   botão de atalho só no painel administrador, sem duplicar
   estatísticas no PriceLens. Botão externo "Google Analytics ↗"

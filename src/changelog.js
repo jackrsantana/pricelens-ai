@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'prompts-estudio-carrossel-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T14:45:00-03:00',
+    when: '23/12 · 14:45',
+    icon: '🎠',
+    title: 'Prompts do Estúdio sem contradição: post único e carrossel separados',
+    desc: 'Depois do teste da capa de Natal no Gemini, o gerador de prompts foi corrigido: post único em grade e carrossel viraram modos separados. No carrossel, o prompt vem em blocos para colar um por slide — capa com as 3 melhores ofertas e geometria própria, páginas seguintes com até 5 cards e numeração contínua, indicador e “deslize →” onde cabe. O comparativo não duplica mais a frase de motivo nem mostra percentual competindo com o badge de desconto; capa e páginas do meio levam rodapé curto com @pricelens.ai e tinyurl sempre presentes, e o rodapé completo com a nota do histórico vai só no último slide ou no post único. Saiu a pílula flutuante de IA sobre o card (fica o selo na imagem), a anatomia do card é uma só em todos os slides, sem espaço vazio no meio, produto genérico sem texto de embalagem e logo travada sem redesenhar o ícone. Vale para prompts futuros; artes e prompts já gerados não mudam.',
+  },
+  {
     id: 'atalho-analytics-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T10:15:00-03:00',

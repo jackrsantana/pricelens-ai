@@ -441,11 +441,15 @@ export function createInstagramStudio(ctx) {
   // Comparativo rotulado e SÓ do rival (repetir o destaque na linhazinha
   // confundia a validade, que parecia do rival): validade do rival só
   // entra, rotulada, quando difere da validade do destaque.
-  const rivalLine = (r) => (r.rivals && r.rivals.length)
+  // Na ARTE, a linhazinha não leva o percentual da economia contra o
+  // rival: ele competia com o badge de desconto do "De:" (bases
+  // diferentes, ex.: -30% x 42% no mesmo card, 23/12). Fica o valor em
+  // R$, que é o que importa; o percentual segue só na legenda.
+  const rivalLine = (r, forArt = false) => (r.rivals && r.rivals.length)
     ? 'Comparativo (2º menor preço): ' + r.rivals.map((x) => `${marketName(x.marketId)} ${money(x.price)}` +
         (x.valid && x.valid !== r.valid ? ` (válido até ${fmtDate(x.valid)})` : '')).join(' · ') +
       (() => { const d = r.rivals[0].price - r.o.price
-        return d > 0 ? ` — economize ${money(d)} (${(d / r.rivals[0].price * 100).toFixed(0)}%)` : '' })() +
+        return d > 0 ? ` — economize ${money(d)}${forArt ? '' : ` (${(d / r.rivals[0].price * 100).toFixed(0)}%)`}` : '' })() +
       // Marca diferente entre 1º e 2º: destacar, para ninguém achar que
       // é o mesmo produto de marca igual (Jackson, 23/12).
       ((r.o.brand && r.rivals[0].brand &&
@@ -1111,20 +1115,44 @@ export function createInstagramStudio(ctx) {
     }
   }
 
+  // Plano do carrossel de UMA seleção (23/12): capa com as 3 melhores
+  // ofertas e geometria própria, páginas seguintes com até 5 cards,
+  // numeração contínua. Separado do post único em grade para o prompt
+  // nunca pedir 10 cards e capa de 3 ao mesmo tempo.
+  const FOOTER_SHORT = '@pricelens.ai • tinyurl.com/pricelens-ai'
+  function carouselPlan(n) {
+    if (n <= 3) return [{ start: 0, end: n, role: 'cover' }]
+    const plan = [{ start: 0, end: 3, role: 'cover' }]
+    for (let s = 3; s < n; s += 5) plan.push({ start: s, end: Math.min(n, s + 5), role: 'middle' })
+    plan[plan.length - 1].role = 'last'
+    return plan
+  }
+
   // Prompt curto estruturado (arte/Midjourney), do estado ativo da tela.
+  // No modo carrossel ele descreve SÓ a capa (3 cards); os demais itens
+  // ficam reservados para as páginas seguintes do prompt detalhado.
   function buildShortPrompt(items) {
     const title = st.customTitle.trim() || suggestPreviewTitle(items)
-    const offers = items.map((r, i) => {
+    const carousel = st.format === 'carrossel'
+    const plan = carouselPlan(items.length)
+    const drawn = carousel ? items.slice(0, 3) : items
+    const offers = drawn.map((r, i) => {
       const rival = rivalBest(r)
       return `${i + 1}. ${r.o.product} ${r.o.qty}${r.o.unit} — ${money(r.o.price)} at ${shortMarket(r.o.marketId)}` +
         (r.valid ? `, validity glued to highlighted market: valid until ${fmtDate(r.valid)}` : ', validity not specified in flyer, glued to highlighted market') +
-        (rival ? ` (separate labeled comparison at card bottom, SECOND lowest price only: ${rivalLine(r)})` : '')
+        (r.condition ? `, mandatory condition next to price verbatim: '${r.condition}'` : '') +
+        (rival ? ` (separate labeled comparison at card bottom, SECOND lowest price only, no saving percentage: ${rivalLine(r, true)})` : '')
     }).join('; ')
+    const reserved = carousel && items.length > 3
+      ? ` Items 4-${items.length} are RESERVED for the following slides, do NOT draw them on this cover.` : ''
     return `Dark charcoal, gold and orange promotional Instagram flyer for PriceLens.AI in Sao Gotardo MG, ` +
-      `fixed PriceLens.AI logo, 3D mascot ${(MASCOT_NAME[st.mascot] || 'Lupi').toUpperCase()} identical to the attached official character sheet front view (${MASCOT_IDENTITY[st.mascot] || MASCOT_IDENTITY.lupi}), never a generic robot, framed inside a clean bordered container with zero cropping, ` +
-      `${st.layout === 'pilha' ? 'STACK' : 'GRID'} layout, theme ${st.themeSel}, headline '${title}', ` +
-      `date/time '${fmtDate(baseDate())} ${artTime()}', crisp cards showing real prices, generous padding and line spacing inside every card so no text touches borders or other text, comparison between the TWO LOWEST prices of the same product+quantity ONLY as a small labeled 'Comparativo (2º menor preço):' line at the card bottom on its own row with breathing room, naming the rival market and, when brands differ, the different brands exactly as written, NO pill/badge repeating a rival market or price, NO 'Oferta ativa', 'Oferta válida' or 'Preço Exclusivo' text anywhere, footer on the dark band including this exact Portuguese line in smaller but fully readable type: '${HISTORY_NOTE}', ` +
-      `${st.customRef?.dataUrl ? 'diagramming inspired by the attached new layout reference, keeping PriceLens.AI logo, mascot and graphite/gold/orange palette, ' : ''}subtle AI-assisted badge, high legibility, no watermark clutter${st.format === 'carrossel' ? ', CAROUSEL format: cover slide plus slides with up to 5 cards each, same template on every slide' : ''}. All artwork text in Portuguese verbatim. Exact offers (never invent prices): ${offers || 'none selected'} --ar 4:5`
+      `locked PriceLens.AI logo copied exactly from the approved reference, never redraw its icon or letters, 3D mascot ${(MASCOT_NAME[st.mascot] || 'Lupi').toUpperCase()} identical to the attached official character sheet front view (${MASCOT_IDENTITY[st.mascot] || MASCOT_IDENTITY.lupi}), never a generic robot, whole with zero cropping, ` +
+      `${carousel ? `CAROUSEL COVER slide 1/${plan.length} with EXACTLY ${drawn.length} full-width horizontal cards stacked under the header, small '1/${plan.length}' indicator and 'deslize →' hint in a discreet corner` : `${st.layout === 'pilha' ? 'STACK' : 'GRID'} layout with exactly ${items.length} cards`}, theme ${st.themeSel}, headline '${title}', ` +
+      `date/time '${fmtDate(baseDate())} ${artTime()}', one identical card anatomy on every card: medal/number at the top left never overlapping the image, generic product image with NO readable packaging or brand text on the left with a small 'IA' badge at its top right corner, product name, brand-quantity, highlighted market + validity glued together, struck-through 'De:' price when one exists, large current price, orange discount badge always at the card top right corner, no empty gap in the middle of any card, generous padding so no text touches borders or other text, comparison between the TWO LOWEST prices of the same product+quantity ONLY as a small labeled 'Comparativo (2º menor preço):' line at the card bottom on its own row, never duplicated by a reason line and with no saving percentage, NO pill/badge repeating a rival market or price, NO floating 'conteúdo assistido por IA' pill, NO 'Oferta ativa', 'Oferta válida' or 'Preço Exclusivo' text anywhere, ` +
+      (carousel
+        ? `short footer on the dark band with exactly this Portuguese line, always present and readable: '${FOOTER_SHORT}', `
+        : `full footer on the dark band including '@pricelens.ai • tinyurl.com/pricelens-ai' and this exact Portuguese line in smaller but fully readable type: '${HISTORY_NOTE}', `) +
+      `${st.customRef?.dataUrl ? 'diagramming inspired by the attached new layout reference, keeping PriceLens.AI logo, mascot and graphite/gold/orange palette, ' : ''}high legibility, no watermark clutter. All artwork text in Portuguese verbatim.${reserved} Exact offers to draw (never invent prices): ${offers || 'none selected'} --ar 4:5`
   }
   const suggestPreviewTitle = (items) => titleOptions(items)[0] || `${st.themeSel.toUpperCase()}: ${items.length} OFERTAS`
 
@@ -1148,75 +1176,142 @@ export function createInstagramStudio(ctx) {
     faro: 'orange fox with cream belly and muzzle, round yellow magnifying-glass glasses, black shopping bag with orange discount tag. FORBIDDEN: hat, clothes, glasses of another color/shape or any new accessory',
     olivia: 'owl with navy-blue and cream feathers, orange bows on head and chest, navy-blue dress with white lace, brown crossbody bag, yellow magnifying glass on one wing and orange discount tag on the other. FORBIDDEN: graduation cap or any hat, crown, glasses, different clothes or any new accessory — she wears NOTHING on her head besides the orange bows',
   }
-  function buildGeminiPrompt(items) {
-    const meta = criterionMeta()
+  function buildGeminiPrompt(items, opts = {}) {
+    // Modo carrossel de uma seleção: um bloco de prompt por slide, para
+    // colar um de cada vez no Gemini. Cada bloco é autossuficiente e só
+    // pede os cards daquele slide (capa 3, seguintes até 5), sem a
+    // contradição antiga de "10 cards" + "capa com 3" no mesmo texto.
+    if (!opts.slide && st.format === 'carrossel') {
+      const plan = carouselPlan(items.length)
+      if (plan.length > 1) {
+        const blocks = plan.map((p, i) => [
+          `===== BLOCK ${i + 1} OF ${plan.length} — ${p.role === 'cover' ? 'COVER' : p.role === 'last' ? 'LAST SLIDE' : 'MIDDLE SLIDE'} (items ${p.start + 1}-${p.end} of ${items.length}) =====`,
+          buildGeminiPrompt(items, { slide: { ...p, index: i, total: plan.length } }),
+        ].join('\n'))
+        return [
+          `CAROUSEL PROMPT SET — ${plan.length} slides, ${items.length} offers in continuous order.`,
+          'Paste ONE block at a time in Gemini, always with attachment 1 (approved layout) and attachment 2 (mascot sheet) in this order, and generate one slide per block. Do NOT paste all blocks at once and do NOT merge slides into a single image.',
+          'Approve the cover first; for the following slides, keep the same identity, palette, typography and card anatomy as the approved cover.',
+          '',
+          blocks.join('\n\n'),
+        ].join('\n')
+      }
+      return buildGeminiPrompt(items, { slide: { ...plan[0], index: 0, total: 1 } })
+    }
     const criterion = st.resolvedCriterion || 'desconto'
     const n = items.length
-    const headline = generatedHeadline(items)
+    const slide = opts.slide || { role: 'single', index: 0, total: 1, start: 0, end: n }
+    const role = slide.role
+    const isCarousel = role !== 'single'
+    const isCover = role === 'cover'
+    const isLast = role === 'last' || (role === 'draft' && slide.index === slide.total - 1) ||
+      (isCover && slide.total === 1)
+    const drawn = items.slice(slide.start, slide.end)
+    const reserved = isCarousel && role !== 'draft' ? items.slice(slide.end) : []
     const title = st.customTitle.trim() || suggestPreviewTitle(items)
     const subtitle = st.customSubtitle.trim() || subtitleOptions(items)[0] || `${st.themeSel} conferido nos folhetos vigentes de São Gotardo`
-    const criteriaLabels = activeCriteria().map((c) => TOP_CRITERIA[c]?.label).filter(Boolean)
     const reference = st.referenceFormat.trim() ||
       'attached approved reference artwork: black background with golden glow, logo at the top left, giant golden 3D headline, subtitle band, dark cards with golden frames in 2 columns, gold/silver/bronze medals on the first 3, confetti only on the edges and footer on a dark band'
-    const footer = st.footerText.trim() || [
-      'Sistema em fase BETA • Apoie o projeto no link da bio e ajude a manter no ar',
-      '@pricelens.ai • tinyurl.com/pricelens-ai',
-      HISTORY_NOTE,
-      'Preços dos folhetos vigentes, confira a validade no site. Achou alguma oferta divergente? Reporte direto no site.',
-      'Conteúdo assistido por IA: imagens ilustrativas.',
-    ].join('\n')
+    // Rodapé por slide (23/12): capa e páginas intermediárias levam só
+    // "@pricelens.ai • tinyurl.com/pricelens-ai", sempre presente; o
+    // rodapé completo (beta/apoio, @ + tinyurl, nota do histórico e
+    // divulgação de IA discreta) vai no post único e no último slide.
+    const fullFooter = role === 'single' || isLast
+    let footerLines
+    if (!fullFooter) {
+      footerLines = [FOOTER_SHORT]
+    } else {
+      footerLines = (st.footerText.trim() || [
+        'Sistema em fase BETA • Apoie o projeto no link da bio e ajude a manter no ar',
+        FOOTER_SHORT,
+        HISTORY_NOTE,
+        'Preços dos folhetos vigentes, confira a validade no site. Achou alguma oferta divergente? Reporte direto no site.',
+        'Conteúdo assistido por IA: imagens ilustrativas.',
+      ].join('\n')).split('\n').map((l) => l.trim()).filter(Boolean)
+      if (!footerLines.some((l) => l.includes('tinyurl.com/pricelens-ai'))) footerLines.push(FOOTER_SHORT)
+      if (!footerLines.some((l) => l.includes('desde jan/2026'))) footerLines.push(HISTORY_NOTE)
+      if (!footerLines.some((l) => /assistido por IA/i.test(l))) footerLines.push('Conteúdo assistido por IA: imagens ilustrativas.')
+    }
     const stamp = `${fmtDate(baseDate())} às ${artTime()}`
     // Novos mercados/ofertas: só anuncia se houve inclusão recente de verdade.
     const recent = ctx.getOffers().filter((o) => isValid(o) && o.createdAt &&
       Date.now() - Date.parse(o.createdAt) < 72 * 3600e3)
     const recentMarkets = [...new Set(recent.map((o) => marketName(o.marketId)))]
-    const showBanner = st.promptNewBanner && recent.length > 0
+    const showBanner = st.promptNewBanner && recent.length > 0 &&
+      (role === 'single' || isCover || role === 'draft')
     // Frase do critério repetida em todos os cards (ex.: cesta) ocupava
     // espaço e quebrava o padrão: o porquê só entra no card quando é
     // diferente de item para item; repetido, fica fora da arte.
     const whyCount = {}
     for (const r of items) if (r.why) whyCount[r.why] = (whyCount[r.why] || 0) + 1
-    const itemLines = items.map((r, i) => {
-      const medal = i === 0 ? ' (gold medal)' : i === 1 ? ' (silver medal)' : i === 2 ? ' (bronze medal)' : ''
+    const itemLines = drawn.map((r, i) => {
+      const gi = slide.start + i
+      const medal = gi === 0 ? ' (gold medal)' : gi === 1 ? ' (silver medal)' : gi === 2 ? ' (bronze medal)' : ''
+      const rival = rivalLine(r, true)
       const bits = [
-        `${i + 1}${medal}. "${r.o.product}"`,
+        `${gi + 1}${medal}. "${r.o.product}"`,
         `brand-quantity text: "${[r.o.brand, `${r.o.qty}${r.o.unit}`].filter(Boolean).join(' · ')}"`,
-        `highlighted market + validity GLUED together in one line directly under the product name, right above/next to the large price (never below the comparison line): "${marketName(r.o.marketId)} · ${r.valid ? `válido até ${fmtDate(r.valid)}` : 'validade não especificada no folheto'}"${r.valid ? '' : ' (the flyer states no validity date — write exactly that, never invent a date and never omit it)'} — this validity belongs ONLY to the highlighted market`, 
+        `highlighted market + validity GLUED together in one line directly under the product name, right above/next to the large price (never below the comparison line): "${marketName(r.o.marketId)} · ${r.valid ? `válido até ${fmtDate(r.valid)}` : 'validade não especificada no folheto'}"${r.valid ? '' : ' (the flyer states no validity date — write exactly that, never invent a date and never omit it)'} — this validity belongs ONLY to the highlighted market`,
       ]
-      if (r.o.oldPrice > r.o.price) bits.push(`small struck-through "De: ${money(r.o.oldPrice)}" and large current price "${money(r.o.price)}", orange badge "-${Math.round(r.disc)}%"`)
+      if (r.o.oldPrice > r.o.price) bits.push(`small struck-through "De: ${money(r.o.oldPrice)}" (with a visible strikethrough line) and large current price "${money(r.o.price)}", orange discount badge "-${Math.round(r.disc)}%" always at the card top right corner`)
       else bits.push(`no previous price in the flyer: do NOT invent a "De:" price and do NOT create a discount badge; large current price "${money(r.o.price)}" in the same place and size as the other cards`)
       if (r.condition) bits.push(`MANDATORY CONDITION ON THE CARD, highlighted next to the price, verbatim in Portuguese: "${r.condition}" — this price is NOT a single-unit price; never show it without the condition`)
       if (r.alert) bits.push(`OBSERVATION FRAME ON THE CARD (small readable frame, never overlapping the price), verbatim in Portuguese: "📌 ${r.alert}" — do not invent weight/quantity the flyer does not state`)
-      // Sem badge/pill no card (23/12): o Gemini copiava o pill da
-      // referência e repetia mercado+preço do rival em destaque,
-      // confundindo com o preço principal. Único selo permitido é o
-      // desconto % quando há preço antigo; comparativo só na linhazinha
-      // rotulada no rodapé do card.
-      if (r.why && whyCount[r.why] === 1 && !r.why.startsWith('de R$')) bits.push(`small reason line (this card only), verbatim in Portuguese: "${r.why}"`)
-      if (rivalLine(r)) bits.push(`SEPARATE COMPARISON line at the very BOTTOM of the card, on its own row with clear breathing room above and below, visually separated from the highlighted market/validity/price block above it, much smaller but fully legible, overlapping nothing, verbatim in Portuguese: "${rivalLine(r)}" — it compares the TWO LOWEST prices of the same product+quantity (highlighted = 1st, this line = 2nd lowest from another market), is labeled "Comparativo (2º menor preço):", names ONLY the rival market and, when the brands differ, states the different brands exactly as written; any validity inside it belongs to that rival, never to the highlighted market`)
-      bits.push('illustrative product image with a small "IA" badge at the TOP RIGHT corner of the image, identical on every card')
+      // Comparativo sem duplicação (23/12): quando a linhazinha
+      // "Comparativo (2º menor preço):" já está no card, nenhuma frase
+      // de motivo repetindo a mesma comparação entra junto.
+      const whyDuplicatesRival = rival && /2º menor|mais barato|abaixo do 2º|menor preço entre/i.test(r.why || '')
+      if (r.why && whyCount[r.why] === 1 && !r.why.startsWith('de R$') && !whyDuplicatesRival) bits.push(`small reason line (this card only), verbatim in Portuguese: "${r.why}"`)
+      if (rival) bits.push(`SEPARATE COMPARISON line at the very BOTTOM of the card, on its own row with clear breathing room above and below, visually separated from the highlighted market/validity/price block above it, much smaller but fully legible, overlapping nothing, verbatim in Portuguese: "${rival}" — it compares the TWO LOWEST prices of the same product+quantity (highlighted = 1st, this line = 2nd lowest from another market), is labeled "Comparativo (2º menor preço):", names ONLY the rival market and, when the brands differ, states the different brands exactly as written, and carries NO saving percentage; any validity inside it belongs to that rival, never to the highlighted market`)
+      bits.push('generic illustrative product image with NO readable packaging, label or brand text (the brand is already written on the card), with a small "IA" badge at the TOP RIGHT corner of the image, identical on every card')
       return '- ' + bits.join(' · ')
     })
+    // Itens reservados: a seleção completa fica registrada no bloco da
+    // capa/página para continuidade, com ordem explícita de NÃO desenhar.
+    const reservedLines = reserved.map((r, i) =>
+      `- ${slide.end + i + 1}. "${r.o.product}" ${[r.o.brand, `${r.o.qty}${r.o.unit}`].filter(Boolean).join(' · ')} — ${money(r.o.price)} no ${marketName(r.o.marketId)} · ${r.valid ? `válido até ${fmtDate(r.valid)}` : 'validade não especificada no folheto'}${r.condition ? ` · condição: "${r.condition}"` : ''}`)
     const extras = []
-    if (criterion === 'cesta' && items.length) extras.push(`- Basket total summing the items: ${money(items.reduce((a, r) => a + r.o.price, 0))} (show this total prominently in the subtitle or in a band; any artwork text in Portuguese).`)
-    if (criterion === 'batalha' && items.length) extras.push(`- Total savings from choosing the right market: ${money(items.reduce((a, r) => a + r.saving, 0))} (show prominently; any artwork text in Portuguese).`)
+    if ((role === 'single' || role === 'last' || role === 'draft') && criterion === 'cesta' && items.length) extras.push(`- Basket total summing the items: ${money(items.reduce((a, r) => a + r.o.price, 0))} (show this total prominently in the subtitle or in a band; any artwork text in Portuguese).`)
+    if ((role === 'single' || role === 'last' || role === 'draft') && criterion === 'batalha' && items.length) extras.push(`- Total savings from choosing the right market: ${money(items.reduce((a, r) => a + r.saving, 0))} (show prominently; any artwork text in Portuguese).`)
     if (criterion === 'investigacao') extras.push('- Investigative tone, accusing no one: make clear the announced discount was not confirmed by PriceLens.AI price history (artwork text in Portuguese).')
     const mascotName = MASCOT_NAME[st.mascot] || 'Lupi'
     const mascotIdentity = MASCOT_IDENTITY[st.mascot] || MASCOT_IDENTITY.lupi
     const customRef = Boolean(st.customRef?.dataUrl)
+    const geometry = role === 'single' || role === 'draft'
+      ? `SINGLE POST geometry: header with logo, headline, subtitle band and mascot, then exactly ${drawn.length} cards in ${st.layout === 'pilha' ? 'STACK (1 column, stacked horizontal cards)' : 'GRID (2 columns)'}, then the footer band. Attachment 1 is the locked grid template for this mode.`
+      : isCover
+        ? `CAROUSEL COVER geometry (this slide only): header taking roughly the top quarter (logo top left, news badge when indicated, mascot whole at the top right, giant golden headline, subtitle band with date/time), then exactly ${drawn.length} full-width horizontal cards stacked one below the other filling the middle of the slide with even gaps, then the short footer band. Do NOT use the 2-column grid of attachment 1 on the cover and do NOT leave empty space between header, cards and footer.`
+        : `CAROUSEL ${role === 'last' ? 'LAST' : 'MIDDLE'} SLIDE geometry (this slide only): compact header (logo, smaller headline, subtitle with date/time, mascot whole), then exactly ${drawn.length} cards numbered continuously from ${slide.start + 1} to ${slide.end} in ${drawn.length > 3 ? 'GRID (2 columns, last card full width when the count is odd)' : 'full-width horizontal cards stacked'}, filling the middle with even gaps and no empty hole, then the ${fullFooter ? 'full footer/CTA band inviting to check the full comparison on the site' : 'short footer band'}.`
     return [
-      'TASK: generate the new edition of the PriceLens.AI flyer from the TWO attached images. All instructions are in English, but every text that appears IN THE ARTWORK must be in Portuguese, copied verbatim from the quoted strings.',
+      ...(isCarousel ? [
+        `CAROUSEL SLIDE ${slide.index + 1} OF ${slide.total} — generate ONLY this slide now, as one image of an Instagram carousel.`,
+        `- This slide draws EXACTLY ${drawn.length} offer card${drawn.length === 1 ? '' : 's'} (items ${slide.start + 1}-${slide.end} of ${items.length}), numbered continuously. Never draw offers from other slides on this image.`,
+        `- Page indicator: small "${slide.index + 1}/${slide.total}" in a discreet corner with clear margin, never overlapping title, mascot, cards, prices or footer.`,
+        isLast || slide.total === 1
+          ? '- This is the LAST slide: no swipe arrow; keep the full footer/CTA inviting to check the full comparison on the site.'
+          : '- Swipe hint: small "deslize →" in Portuguese near the page indicator, with clear margin and no overlap with any element.',
+        '- Do NOT draw fake pagination dots: Instagram shows its own dots below the post.',
+        '- Same identity, palette, typography and card anatomy as the other slides of this carousel: the set must look like one single post when swiping.',
+        '',
+      ] : []),
+      `TASK: generate ${isCarousel ? `slide ${slide.index + 1} of ${slide.total} of` : 'the new edition of'} the PriceLens.AI flyer from the TWO attached images. All instructions are in English, but every text that appears IN THE ARTWORK must be in Portuguese, copied verbatim from the quoted strings.`,
       customRef
-        ? `- ATTACHMENT 1 (NEW layout reference chosen by the owner${st.customRef.name ? `, file "${st.customRef.name}"` : ''}): adopt ONLY its diagramming/grid arrangement, spacing, texture feel and composition. Do NOT copy any text, price, product, brand or logo from it. Keep the current PriceLens.AI proposal: fixed logo, locked mascot identity, graphite/black + gold + orange/amber palette, dark cards with golden frames, medals and dark footer band. This is a layout evolution, not a redesign away from what PriceLens.AI already posts.`
-        : `- ATTACHMENT 1 (layout template): the approved previous artwork. It is the LOCKED TEMPLATE: same grid, proportions, positions, fonts, colors, medals and footer. Format reference: ${reference}.`,
+        ? `- ATTACHMENT 1 (NEW layout reference chosen by the owner${st.customRef.name ? `, file "${st.customRef.name}"` : ''}): adopt ONLY its diagramming/grid arrangement, spacing, texture feel and composition, within the slide geometry below. Do NOT copy any text, price, product, brand or logo from it. Keep the current PriceLens.AI proposal: fixed logo, locked mascot identity, graphite/black + gold + orange/amber palette, dark cards with golden frames, medals and dark footer band. This is a layout evolution, not a redesign away from what PriceLens.AI already posts.`
+        : isCarousel && role !== 'draft'
+          ? `- ATTACHMENT 1 (identity and style reference): the approved previous artwork. Copy its identity exactly (logo, palette, typography, card style, medals, footer band), but follow the slide geometry below for arranging this slide instead of copying its 2-column grid. Format reference: ${reference}.`
+          : `- ATTACHMENT 1 (layout template): the approved previous artwork. It is the LOCKED TEMPLATE: same grid, proportions, positions, fonts, colors, medals and footer. Format reference: ${reference}.`,
       `- ATTACHMENT 2 (mascot identity): the official ${mascotName} character sheet (front, sides and back). Use the FRONT VIEW as the exact character identity at the top.`,
       '',
-      customRef ? 'LAYOUT RULES — NEW DIAGRAMMING, SAME IDENTITY:' : 'LOCKED TEMPLATE — ONLY SWAP THE SLOTS:',
+      'SLIDE GEOMETRY (mandatory, this mode only):',
+      `- ${geometry}`,
+      '',
+      customRef ? 'LAYOUT RULES — NEW DIAGRAMMING, SAME IDENTITY:' : 'LOCKED IDENTITY — ONLY SWAP THE SLOTS:',
       customRef
         ? 'Follow attachment 1 diagramming for arranging headline, mascot and cards, while keeping every PriceLens.AI identity element below unchanged. Change ONLY these content slots:'
-        : 'Do not redesign, move, remove, add or decorate any element from attachment 1. The new artwork must be identical to the reference, changing ONLY these slots:',
+        : 'Do not redesign, move, remove, add or decorate any identity element from attachment 1 beyond the slide geometry above. Change ONLY these slots:',
       '1) the headline; 2) the subtitle band (criterion + date + TIME); 3) the news badge, when indicated below; 4) the mascot at the top right; 5) the offer cards content.',
-      'Everything else stays exactly as in the current PriceLens.AI artwork: "PriceLens.AI" logo at the top left (Price in white, Lens in yellow-orange gradient, .AI in orange), black background with golden glow, giant golden 3D headline, subtitle band, dark cards with golden frames, gold/silver/bronze medals on the first 3 and a golden numbered circle on the rest, confetti only on the edges and footer on a dark band.',
+      'Everything else stays exactly as in the current PriceLens.AI artwork: "PriceLens.AI" logo at the top left, black background with golden glow, giant golden 3D headline, subtitle band, dark cards with golden frames, gold/silver/bronze medals on the first 3 and a golden numbered circle on the rest, confetti only on the edges and footer on a dark band.',
+      '- LOCKED LOGO: copy the PriceLens.AI logo exactly as it appears in attachment 1, icon and letters together (Price in white, Lens in yellow-orange gradient, .AI in orange). Never redraw, simplify or replace its magnifying-glass icon. If the isolated official logo file is attached as an extra reference, use that artwork verbatim, without recoloring or reshaping.',
       '',
       `LOCKED MASCOT IDENTITY (${mascotName}):`,
       `- ${st.mascotDesc.trim() || MASCOT_DESC[st.mascot] || MASCOT_DESC.lupi}.`,
@@ -1230,61 +1325,70 @@ export function createInstagramStudio(ctx) {
       `- The subtitle band must carry the generation time prominently, exactly like this: "atualizado em ${stamp}". Missing or changed time = wrong artwork.`,
       '- No invented text and no sentence repeated from card to card beyond what each item specifies.',
       '',
-      'SINGLE CARD STANDARD (identical across all ' + n + ' cards, with or without discount):',
-      '- Fixed structure, top to bottom: medal/number at the card top left, product image on the left, product name highlighted, smaller standardized brand-quantity below the name, then ONE glued line with highlighted market + its validity, then the large price. The validity is part of the highlighted market block and must NEVER appear below or next to the comparison line.',
-      '- With a previous price: small struck-through "De: R$ X", large current price in yellow and orange discount badge at the card top right.',
-      '- Without a previous price: same layout, same place and same size for the current price, never inventing a "De:" price, a discount badge or an orange tag repeating the price.',
-      '- Small "IA" badge always at the TOP RIGHT corner of the product image, identical on every card.',
-      '- NO pill, badge, tag or highlighted box anywhere on the card repeating a rival market name or rival price (no "Dalila R$ 26,99"-style pill): the rival appears ONLY in the small labeled "Comparativo (2º menor preço):" line at the card bottom. The only badge allowed on a card is the orange discount percentage when a previous price exists.',
-      '- SPACING AND LEGIBILITY (optimized, mandatory): generous inner padding in every card, comfortable line spacing between product name, brand-quantity, market+validity line, price and comparison line; no text touching card borders, medals, images or other text; the comparison line gets its own row with breathing room; footer lines on the dark band with clear separation between them, the history note in smaller type but never cramped or truncated. If space is tight, shrink decoration first, never squeeze text.',
+      'SINGLE CARD STANDARD (one identical anatomy on every card of every slide, with or without discount):',
+      '- Fixed anatomy, same positions on all cards: medal/number circle at the card top left corner, never overlapping the product image; generic product image in the left column of the card; product name highlighted; smaller standardized brand-quantity below the name; then ONE glued line with highlighted market + its validity; then the price row. The validity is part of the highlighted market block and must NEVER appear below or next to the comparison line.',
+      '- With a previous price: small "De: R$ X" with a visible strikethrough line, large current price in yellow right beside it, and the orange discount badge ALWAYS at the card top right corner, in the same place on every card.',
+      '- Without a previous price: same anatomy, same place and same size for the current price, never inventing a "De:" price, a discount badge or an orange tag repeating the price.',
+      '- The product image is generic and illustrative, with NO readable packaging, label or brand text and no invented brand lettering; the brand appears only as written text on the card. Small "IA" badge always at the TOP RIGHT corner of the product image, identical on every card. That badge is the only AI disclosure on the cards: NO floating "conteúdo assistido por IA" pill over card borders or anywhere else on the artwork' + (fullFooter ? '; the discreet AI disclosure line belongs only in the full footer below.' : '.'),
+      '- NO pill, badge, tag or highlighted box anywhere on the card repeating a rival market name or rival price (no "Dalila R$ 26,99"-style pill): the rival appears ONLY in the small labeled "Comparativo (2º menor preço):" line at the card bottom, never duplicated by a reason line saying the same comparison. The only badge allowed on a card is the orange discount percentage when a previous price exists.',
+      '- NO EMPTY SPACE inside cards: each card height fits its content, text lines are evenly distributed from top to bottom, the price row sits right below the market+validity line and the comparison line closes the card. Never anchor the price to the card bottom leaving a blank gap in the middle.',
+      '- SPACING AND LEGIBILITY (optimized, mandatory): generous inner padding in every card, comfortable line spacing between product name, brand-quantity, market+validity line, price and comparison line; no text touching card borders, medals, images or other text; the comparison line gets its own row with breathing room; footer lines on the dark band with clear separation between them' + (fullFooter ? ', the history note in smaller type but never cramped or truncated' : '') + '. If space is tight, shrink decoration first, never squeeze text.',
       '- NEVER write "Oferta ativa", "Oferta válida", "Preço Exclusivo" or any status/exclusivity label on any card: every offer in this artwork is current by definition, and no such text is specified in the items below. Do not copy such labels from the reference artwork either.',
-      ...(items.some((r) => rivalLine(r)) ? ['- Card with a COMPARISON indicated in the item: the comparison is between the TWO LOWEST prices of the same product+quantity and appears as a SEPARATE, labeled ("Comparativo (2º menor preço):") much smaller line at the very BOTTOM of the card, on its own row with breathing room, visually separated from the highlighted market + validity + price block, naming only the rival market exactly as written and stating the different brands when they differ. The highlighted validity stays glued to the highlighted market above the price, never under the comparison. A card with no comparison indicated gets NO such line and no other-market price may be invented.'] : []),
+      ...(drawn.some((r) => rivalLine(r, true)) ? ['- Card with a COMPARISON indicated in the item: the comparison is between the TWO LOWEST prices of the same product+quantity and appears as a SEPARATE, labeled ("Comparativo (2º menor preço):") much smaller line at the very BOTTOM of the card, on its own row with breathing room, visually separated from the highlighted market + validity + price block, naming only the rival market exactly as written and stating the different brands when they differ, with NO saving percentage. The highlighted validity stays glued to the highlighted market above the price, never under the comparison. A card with no comparison indicated gets NO such line and no other-market price may be invented.'] : []),
       '- NO text overlapping text, borders or any element; no text leaking out of the card; strong contrast; decoration never behind logo, price, validity or link; numbers centered inside badges and medals.',
       '- Prices, discounts, markets, quantities and validities EXACTLY as listed below: never invent, round or change any number.',
-      ...(items.some((r) => !r.valid) ? ['- Some items have NO validity date stated in the flyer: on those cards write "validade não especificada no folheto" instead of a date — never invent validity.'] : []),
-      ...(items.some((r) => r.condition) ? ['- Some items have a CONDITIONED PRICE (pack/club): the condition stated in each item must appear on the card, next to the price, without exception — a conditioned price must never look like a single-unit price.'] : []),
+      ...(drawn.some((r) => !r.valid) ? ['- Some items have NO validity date stated in the flyer: on those cards write "validade não especificada no folheto" instead of a date — never invent validity.'] : []),
+      ...(drawn.some((r) => r.condition) ? ['- Some items have a CONDITIONED PRICE (pack/club): the condition stated in each item must appear on the card, next to the price, without exception — a conditioned price must never look like a single-unit price.'] : []),
       '',
       'CONTENT OF THIS EDITION (slots only):',
-      `- Headline (same golden 3D artistic font and size as the current artwork), verbatim in Portuguese: "${title}"`,
+      `- Headline (same golden 3D artistic font${isCover || role === 'single' || role === 'draft' ? ' and size as the current artwork' : ', smaller compact header'}), verbatim in Portuguese: "${title}"`,
       `- Subtitle band, verbatim in Portuguese: "${subtitle} • atualizado em ${stamp}"`,
-      `- Thematic category of this edition: ${st.themeSel}. Card layout: ${st.layout === 'pilha' ? 'STACK (1 column, stacked cards)' : 'GRID (2 columns)'}. Fixed PriceLens.AI logo and locked graphite/black, gold and orange/amber palette — do not change. Discreet "conteúdo assistido por IA" badge visible in the artwork. The item order below is final, do not reorder.`,
+      `- Thematic category of this edition: ${st.themeSel}. Mode: ${role === 'single' ? `SINGLE POST, ${st.layout === 'pilha' ? 'STACK (1 column)' : 'GRID (2 columns)'}` : `CAROUSEL slide ${slide.index + 1}/${slide.total} (${role})`}. Locked PriceLens.AI logo and locked graphite/black, gold and orange/amber palette — do not change. The item order below is final, do not reorder.`,
       showBanner
         ? `- Orange badge/band at the top, in the same place as the current artwork, verbatim in Portuguese: "Novas ofertas incluídas nas últimas 72h!" (recent offers came in from: ${recentMarkets.join(', ')}; do NOT claim new markets, only new offers).`
-        : '- No new-markets badge in this edition (no recent inclusion): draw no badge at the top.',
+        : '- No new-markets badge on this slide: draw no badge at the top.',
       '',
-      `TOP ${n} ITEMS (in order, verbatim Portuguese text):`,
+      isCarousel && role !== 'draft'
+        ? `ITEMS TO DRAW ON THIS SLIDE (${slide.start + 1}-${slide.end} of ${n}, in order, verbatim Portuguese text):`
+        : `TOP ${n} ITEMS (in order, verbatim Portuguese text):`,
       ...(itemLines.length ? itemLines : ['- (no eligible item in this mode today — do not invent offers)']),
       ...extras,
+      ...(reservedLines.length ? [
+        '',
+        `RESERVED FOR THE FOLLOWING SLIDES — DO NOT DRAW THESE ${reservedLines.length} ITEMS ON THIS SLIDE (listed only to preserve the full selection and order):`,
+        ...reservedLines,
+      ] : []),
       '',
-      'FOOTER (verbatim Portuguese, on the dark band; @ and link in yellow and larger, site invitation smaller):',
-      ...footer.split('\n').map((line) => `- "${line}"`),
+      fullFooter
+        ? 'FULL FOOTER (verbatim Portuguese, on the dark band; @ and link in yellow and larger, site invitation smaller):'
+        : 'SHORT FOOTER (verbatim Portuguese, on the dark band, always present and readable; nothing else in the footer of this slide):',
+      ...footerLines.map((line) => `- "${line}"`),
       '',
       'FINAL CHECKLIST — before delivering, verify item by item and FIX any divergence:',
       customRef
-        ? '[ ] Diagramming follows attachment 1, while logo, mascot, palette, cards, medals and footer keep the current PriceLens.AI identity; no text/price/brand copied from attachment 1.'
-        : '[ ] Layout identical to attachment 1 (grid, positions, fonts, colors, medals, footer), only the slots swapped.',
+        ? '[ ] Diagramming follows attachment 1 within the slide geometry, while logo, mascot, palette, cards, medals and footer keep the current PriceLens.AI identity; no text/price/brand copied from attachment 1.'
+        : isCarousel && role !== 'draft'
+          ? '[ ] Identity identical to attachment 1 (logo, palette, typography, card style, medals, footer band) arranged in the slide geometry above, only the slots swapped.'
+          : '[ ] Layout identical to attachment 1 (grid, positions, fonts, colors, medals, footer), only the slots swapped.',
+      '[ ] Logo copied exactly from attachment 1, icon and letters not redrawn.',
       `[ ] Time present in the subtitle: "atualizado em ${stamp}".`,
       `[ ] Mascot ${mascotName} identical to attachment 2 (front view), whole, with no new accessory or clothes.`,
-      `[ ] Exactly ${n} cards, in order, no item more or less.`,
+      `[ ] Exactly ${drawn.length} cards on this image, numbered ${slide.start + 1}-${slide.end} in order, no item more or less${reservedLines.length ? `; none of the ${reservedLines.length} reserved items drawn` : ''}.`,
+      ...(isCarousel ? [`[ ] Page indicator "${slide.index + 1}/${slide.total}" discreet with clear margin${isLast || slide.total === 1 ? ', no swipe arrow on this last slide' : ' and small "deslize →" hint beside it'}, no fake pagination dots, nothing overlapping.`] : []),
       '[ ] All prices, discounts, markets, quantities and validities verbatim, with no invented or rounded number.',
       '[ ] Validity on every card glued to the highlighted market right above/next to the large price (or "validade não especificada no folheto" where indicated), never below the comparison line, and the condition written wherever the price is conditioned.',
-      ...(items.some((r) => rivalLine(r)) ? ['[ ] Comparison line only on the indicated cards, labeled "Comparativo (2º menor preço):", separate at the card bottom on its own row with breathing room, much smaller than the highlighted price but legible, naming only the rival market and the different brands when they differ, with no overlap and verbatim values; no validity ambiguity between highlight and rival.'] : []),
-      '[ ] Spacing and legibility: generous padding and line spacing in every card and in the footer; no text touching borders or other text; history note in the footer complete and readable, never truncated.',
-      '[ ] "IA" badge at the top right of every product image; no overlap; nothing cropped.',
+      '[ ] One identical card anatomy on every card: medal/number not overlapping the image, discount badge always at the card top right, "De:" visibly struck through, no empty gap in the middle of any card.',
+      ...(drawn.some((r) => rivalLine(r, true)) ? ['[ ] Comparison line only on the indicated cards, labeled "Comparativo (2º menor preço):", separate at the card bottom on its own row with breathing room, much smaller than the highlighted price but legible, naming only the rival market and the different brands when they differ, with no saving percentage, no duplicated reason line, no overlap and verbatim values; no validity ambiguity between highlight and rival.'] : []),
+      '[ ] Spacing and legibility: generous padding and line spacing in every card and in the footer; no text touching borders or other text' + (fullFooter ? '; history note in the footer complete and readable, never truncated.' : '.'),
+      '[ ] Generic product images with no readable packaging or brand text; "IA" badge at the top right of every product image; no floating "conteúdo assistido por IA" pill anywhere; no overlap; nothing cropped.',
       '[ ] No pill/badge/tag repeating a rival market or price on any card, and no "Oferta ativa", "Oferta válida" or "Preço Exclusivo" text anywhere.',
-      '[ ] Footer complete and verbatim, with @pricelens.ai and tinyurl.com/pricelens-ai readable.',
+      fullFooter
+        ? '[ ] Full footer complete and verbatim, with @pricelens.ai and tinyurl.com/pricelens-ai readable and the history note present.'
+        : `[ ] Short footer present and verbatim, exactly "${FOOTER_SHORT}", readable on the dark band.`,
       '[ ] Every artwork text is in Portuguese verbatim; no English instruction text leaked into the artwork.',
       '',
       'Context: PriceLens.AI is a system in development (BETA) that compares market prices in Sao Gotardo/MG with a focus on real savings for the consumer; the site keeps the full price history of every product from flyers collected since January 2026, with daily scans continuing. We thank everyone who uses and shares it. Do not add any other text, price, product or market beyond those listed above.',
       '',
-      ...(st.format === 'carrossel' ? [
-        'CAROUSEL FORMAT:',
-        `- Generate a carousel of ${Math.max(2, Math.ceil(n / 5) + 1)} slides, each 4:5, same template, logo, palette and mascot identity on every slide.`,
-        '- Slide 1 is the cover: headline, subtitle with date/time, mascot and the 3 best offers only, with a small "deslize →" hint in Portuguese.',
-        '- Following slides carry up to 5 offer cards each, in the exact order below, numbered continuously, each with footer and page indicator (e.g. "2/4").',
-        '- Last slide repeats the footer/CTA and invites checking the full comparison on the site. Never invent offers to fill a slide.',
-        '',
-      ] : []),
       'FINAL ARTWORK FORMAT:',
       '- Aspect ratio 4:5 (portrait, Instagram feed): generate the image exactly in this proportion, without cropping cards, mascot, logo or footer. --ar 4:5',
     ].join('\n')
@@ -1447,7 +1551,7 @@ export function createInstagramStudio(ctx) {
               ${rivalHtml(r)}
             </div>`).join('')}
           </div>` : '<p class="small muted">Marque pelo menos uma oferta para gerar a arte.</p>'}
-          <label>Prompt para o Gemini (instruções em inglês, textos da arte em português; anexos: ${st.customRef ? 'layout personalizado' : 'layout aprovado'} + folha do mascote)</label>
+          <label>Prompt para o Gemini (instruções em inglês, textos da arte em português; anexos: ${st.customRef ? 'layout personalizado' : 'layout aprovado'} + folha do mascote${st.format === 'carrossel' ? '; carrossel vem em blocos, cole um bloco por slide' : ''})</label>
           <textarea id="studio-gemini-prompt" rows="14">${esc(st.geminiPrompt)}</textarea>
           <div class="community-actions" style="margin-top:10px">
             <button class="btn narrow" id="studio-copy-prompt">Copiar prompt</button>
@@ -1591,7 +1695,13 @@ export function createInstagramStudio(ctx) {
         title: st.customTitle, subtitle: st.customSubtitle, footer: st.footerText })
       st.customTitle = set.title; st.customSubtitle = set.subtitle
       st.footerText = set.footer
-      const prompt = buildGeminiPrompt(items)
+      // Cada item da fila é UM slide do carrossel de categorias (grade
+      // completa daquela categoria), não a capa de 3 de uma seleção:
+      // o prompt nasce já como slide, com rodapé curto nas páginas
+      // intermediárias e completo só no último.
+      const prompt = buildGeminiPrompt(items, slideTotal > 1
+        ? { slide: { role: 'draft', index: slideIdx, total: slideTotal, start: 0, end: items.length } }
+        : {})
       const caption = top14Caption(items)
       const payload = draftPayload(items, { prompt, caption })
       let draft
@@ -1806,16 +1916,26 @@ export function createInstagramStudio(ctx) {
     .map((id) => (st.drafts || []).find((d) => d.id === id)).filter(Boolean)
   function carouselPrompt(d, i, n) {
     const last = i === n - 1
+    const saved = d.prompt || ''
+    // Prompt já gerado como slide (fila nova): vai como está, sem
+    // invólucro duplicando indicador, deslize e rodapé.
+    if (saved.startsWith(`CAROUSEL SLIDE ${i + 1} OF ${n}`)) return saved
+    // Rascunho antigo: o invólucro desfaz as contradições do prompt
+    // salvo (seção "CAROUSEL FORMAT" pedindo capa de 3, rodapé completo
+    // em todo slide, comparativo duplicado) sem reescrever o rascunho.
     return [
       `CAROUSEL SLIDE ${i + 1} OF ${n} — generate ONLY this slide now, as one image of an Instagram carousel.`,
       '- Same approved template, logo, palette, typography and card layout as the other slides of this carousel: the set must look like one single post when swiping.',
+      '- This draft is ONE complete slide with all of its listed cards in the approved grid. Ignore any "CAROUSEL FORMAT" section inside the prompt below that asks to split it into a cover with 3 offers plus following pages.',
       `- Page indicator: small "${i + 1}/${n}" in a discreet corner with clear margin, never overlapping title, mascot, cards, prices or footer.`,
       last
-        ? '- This is the LAST slide: no swipe arrow; keep the footer/CTA inviting to check the full comparison on the site.'
-        : '- Swipe hint: small "deslize →" in Portuguese near the page indicator, with clear margin and no overlap with any element.',
+        ? '- This is the LAST slide: no swipe arrow; keep the full footer/CTA from the prompt below, always including "@pricelens.ai • tinyurl.com/pricelens-ai" and the history note, inviting to check the full comparison on the site.'
+        : `- Swipe hint: small "deslize →" in Portuguese near the page indicator, with clear margin and no overlap with any element. Footer of this slide is SHORT, exactly "@pricelens.ai • tinyurl.com/pricelens-ai" on the dark band, always present; ignore the full footer lines inside the prompt below on this slide.`,
       '- Do NOT draw fake pagination dots: Instagram shows its own dots below the post.',
+      '- Card rules that override the prompt below: one identical card anatomy on every card, medal/number never overlapping the product image, discount badge always at the card top right corner, "De:" visibly struck through, no empty gap in the middle of any card, generic product image with NO readable packaging or brand text, small "IA" badge only at the top right corner of the product image and NO floating "conteúdo assistido por IA" pill, locked logo copied exactly from attachment 1 without redrawing its icon.',
+      '- Comparison rule that overrides the prompt below: the rival appears ONLY in the small labeled "Comparativo (2º menor preço):" line at the card bottom, with NO saving percentage and NO duplicated reason line repeating the same comparison.',
       '',
-      d.prompt || '',
+      saved,
     ].join('\n')
   }
   // Legenda única CURTA (ajuste de Jackson em 23/12): nada de listar
