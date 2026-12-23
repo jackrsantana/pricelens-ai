@@ -11,7 +11,7 @@ const VERSION = 'pricelens-__BUILD_VERSION__'
 // cache. Agora so o HTML/bundle trocam (navegacao rede-primeiro e
 // assets hasheados); dados publicos e imagens sobrevivem ao deploy.
 const SHELL = 'pricelens-shell-v1'
-const DATA = 'pricelens-data-v1'
+const DATA = 'pricelens-data-v2'
 const IMAGES = 'pricelens-images-v1'
 const KEEP_CACHES = [SHELL, DATA, IMAGES]
 const PRECACHE = [
@@ -49,7 +49,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       // no-store: o HTML nunca vem do cache HTTP — sempre a versão nova,
       // que aponta para o bundle novo. Cache só se estiver offline.
-      fetch(request.url, { cache: 'no-store', credentials: 'same-origin' })
+      fetch(request.url, { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(8000) })
         .then((r) => {
           if (r.ok) {
             const copy = r.clone()
@@ -81,9 +81,14 @@ self.addEventListener('fetch', (e) => {
       const cache = await caches.open(DATA)
       const hit = await cache.match(request.url)
       const cachedAt = hit ? Number(hit.headers.get('x-pricelens-cached-at') || 0) : 0
-      const revalidate = fetch(request).then(async (r) => {
+      const revalidate = fetch(request, { signal: AbortSignal.timeout(10000) }).then(async (r) => {
         if (r.ok) {
           const headers = new Headers(r.headers)
+          // arrayBuffer() ja vem decodificado: guardar com o header
+          // content-encoding gzip fazia o navegador tentar descomprimir
+          // JSON puro ao servir do cache. Remove encoding/length.
+          headers.delete('content-encoding')
+          headers.delete('content-length')
           headers.set('x-pricelens-cached-at', String(Date.now()))
           await cache.put(request.url, new Response(await r.clone().arrayBuffer(),
             { status: r.status, headers }))

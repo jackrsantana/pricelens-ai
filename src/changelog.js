@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'correcao-abertura-2026-12-23',
+    audience: 'todos',
+    at: '2026-12-23T09:26:00-03:00',
+    when: '23/12 · 09:26',
+    icon: '🛠️',
+    title: 'Correção da tela de abertura travada',
+    desc: 'A atualização de velocidade desta manhã trouxe um erro que prendia o site na tela do Lupi sem abrir a Dashboard. Corrigido: a abertura volta a montar a primeira tela e ganhou um limite de espera — se a rede demorar demais, o site abre com o que já estava carregado e atualiza os preços sozinho quando a conexão responder, em vez de ficar na tela de carregamento.',
+  },
+  {
     id: 'performance-abertura-2026-12-23',
     audience: 'todos',
     at: '2026-12-23T09:30:00-03:00',

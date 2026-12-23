@@ -119,7 +119,7 @@ async function load() {
 }
 
 // ---------- helpers ----------
-const $ = (s, el = document) => el.querySelectores
+const $ = (s, el = document) => el.querySelector(s)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 // Origem do folheto só vira link se for URL de verdade. A vigia às vezes grava
 // um identificador solto (ex.: imagem enviada pelo Jackson, sem post); sem
@@ -323,7 +323,7 @@ const unitLabel = (o) => (o.unit === 'un' ? '/un' : `/${o.unit}`)
 const unitPriceNorm = (o) => unitPrice(o) * (o.unit === 'g' || o.unit === 'ml' ? 1000 : 1)
 const unitPriceLabel = (o) => o.unit === 'g' ? `${money(unitPriceNorm(o))}/kg`
   : o.unit === 'ml' ? `${money(unitPriceNorm(o))}/L`
-  : `${unitPriceLabel(o)}`
+  : `${money(unitPriceNorm(o))}/${o.unit}`
 const groupKey = (o) => comparisonKey(o)
 // Salvaguarda (21/12): preço com condição (pack/clube) ou alerta de
 // peso/quantidade nunca entra em comparação de avulso nem em preço por
@@ -1325,7 +1325,7 @@ const loadSupportSummary = (modal) => loadSupportInto(modal.querySelector('#supp
 async function supportAuthHeaders() {
   const headers = { 'Content-Type': 'application/json' }
   if (sb && currentUser) {
-    const { data } = await sb.auth.getSession()
+    const { data } = await withTimeout(sb.auth.getSession(), 8000, 'sessao')
     if (data.session?.access_token) headers.Authorization = `Bearer ${data.session.access_token}`
   }
   return headers
@@ -2429,6 +2429,10 @@ function vInicio() {
     return sb2 - sa || a.price - b.price
   })).slice(0, 12)
   const avgPct = comp.length ? comp.reduce((a, g) => a + g.savingPct, 0) / comp.length : 0
+  // Blocos pesados montam ao rolar/idle tambem para admin/logado
+  // (antes so o visitante definia dashLazyHTML e o skeleton ficava eterno).
+  dashLazyHTML = () => `${dashboardChartsHTML(valid, comp, wins, catSaving, byCat)}
+  ${economicIntelHTML()}`
   return `
   <h1>Dashboard</h1>
   <p class="muted">PriceLens.AI · mesmo produto, mesma quantidade, qualquer marca: onde está mais barato em ${esc(regionLabel())} hoje — ${pl(valid.length,'oferta vigente','ofertas vigentes')} em ${pl(regionMarkets().length,'mercado','mercados')}${comp.length ? `, diferença média de ${avgPct.toFixed(0)}% do 1º para o 2º menor preço nos ${pl(comp.length,'produto comparado','produtos comparados')}` : ''}.</p>
@@ -4627,6 +4631,14 @@ let sb = null, currentUser = null, currentRole = null, supaError = '', authReady
 // (perfil, ofertas, contadores, apoiadores) redesenhava a página na frente
 // do usuário. Mínimo de exibição igual ao loading de troca de telas.
 let dataReady = false // splash só enquanto sessão/perfil/dados reais carregam
+// Timeout duro de boot: nenhuma espera de rede/sessão pode prender a
+// splash para sempre (regressão 23/12). Estourou, abre com cache/estado
+// atual e os dados frescos entram atrás quando chegarem.
+const withTimeout = (promise, ms, label) => Promise.race([
+  Promise.resolve(promise),
+  new Promise((_, reject) => setTimeout(() => reject(new Error('timeout ' + label)), ms)),
+])
+let bootTimedOut = false
 let bootFromCache = false // primeira tela util a partir do cache local, sem segurar na splash
 // PWA instalável + push + avisos (permissão só ao tocar em ativar).
 const pwa = createPwa({ getSb: () => sb, getUser: () => currentUser, getView: () => view, toast, render: () => render(), esc })
@@ -4672,12 +4684,18 @@ async function initSupabase() {
   try {
     const { createClient } = await import('@supabase/supabase-js')
     sb = createClient(SUPA_URL, SUPA_KEY)
-    const { data } = await sb.auth.getSession()
+    const { data } = await withTimeout(sb.auth.getSession(), 8000, 'sessao')
     currentUser = data.session?.user || null
     authReady = true
     // Sem render intermediário: perfil e dados em paralelo com a abertura
     // na tela (splash = carregamento real, sem espera artificial).
-    await Promise.all([loadProfile(), loadRemote()])
+    try {
+      await withTimeout(Promise.all([loadProfile(), loadRemote()]), 12000, 'dados iniciais')
+    } catch (e) {
+      bootTimedOut = true
+      console.warn('boot demorou demais, abrindo com o que ha', e)
+      supaError = 'A conexão demorou para responder. Mostrando o que já estava carregado; os preços atualizam sozinhos quando a rede voltar.'
+    }
     dataReady = true
     render()
     // Depois da primeira tela utilizavel, em idle: resumo de historico
@@ -4753,7 +4771,9 @@ async function fetchRows(table, { orderCol = 'id', ascending = true, columns = '
   const build = (count) => {
     let q = sb.from(table).select(columns, count ? { count: 'exact' } : undefined)
     if (filter) q = filter(q)
-    return q.order(orderCol, { ascending })
+    q = q.order(orderCol, { ascending })
+    if (q.abortSignal) q = q.abortSignal(AbortSignal.timeout(15000))
+    return q
   }
   const first = await build(true).range(0, 999)
   if (first.error) throw first.error
@@ -4838,6 +4858,7 @@ async function loadRemote() {
     supaError = ''
     save()
     refreshBootCounts().then(() => { if (view === 'inicio' || view === 'folhetos') render() })
+    if (bootTimedOut && dataReady) { bootTimedOut = false; supaError = ''; render() }
   } catch (e) {
     console.error(e); supaError = 'Não consegui atualizar os preços agora. Mostrando o que já estava carregado.'
   }
@@ -4906,7 +4927,7 @@ async function loadHistorySummary(keys) {
   try {
     const r = await fetch('/api/history-summary', { method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ marketIds, keys: fresh }) })
+      body: JSON.stringify({ marketIds, keys: fresh }), signal: AbortSignal.timeout(8000) })
     if (!r.ok) throw new Error('resumo ' + r.status)
     const out = await r.json()
     mergeHistoryRecords(out.records || [])
@@ -4944,7 +4965,7 @@ async function fetchProductHistory(offer) {
   try {
     const r = await fetch('/api/history-summary', { method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ marketIds, keys: [key], since }) })
+      body: JSON.stringify({ marketIds, keys: [key], since }), signal: AbortSignal.timeout(10000) })
     if (!r.ok) throw new Error('historico ' + r.status)
     records = (await r.json()).records || []
   } catch {
@@ -5461,8 +5482,7 @@ function render() {
   } catch (e) {
     // Nunca tela preta: se algo quebrar ao montar a tela, mostra recuperação.
     console.error('render falhou', e)
-    window.__pricelensBooted = true
-    const app = $('#app')
+    const app = document.getElementById('app')
     if (app && !app.querySelector('.boot-fallback')) {
       app.innerHTML = `<main class="wrap"><div class="card empty boot-fallback">
         <img class="empty-mascot" src="/lupi-loading.png" alt="">

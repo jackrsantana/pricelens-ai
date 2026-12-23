@@ -52,9 +52,8 @@
       // Vigia de abertura: se o app não montar em 12s, troca a tela preta
       // por uma explicação com botões de recuperação.
       window.__pricelensBootWatchdog = setTimeout(function () {
-        if (window.__pricelensBooted) return
         var app = document.getElementById('app')
-        if (!app) return
+        if (!app || !app.querySelector('.boot-splash')) return
         app.innerHTML = '<div class="boot-splash"><img src="/lupi-loading.png" alt="">' +
           '<b>Demorando mais que o normal…</b>' +
           '<p>Pode ser conexão lenta ou cache antigo do aplicativo. Recarregar costuma resolver.</p>' +

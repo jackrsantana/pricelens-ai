@@ -2,6 +2,25 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **REGRESSÃO splash travada corrigida (23/12, sobre 32da1ba):** causa
+  raiz era corrupção no helper `$`: `el.querySelectores` sem `(s)`
+  fazia `$()` retornar undefined sempre; render jogava exceção, o
+  fallback também usava `$()` e não montava nada, e o catch marcava
+  `__pricelensBooted=true`, desarmando o watchdog de 12s — splash
+  eterna em qualquer sessão. Segunda corrupção: `unitPriceLabel`
+  chamava a si mesma no ramo kg/L/un (stack overflow na Dashboard).
+  Correções: `$` e unitPriceLabel restaurados; timeout duro de boot
+  (sessão 8s, dados iniciais 12s, abre com cache/estado e atualiza
+  atrás); watchdog dispara se a splash ainda estiver na tela;
+  fallback de render sem depender de `$`; dashLazyHTML definido
+  também para admin (skeleton eterno); fetchRows com abort 15s;
+  history-summary com timeout no client (8/10s) e no servidor
+  (página 8s, valida URL do Supabase, maxDuration 30); SW: cache de
+  dados v2 (expurga entradas com content-encoding gzip sobre corpo
+  decodificado), navegação/revalidação com timeout. Harness Node com
+  dados reais: boot ~1s, Dashboard admin monta, rede pendurada abre
+  pelo timeout. Arquivos: src/main.js, index.html, public/sw.js,
+  api/history-summary.js, vercel.json, src/changelog.js, STATUS.md.
 
 - **O que mudou (performance Fases 1+2, 23/12):** Jackson autorizou
   08:44 após diagnóstico (PWA lento no Poco X7 Pro). Abertura só com

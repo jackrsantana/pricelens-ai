@@ -8,6 +8,9 @@
     },
     "api/notify.js": {
       "maxDuration": 60
+    },
+    "api/history-summary.js": {
+      "maxDuration": 30
     }
   },
   "headers": [

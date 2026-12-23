@@ -49,7 +49,7 @@ async function fetchPage(base, headers, marketFilter, from) {
     `&order=recorded_at.asc&offset=${from}&limit=1000`
   const r = await fetch(url, {
     headers: { ...headers, Prefer: 'count=exact' },
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(8000),
   })
   if (!r.ok) throw new Error(`price_history ${r.status}`)
   const total = Number((r.headers.get('content-range') || '').split('/')[1]) || 0
@@ -58,7 +58,9 @@ async function fetchPage(base, headers, marketFilter, from) {
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido.' })
-  const supaUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '')
+  const candidates = [process.env.SUPABASE_URL, process.env.VITE_SUPABASE_URL]
+    .map((v) => String(v || '').trim().replace(/\/$/, ''))
+  const supaUrl = candidates.find((v) => /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(v)) || ''
   const key = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || ''
   if (!supaUrl || !key) return res.status(501).json({ error: 'Resumo indisponível.', code: 'not_configured' })
 
