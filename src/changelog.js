@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-rapido-prompt-ingles-referencia-layout-2026-12-22',
+    audience: 'admin',
+    at: '2026-12-22T23:20:00-03:00',
+    when: '22/12 · 23:20',
+    icon: '🎨',
+    title: 'Estúdio mais rápido, prompt em inglês e referência de layout sua',
+    desc: 'O Estúdio de Prompts abre pré-carregado e sem vídeo de mascote decodificando; o badge Beta ficou centralizado; todas as instruções do prompt do Gemini estão em inglês, só os textos que aparecem na arte seguem em português verbatim; baixar o kit de referências não dispara mais tela de carregando; e dá para anexar uma nova referência de layout (ex.: do Pinterest) com prévia e restaurar o padrão — o prompt incorpora a diagramação mantendo mascote, logo, paleta e a proposta atual.',
+  },
+  {
     id: 'layout-sem-texto-vertical-graficos-ricos-2026-12-22',
     audience: 'todos',
     at: '2026-12-22T23:05:00-03:00',

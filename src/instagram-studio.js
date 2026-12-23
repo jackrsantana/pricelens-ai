@@ -39,6 +39,7 @@ export function createInstagramStudio(ctx) {
     customTime: '', // HH:MM (vazio = agora, America/Sao_Paulo)
     onlyNew: false, // filtro "Novas ofertas" (incluídas há até 72h)
     selectedIds: null, // null = padrão (primeiros candidatos); depois, checkboxes
+    customRef: (() => { try { return JSON.parse(localStorage.getItem('pricelens-studio-custom-ref') || 'null') } catch { return null } })(), // {name,dataUrl} layout anexado por Jack
     suggestIdx: {}, // contador isolado por campo do "Sugerir texto"
   }
   const mascotName = () => ({ faro: 'Faro', olivia: 'Olívia' }[st.mascot] || 'Lupi')
@@ -375,37 +376,37 @@ export function createInstagramStudio(ctx) {
         return d > 0 ? ` — economize ${money(d)} (${(d / r.rivals[0].price * 100).toFixed(0)}%)` : '' })()
     : ''
 
-  function topPool() {
+  const basicRow = (o) => ({ o, disc: discountPct(o),
+    valid: normalizeValidity(o.validUntil, o.createdAt),
+    condition: String(o.condition ?? o.condicao ?? '').trim(),
+    alert: String(o.alert ?? o.alerta ?? '').trim(),
+    category: categoryOf(o.product) })
+  function enrichRows(rows) {
     const base = baseDate()
     const groupByOffer = new Map()
     for (const g of groups(true)) for (const o of g.offers) groupByOffer.set(o.id, g)
-    const published = readPublished()
     const lastPub = new Map()
-    for (const r of published) if (!lastPub.has(r.key) || r.at > lastPub.get(r.key).at) lastPub.set(r.key, r)
-    return ctx.getOffers()
-      .map((o) => ({ o, disc: discountPct(o), valid: normalizeValidity(o.validUntil, o.createdAt),
-        condition: String(o.condition ?? o.condicao ?? '').trim(),
-        alert: String(o.alert ?? o.alerta ?? '').trim() }))
-      // Peso/quantidade não especificado: fora do Top (quantidade sem sentido).
-      // Preço com condição: só entra com a condição escrita no card/prompt,
-      // nunca como avulso e sem economia de comparação (groups já exclui).
-      .filter((r) => !r.alert && (!r.valid || r.valid >= base))
-      .map((r) => {
-        const g = groupByOffer.get(r.o.id)
-        const verdict = priceVerdict(r.o)
-        const daysLeft = r.valid ? Math.round((Date.parse(r.valid + 'T12:00:00Z') - Date.parse(base + 'T12:00:00Z')) / 864e5) : 99
-        const pub = lastPub.get(offerPubKey(r.o))
-        return { ...r, g, verdict, daysLeft, category: categoryOf(r.o.product),
-          isBest: Boolean(g && g.best.id === r.o.id && g.markets >= 2),
-          saving: g && g.best.id === r.o.id ? g.saving : 0,
-          savingPct: g && g.best.id === r.o.id ? g.savingPct : 0,
-          unitBase: unitBaseOf(r.o),
-          ghost: ghostOfferScore ? ghostOfferScore(r.o) : null,
-          pubDaysAgo: pub ? Math.floor((Date.now() - pub.at) / 864e5) : null,
-          pubPrice: pub ? pub.price : null,
-          rivals: rivalsOf({ o: r.o, g, condition: r.condition, alert: r.alert }),
-          ageDays: r.o.createdAt ? Math.max(0, Math.floor((Date.now() - Date.parse(r.o.createdAt)) / 864e5)) : 99 }
-      })
+    for (const r of readPublished()) if (!lastPub.has(r.key) || r.at > lastPub.get(r.key).at) lastPub.set(r.key, r)
+    return rows.map((r) => {
+      const g = groupByOffer.get(r.o.id)
+      const pub = lastPub.get(offerPubKey(r.o))
+      return { ...r, g, verdict: priceVerdict(r.o),
+        daysLeft: r.valid ? Math.round((Date.parse(r.valid + 'T12:00:00Z') - Date.parse(base + 'T12:00:00Z')) / 864e5) : 99,
+        isBest: Boolean(g && g.best.id === r.o.id && g.markets >= 2),
+        saving: g && g.best.id === r.o.id ? g.saving : 0,
+        savingPct: g && g.best.id === r.o.id ? g.savingPct : 0,
+        unitBase: unitBaseOf(r.o),
+        ghost: ghostOfferScore ? ghostOfferScore(r.o) : null,
+        pubDaysAgo: pub ? Math.floor((Date.now() - pub.at) / 864e5) : null,
+        pubPrice: pub ? pub.price : null,
+        rivals: rivalsOf({ o: r.o, g, condition: r.condition, alert: r.alert }),
+        ageDays: r.o.createdAt ? Math.max(0, Math.floor((Date.now() - Date.parse(r.o.createdAt)) / 864e5)) : 99 }
+    })
+  }
+  function topPool() {
+    const base = baseDate()
+    return enrichRows(ctx.getOffers().map(basicRow)
+      .filter((r) => !r.alert && (!r.valid || r.valid >= base)))
   }
   // Score de oportunidade 0–100 (pesos do ChatGPT aprovados por Jackson):
   // desconto 20 · economia R$ 15 · histórico 25 · concorrência 20 ·
@@ -790,8 +791,12 @@ export function createInstagramStudio(ctx) {
   // Candidatos = ofertas vigentes da categoria temática, ordenadas por
   // oportunidade real. Só entra na arte quem estiver marcado.
   function candidates() {
-    const pool = topPool().filter((r) => themeMatch(r) &&
-      (!st.onlyNew || (r.o.createdAt && Date.now() - Date.parse(r.o.createdAt) < 72 * 3600e3)))
+    // Filtra tema/validade ANTES do enriquecimento pesado (veredito de
+    // histórico + ghost score de todas as ofertas travava a abertura).
+    const base = baseDate()
+    const pool = enrichRows(ctx.getOffers().map(basicRow)
+      .filter((r) => !r.alert && (!r.valid || r.valid >= base) && themeMatch(r) &&
+        (!st.onlyNew || (r.o.createdAt && Date.now() - Date.parse(r.o.createdAt) < 72 * 3600e3))))
     const seen = new Set(), out = []
     for (const r of pool.map((x) => ({ ...x, opp: opportunityScore(x) }))
       .sort((a, b) => (b.opp.total + Math.min(b.disc, 50)) - (a.opp.total + Math.min(a.disc, 50)))) {
@@ -871,7 +876,7 @@ export function createInstagramStudio(ctx) {
       `fixed PriceLens.AI logo, 3D mascot ${(MASCOT_NAME[st.mascot] || 'Lupi').toUpperCase()} framed inside a clean bordered container with zero cropping, ` +
       `${st.layout === 'pilha' ? 'STACK' : 'GRID'} layout, theme ${st.themeSel}, headline '${title}', ` +
       `date/time '${fmtDate(baseDate())} ${artTime()}', crisp cards showing real prices and equivalent competitor price comparison badges, ` +
-      `subtle AI-assisted badge, high legibility, no watermark clutter${st.format === 'carrossel' ? ', CAROUSEL format: cover slide plus slides with up to 5 cards each, same template on every slide' : ''}. All artwork text in Portuguese verbatim. Exact offers (never invent prices): ${offers || 'none selected'} --ar 4:5`
+      `${st.customRef?.dataUrl ? 'diagramming inspired by the attached new layout reference, keeping PriceLens.AI logo, mascot and graphite/gold/orange palette, ' : ''}subtle AI-assisted badge, high legibility, no watermark clutter${st.format === 'carrossel' ? ', CAROUSEL format: cover slide plus slides with up to 5 cards each, same template on every slide' : ''}. All artwork text in Portuguese verbatim. Exact offers (never invent prices): ${offers || 'none selected'} --ar 4:5`
   }
   const suggestPreviewTitle = (items) =>
     `${st.themeSel.toUpperCase()}: ${items.length} OFERTAS PRA ECONOMIZAR`
@@ -882,9 +887,9 @@ export function createInstagramStudio(ctx) {
   // selecionado. O Estúdio NÃO gera imagem: só o prompt (decisão de Jackson
   // em 2026-12-19 — a arte é gerada no Gemini a partir da referência).
   const MASCOT_DESC = {
-    lupi: 'Lupi, a lupa mascote do PriceLens.AI (aro amarelo, rosto preto sorrindo, etiqueta de desconto laranja como chapéu), acenando e fazendo joinha',
-    faro: 'Faro, a raposa mascote do PriceLens.AI (óculos redondos amarelos tipo lupa, sacola de compras preta com etiqueta de desconto laranja), farejando ofertas e comemorando',
-    olivia: 'Olívia, a coruja mascote do PriceLens.AI, a analista (laços laranja, vestido azul-marinho com renda, bolsinha transversal, lupa amarela na asa e etiqueta de desconto laranja), de olho vivo',
+    lupi: 'Lupi, the PriceLens.AI magnifying-glass mascot (yellow rim, smiling black face, orange discount tag worn as a hat), waving and giving a thumbs up',
+    faro: 'Faro, the PriceLens.AI fox mascot (round yellow magnifying-glass glasses, black shopping bag with an orange discount tag), sniffing out deals and celebrating',
+    olivia: 'Olivia, the PriceLens.AI owl mascot, the analyst (orange bows, navy-blue lace dress, small crossbody bag, yellow magnifying glass on one wing and orange discount tag), sharp-eyed',
   }
   // Identidade travada (21/12): o Gemini alterou a Olívia com capelo de
   // formatura que não é dela. O prompt agora trava os traços oficiais e
@@ -892,9 +897,9 @@ export function createInstagramStudio(ctx) {
   // anexada como segunda referência, na vista de frente.
   const MASCOT_NAME = { lupi: 'Lupi', faro: 'Faro', olivia: 'Olívia' }
   const MASCOT_IDENTITY = {
-    lupi: 'aro amarelo de lupa, rosto preto redondo sorrindo, etiqueta de desconto laranja inclinada como chapéu, bracinhos pretos e pezinhos amarelos. PROIBIDO: óculos, chapéu diferente da etiqueta, roupa, cabelo ou qualquer acessório novo',
-    faro: 'raposa laranja de barriga e focinho creme, óculos redondos amarelos tipo lupa, sacola de compras preta com etiqueta de desconto laranja. PROIBIDO: chapéu, roupa, óculos de outra cor/formato ou qualquer acessório novo',
-    olivia: 'coruja de penas azul-marinho e creme, laços laranja na cabeça e no peito, vestido azul-marinho com renda branca, bolsinha transversal marrom, lupa amarela numa asa e etiqueta de desconto laranja na outra. PROIBIDO: capelo ou chapéu de formatura, coroa, óculos, roupa diferente ou qualquer acessório novo — ela NÃO usa nada na cabeça além dos laços laranja',
+    lupi: 'yellow magnifying-glass rim, round smiling black face, tilted orange discount tag as a hat, small black arms and yellow feet. FORBIDDEN: glasses, any hat other than the tag, clothes, hair or any new accessory',
+    faro: 'orange fox with cream belly and muzzle, round yellow magnifying-glass glasses, black shopping bag with orange discount tag. FORBIDDEN: hat, clothes, glasses of another color/shape or any new accessory',
+    olivia: 'owl with navy-blue and cream feathers, orange bows on head and chest, navy-blue dress with white lace, brown crossbody bag, yellow magnifying glass on one wing and orange discount tag on the other. FORBIDDEN: graduation cap or any hat, crown, glasses, different clothes or any new accessory — she wears NOTHING on her head besides the orange bows',
   }
   function buildGeminiPrompt(items) {
     const meta = criterionMeta()
@@ -905,7 +910,7 @@ export function createInstagramStudio(ctx) {
     const subtitle = st.customSubtitle.trim() || `${st.themeSel} conferido nos folhetos vigentes de São Gotardo`
     const criteriaLabels = activeCriteria().map((c) => TOP_CRITERIA[c]?.label).filter(Boolean)
     const reference = st.referenceFormat.trim() ||
-      'imagem de referência anexada (Top aprovado): fundo preto com brilho dourado, logo no canto superior esquerdo, título gigante dourado 3D, faixa de subtítulo, cards escuros com moldura dourada em 2 colunas, medalhas ouro/prata/bronze nos 3 primeiros, selo pílula laranja, confetes só nas bordas e rodapé em faixa escura'
+      'attached approved reference artwork: black background with golden glow, logo at the top left, giant golden 3D headline, subtitle band, dark cards with golden frames in 2 columns, gold/silver/bronze medals on the first 3, orange pill badge, confetti only on the edges and footer on a dark band'
     const footer = st.footerText.trim() || [
       'Sistema em fase BETA • Apoie o projeto no link da bio e ajude a manter no ar',
       '@pricelens.ai • tinyurl.com/pricelens-ai',
@@ -925,96 +930,104 @@ export function createInstagramStudio(ctx) {
     const whyCount = {}
     for (const r of items) if (r.why) whyCount[r.why] = (whyCount[r.why] || 0) + 1
     const itemLines = items.map((r, i) => {
-      const medal = i === 0 ? ' (medalha de ouro)' : i === 1 ? ' (medalha de prata)' : i === 2 ? ' (medalha de bronze)' : ''
+      const medal = i === 0 ? ' (gold medal)' : i === 1 ? ' (silver medal)' : i === 2 ? ' (bronze medal)' : ''
       const bits = [
         `${i + 1}${medal}. "${r.o.product}"`,
-        `marca·quantidade: "${[r.o.brand, `${r.o.qty}${r.o.unit}`].filter(Boolean).join(' · ')}"`,
-        `mercado: "${marketName(r.o.marketId)}"`,
-        r.valid ? `validade: "válido até ${fmtDate(r.valid)}"` : 'validade: "validade não especificada no folheto" (o folheto não informa data de vigência — escrever exatamente assim, não inventar data e não omitir)',
+        `brand-quantity text: "${[r.o.brand, `${r.o.qty}${r.o.unit}`].filter(Boolean).join(' · ')}"`,
+        `market text: "${marketName(r.o.marketId)}"`,
+        r.valid ? `validity text: "válido até ${fmtDate(r.valid)}"` : 'validity text: "validade não especificada no folheto" (the flyer states no validity date — write exactly that, never invent a date and never omit it)',
       ]
-      if (r.o.oldPrice > r.o.price) bits.push(`"De: ${money(r.o.oldPrice)}" riscado pequeno e preço atual grande "${money(r.o.price)}", badge laranja "-${Math.round(r.disc)}%"`)
-      else bits.push(`sem preço anterior no folheto: NÃO inventar "De:", NÃO criar badge de desconto; preço atual grande "${money(r.o.price)}" no mesmo lugar e tamanho dos demais cards`)
+      if (r.o.oldPrice > r.o.price) bits.push(`small struck-through "De: ${money(r.o.oldPrice)}" and large current price "${money(r.o.price)}", orange badge "-${Math.round(r.disc)}%"`)
+      else bits.push(`no previous price in the flyer: do NOT invent a "De:" price and do NOT create a discount badge; large current price "${money(r.o.price)}" in the same place and size as the other cards`)
       if (r.condition) bits.push(`MANDATORY CONDITION ON THE CARD, highlighted next to the price, verbatim in Portuguese: "${r.condition}" — this price is NOT a single-unit price; never show it without the condition`)
       if (r.alert) bits.push(`OBSERVATION FRAME ON THE CARD (small readable frame, never overlapping the price), verbatim in Portuguese: "📌 ${r.alert}" — do not invent weight/quantity the flyer does not state`)
       // Selo que é o próprio preço duplicava a etiqueta laranja e quebrava
       // o padrão: badge só quando é desconto/métrica diferente do preço.
       if (r.badge && r.badge !== money(r.o.price) && !(r.o.oldPrice > r.o.price && r.badge === `-${Math.round(r.disc)}%`)) {
-        bits.push(`badge laranja do card: "${r.badge}"`)
+        bits.push(`orange card badge text: "${r.badge}"`)
       }
-      if (r.why && whyCount[r.why] === 1 && !r.why.startsWith('de R$')) bits.push(`linha pequena do porquê (só neste card): "${r.why}"`)
-      if (rivalLine(r)) bits.push(`COMPARATIVO entre mercados, em linha BEM MENOR abaixo do preço, sem sobrepor nada: "${rivalLine(r)}" — o preço em destaque continua sendo o do mercado do card; os outros mercados entram só nessa linhazinha, exatamente com esses valores`)
-      bits.push('imagem ilustrativa do produto com selo "IA" pequeno no canto SUPERIOR DIREITO da imagem, igual em todos os cards')
+      if (r.why && whyCount[r.why] === 1 && !r.why.startsWith('de R$')) bits.push(`small reason line (this card only), verbatim in Portuguese: "${r.why}"`)
+      if (rivalLine(r)) bits.push(`MARKET COMPARISON line, in a MUCH SMALLER line below the price, overlapping nothing, verbatim in Portuguese: "${rivalLine(r)}" — the highlighted price stays the card market price; other markets appear only in that small line, with exactly those values`)
+      bits.push('illustrative product image with a small "IA" badge at the TOP RIGHT corner of the image, identical on every card')
       return '- ' + bits.join(' · ')
     })
     const extras = []
-    if (criterion === 'cesta' && items.length) extras.push(`- Total da cesta somando os itens: ${money(items.reduce((a, r) => a + r.o.price, 0))} (mostrar esse total em destaque no subtítulo ou numa faixa).`)
-    if (criterion === 'batalha' && items.length) extras.push(`- Economia somada escolhendo o mercado certo: ${money(items.reduce((a, r) => a + r.saving, 0))} (mostrar em destaque).`)
-    if (criterion === 'investigacao') extras.push('- Tom de investigação, sem acusar ninguém: deixar claro que o desconto anunciado não foi confirmado pelo histórico do PriceLens.AI.')
+    if (criterion === 'cesta' && items.length) extras.push(`- Basket total summing the items: ${money(items.reduce((a, r) => a + r.o.price, 0))} (show this total prominently in the subtitle or in a band; any artwork text in Portuguese).`)
+    if (criterion === 'batalha' && items.length) extras.push(`- Total savings from choosing the right market: ${money(items.reduce((a, r) => a + r.saving, 0))} (show prominently; any artwork text in Portuguese).`)
+    if (criterion === 'investigacao') extras.push('- Investigative tone, accusing no one: make clear the announced discount was not confirmed by PriceLens.AI price history (artwork text in Portuguese).')
     const mascotName = MASCOT_NAME[st.mascot] || 'Lupi'
     const mascotIdentity = MASCOT_IDENTITY[st.mascot] || MASCOT_IDENTITY.lupi
+    const customRef = Boolean(st.customRef?.dataUrl)
     return [
-      'TASK: generate the new edition of the PriceLens.AI flyer from the TWO attached images, without redesigning anything. All instructions are in English, but every text that appears IN THE ARTWORK must be in Portuguese, copied verbatim from the quoted strings.',
-      `- ANEXO 1 (molde de layout): a arte aprovada do Top anterior. Ela é o TEMPLATE TRAVADO: mesma grade, mesmas proporções, mesmas posições, mesmas fontes, mesmas cores, mesmas medalhas, mesmo rodapé. Referência de formato: ${reference}.`,
-      `- ANEXO 2 (identidade do mascote): a folha oficial do mascote ${mascotName} (frente, lados e costas). Use a VISTA DE FRENTE como identidade exata do personagem no topo.`,
+      'TASK: generate the new edition of the PriceLens.AI flyer from the TWO attached images. All instructions are in English, but every text that appears IN THE ARTWORK must be in Portuguese, copied verbatim from the quoted strings.',
+      customRef
+        ? `- ATTACHMENT 1 (NEW layout reference chosen by the owner${st.customRef.name ? `, file "${st.customRef.name}"` : ''}): adopt ONLY its diagramming/grid arrangement, spacing, texture feel and composition. Do NOT copy any text, price, product, brand or logo from it. Keep the current PriceLens.AI proposal: fixed logo, locked mascot identity, graphite/black + gold + orange/amber palette, dark cards with golden frames, medals and dark footer band. This is a layout evolution, not a redesign away from what PriceLens.AI already posts.`
+        : `- ATTACHMENT 1 (layout template): the approved previous artwork. It is the LOCKED TEMPLATE: same grid, proportions, positions, fonts, colors, medals and footer. Format reference: ${reference}.`,
+      `- ATTACHMENT 2 (mascot identity): the official ${mascotName} character sheet (front, sides and back). Use the FRONT VIEW as the exact character identity at the top.`,
       '',
-      'LOCKED TEMPLATE — ONLY SWAP THE SLOTS:',
-      'Do not redesign, move, remove, add or decorate any element from attachment 1. The new artwork must be identical to the reference, changing ONLY these slots:',
+      customRef ? 'LAYOUT RULES — NEW DIAGRAMMING, SAME IDENTITY:' : 'LOCKED TEMPLATE — ONLY SWAP THE SLOTS:',
+      customRef
+        ? 'Follow attachment 1 diagramming for arranging headline, mascot and cards, while keeping every PriceLens.AI identity element below unchanged. Change ONLY these content slots:'
+        : 'Do not redesign, move, remove, add or decorate any element from attachment 1. The new artwork must be identical to the reference, changing ONLY these slots:',
       '1) the headline; 2) the subtitle band (criterion + date + TIME); 3) the news badge, when indicated below; 4) the mascot at the top right; 5) the offer cards content.',
-      'Todo o resto fica exatamente como no anexo 1: logo "PriceLens.AI" no canto superior esquerdo (Price em branco, Lens em degradê amarelo-laranja, .AI em laranja), fundo preto com brilho dourado, título gigante dourado 3D, faixa de subtítulo, cards escuros com moldura dourada em 2 colunas, medalhas ouro/prata/bronze nos 3 primeiros e círculo dourado com o número nos demais, confetes só nas bordas e rodapé em faixa escura.',
+      'Everything else stays exactly as in the current PriceLens.AI artwork: "PriceLens.AI" logo at the top left (Price in white, Lens in yellow-orange gradient, .AI in orange), black background with golden glow, giant golden 3D headline, subtitle band, dark cards with golden frames, gold/silver/bronze medals on the first 3 and a golden numbered circle on the rest, confetti only on the edges and footer on a dark band.',
       '',
       `LOCKED MASCOT IDENTITY (${mascotName}):`,
       `- ${st.mascotDesc.trim() || MASCOT_DESC[st.mascot] || MASCOT_DESC.lupi}.`,
-      `- Traços oficiais obrigatórios: ${mascotIdentity}.`,
-      '- O mascote é o personagem do anexo 2, vista de frente, inteiro, sem nenhum corte e com margem das bordas, no mesmo lugar e tamanho do mascote do anexo 1. Não trocar a roupa, não adicionar acessório, não mudar cores nem proporções do personagem.',
-      ...(st.mascotPose.trim() ? [`- Pose/cena pedida: ${st.mascotPose.trim()} — só a pose muda; roupa, acessórios e traços continuam os oficiais acima.`] : []),
+      `- Mandatory official traits: ${mascotIdentity}.`,
+      '- The mascot is the character from attachment 2, front view, whole, with no cropping and with margin from the edges, in the same place and size as in the current artwork. Do not change clothes, add accessories, or change the character colors or proportions.',
+      ...(st.mascotPose.trim() ? [`- Requested pose/scene: ${st.mascotPose.trim()} — only the pose changes; clothes, accessories and traits stay official as above.`] : []),
       '',
       'VERBATIM TEXT (Portuguese in the artwork):',
       '- Every quoted text in this prompt must be copied EXACTLY as written, letter by letter, in Portuguese, including accents, prices, dates and time. Do not summarize, translate, fix or abbreviate.',
-      `- O subtítulo da faixa tem que trazer o horário de geração em destaque, exatamente assim: "atualizado em ${stamp}". Horário omitido ou trocado = arte errada.`,
-      '- Nenhum texto inventado e nenhuma frase repetida de card em card além do que está especificado em cada item.',
+      `- The subtitle band must carry the generation time prominently, exactly like this: "atualizado em ${stamp}". Missing or changed time = wrong artwork.`,
+      '- No invented text and no sentence repeated from card to card beyond what each item specifies.',
       '',
       'SINGLE CARD STANDARD (identical across all ' + n + ' cards, with or without discount):',
-      '- Estrutura fixa: medalha/número no canto superior esquerdo do card, imagem do produto à esquerda, nome do produto em destaque, marca·quantidade menor e padronizada abaixo do nome, selo do mercado, validade, preço.',
-      '- Com preço anterior: "De: R$ X" pequeno e riscado, preço atual grande em amarelo e badge laranja de desconto no canto superior direito do card.',
-      '- Sem preço anterior: mesmo layout, mesmo lugar e mesmo tamanho do preço atual, sem inventar "De:" e sem badge de desconto nem etiqueta laranja com o preço repetido.',
-      '- Selo "IA" pequeno sempre no canto SUPERIOR DIREITO da imagem do produto, igual em todos os cards.',
-      ...(items.some((r) => rivalLine(r)) ? ['- Card com COMPARATIVO indicado no item: o melhor preço do card fica em destaque e, logo abaixo, uma linha bem menor (fonte pequena, sem sobrepor preço, validade, badge ou borda) mostra o mesmo produto + quantidade nos outros mercados, exatamente como escrito no item (ex.: "Dalila R$ 2,99 · Serve Mais R$ 3,09"). Card sem comparativo indicado NÃO ganha essa linha e nenhum preço de outro mercado pode ser inventado.'] : []),
-      '- NENHUMA sobreposição de texto sobre texto, borda ou qualquer elemento; nenhum texto vazando do card; contraste forte; decoração nunca atrás de logo, preço, validade ou link; números centralizados nos selos e medalhas.',
-      '- Preços, descontos, mercados, quantidades e validades EXATAMENTE como listados abaixo: não inventar, não arredondar, não trocar nenhum número.',
-      ...(items.some((r) => !r.valid) ? ['- Há item(ns) cujo folheto NÃO especifica data de vigência/validade: nesses cards escreva "validade não especificada no folheto" no lugar da data — nunca inventar validade.'] : []),
-      ...(items.some((r) => r.condition) ? ['- Há item(ns) com PREÇO CONDICIONADO (pack/clube): a condição indicada em cada item tem que aparecer no card, junto do preço, sem exceção — preço condicionado nunca pode parecer preço avulso.'] : []),
+      '- Fixed structure: medal/number at the card top left, product image on the left, product name highlighted, smaller standardized brand-quantity below the name, market badge, validity, price.',
+      '- With a previous price: small struck-through "De: R$ X", large current price in yellow and orange discount badge at the card top right.',
+      '- Without a previous price: same layout, same place and same size for the current price, never inventing a "De:" price, a discount badge or an orange tag repeating the price.',
+      '- Small "IA" badge always at the TOP RIGHT corner of the product image, identical on every card.',
+      ...(items.some((r) => rivalLine(r)) ? ['- Card with a COMPARISON indicated in the item: the card best price stays highlighted and, right below it, a much smaller line (small font, overlapping no price, validity, badge or border) shows the same product + quantity at the other markets, exactly as written in the item. A card with no comparison indicated gets NO such line and no other-market price may be invented.'] : []),
+      '- NO text overlapping text, borders or any element; no text leaking out of the card; strong contrast; decoration never behind logo, price, validity or link; numbers centered inside badges and medals.',
+      '- Prices, discounts, markets, quantities and validities EXACTLY as listed below: never invent, round or change any number.',
+      ...(items.some((r) => !r.valid) ? ['- Some item(s) have NO validity date stated in the flyer: on those cards write "validade não especificada no folheto" instead of a date — never invent validity.'] : []),
+      ...(items.some((r) => r.condition) ? ['- Some item(s) have a CONDITIONED PRICE (pack/club): the condition stated in each item must appear on the card, next to the price, without exception — a conditioned price must never look like a single-unit price.'] : []),
       '',
       'CONTENT OF THIS EDITION (slots only):',
-      `- Título (mesma fonte artística 3D dourada e mesmo tamanho do anexo 1): "${title}"`,
-      `- Subtítulo na faixa, verbatim: "${subtitle} • atualizado em ${stamp}"`,
-      `- Categoria temática desta edição: ${st.themeSel}. Layout dos cards: ${st.layout === 'pilha' ? 'PILHA (1 coluna, cards empilhados)' : 'GRADE (2 colunas)'}. Logo PriceLens.AI fixa e paleta travada grafite/preto, dourado e laranja/âmbar — não trocar. Selo discreto "conteúdo assistido por IA" visível na arte. A ordem dos itens abaixo já é a ordem final, não reordenar.`,
+      `- Headline (same golden 3D artistic font and size as the current artwork), verbatim in Portuguese: "${title}"`,
+      `- Subtitle band, verbatim in Portuguese: "${subtitle} • atualizado em ${stamp}"`,
+      `- Thematic category of this edition: ${st.themeSel}. Card layout: ${st.layout === 'pilha' ? 'STACK (1 column, stacked cards)' : 'GRID (2 columns)'}. Fixed PriceLens.AI logo and locked graphite/black, gold and orange/amber palette — do not change. Discreet "conteúdo assistido por IA" badge visible in the artwork. The item order below is final, do not reorder.`,
       showBanner
-        ? `- Selo/faixa laranja no topo, no mesmo lugar do anexo 1: "Novos mercados e ofertas incluídos!" (entraram ofertas recentes de: ${recentMarkets.join(', ')}).`
-        : '- Sem selo de novos mercados nesta edição (não houve inclusão recente): não desenhar selo nenhum no topo.',
+        ? `- Orange badge/band at the top, in the same place as the current artwork, verbatim in Portuguese: "Novos mercados e ofertas incluídos!" (recent offers came in from: ${recentMarkets.join(', ')}).`
+        : '- No new-markets badge in this edition (no recent inclusion): draw no badge at the top.',
       '',
       `TOP ${n} ITEMS (in order, verbatim Portuguese text):`,
-      ...(itemLines.length ? itemLines : ['- (nenhum item elegível nessa modalidade hoje — não inventar ofertas)']),
+      ...(itemLines.length ? itemLines : ['- (no eligible item in this mode today — do not invent offers)']),
       ...extras,
       '',
-      'FOOTER (verbatim Portuguese, on the dark band, same as attachment 1; @ and link in yellow and larger, site invitation smaller):',
+      'FOOTER (verbatim Portuguese, on the dark band; @ and link in yellow and larger, site invitation smaller):',
       ...footer.split('\n').map((line) => `- "${line}"`),
       '',
       'FINAL CHECKLIST — before delivering, verify item by item and FIX any divergence:',
-      `[ ] Layout idêntico ao anexo 1 (grade, posições, fontes, cores, medalhas, rodapé), só os slots trocados.`,
-      `[ ] Horário presente no subtítulo: "atualizado em ${stamp}".`,
-      `[ ] Mascote ${mascotName} idêntico ao anexo 2 (vista de frente), inteiro, sem acessório ou roupa novos.`,
-      `[ ] Exatamente ${n} cards, na ordem, nenhum item a mais ou a menos.`,
-      '[ ] Todos os preços, descontos, mercados, quantidades e validades verbatim, sem número inventado ou arredondado.',
-      '[ ] Validade em todos os cards (ou "validade não especificada no folheto" onde indicado) e condição escrita onde houver preço condicionado.',
-      ...(items.some((r) => rivalLine(r)) ? ['[ ] Linhazinha de comparativo só nos cards indicados, bem menor que o preço em destaque, sem sobreposição e com os valores verbatim.'] : []),
-      '[ ] Selo "IA" no canto superior direito de cada imagem de produto; nenhuma sobreposição; nada cortado.',
-      '[ ] Rodapé completo e verbatim, com @pricelens.ai e tinyurl.com/pricelens-ai legíveis.',
+      customRef
+        ? '[ ] Diagramming follows attachment 1, while logo, mascot, palette, cards, medals and footer keep the current PriceLens.AI identity; no text/price/brand copied from attachment 1.'
+        : '[ ] Layout identical to attachment 1 (grid, positions, fonts, colors, medals, footer), only the slots swapped.',
+      `[ ] Time present in the subtitle: "atualizado em ${stamp}".`,
+      `[ ] Mascot ${mascotName} identical to attachment 2 (front view), whole, with no new accessory or clothes.`,
+      `[ ] Exactly ${n} cards, in order, no item more or less.`,
+      '[ ] All prices, discounts, markets, quantities and validities verbatim, with no invented or rounded number.',
+      '[ ] Validity on every card (or "validade não especificada no folheto" where indicated) and the condition written wherever the price is conditioned.',
+      ...(items.some((r) => rivalLine(r)) ? ['[ ] Comparison small line only on the indicated cards, much smaller than the highlighted price, with no overlap and verbatim values.'] : []),
+      '[ ] "IA" badge at the top right of every product image; no overlap; nothing cropped.',
+      '[ ] Footer complete and verbatim, with @pricelens.ai and tinyurl.com/pricelens-ai readable.',
+      '[ ] Every artwork text is in Portuguese verbatim; no English instruction text leaked into the artwork.',
       '',
-      'Contexto: o PriceLens.AI é um sistema em desenvolvimento (BETA) que compara preços dos mercados de São Gotardo/MG com foco em economia real; agradecemos o apoio de quem usa e divulga. Não adicionar nenhum outro texto, preço, produto ou mercado além dos listados acima.',
+      'Context: PriceLens.AI is a system in development (BETA) that compares market prices in Sao Gotardo/MG with a focus on real savings; we thank everyone who uses and shares it. Do not add any other text, price, product or market beyond those listed above.',
       '',
       ...(st.format === 'carrossel' ? [
         'CAROUSEL FORMAT:',
-        `- Generate a carousel of ${Math.max(2, Math.ceil(n / 5) + 1)} slides, each 4:5, same locked template, logo, palette and mascot identity on every slide.`,
+        `- Generate a carousel of ${Math.max(2, Math.ceil(n / 5) + 1)} slides, each 4:5, same template, logo, palette and mascot identity on every slide.`,
         '- Slide 1 is the cover: headline, subtitle with date/time, mascot and the 3 best offers only, with a small "deslize →" hint in Portuguese.',
         '- Following slides carry up to 5 offer cards each, in the exact order below, numbered continuously, each with footer and page indicator (e.g. "2/4").',
         '- Last slide repeats the footer/CTA and invites checking the full comparison on the site. Never invent offers to fill a slide.',
@@ -1075,8 +1088,7 @@ export function createInstagramStudio(ctx) {
           <h3 style="margin-top:0">Arte</h3>
           <div class="row studio-mascot-row">
             <span class="mascot-frame studio-mascot-preview">
-              <video src="/anim/${mascotAnimFile}.mp4" poster="/anim/${mascotAnimFile}.jpg"
-                autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>
+              <img src="/anim/${mascotAnimFile}.jpg" alt="${esc(mascotName())}" decoding="async">
             </span>
             <div>
               <label style="margin-top:0">Mascote</label>
@@ -1097,6 +1109,16 @@ export function createInstagramStudio(ctx) {
               </div>
             </div>
           </div>
+          <div class="studio-field"><label>Referência de layout (anexo 1 do Gemini)</label>
+            <img class="studio-ref-preview" src="${st.customRef?.dataUrl || '/studio-ref-layout.jpg'}"
+              alt="Referência de layout ${st.customRef ? 'personalizada' : 'padrão aprovada'}" decoding="async">
+            <p class="small muted" style="margin:2px 0 6px">${st.customRef
+              ? `Usando a referência anexada${st.customRef.name ? ` (${esc(st.customRef.name)})` : ''}: só a diagramação muda no prompt; mascote, logo, paleta grafite/dourado/laranja e a proposta atual ficam.`
+              : 'Layout padrão aprovado. Anexe outra diagramação (ex.: uma referência do Pinterest) para o prompt incorporá-la mantendo mascote, logo, paleta e a proposta atual.'}</p>
+            <div class="studio-ref-actions">
+              <input type="file" id="studio-ref-file" accept="image/*" aria-label="Anexar nova referência de layout">
+              ${st.customRef ? '<button type="button" class="btn ghost narrow" id="studio-ref-reset">Restaurar padrão</button>' : ''}
+            </div></div>
           <div class="studio-field"><label>Categoria temática</label>
             <p class="small muted" style="margin:2px 0 6px">Pelo calendário, hoje combina com
               <button type="button" class="chip" data-studio-seasonal="${esc(seasonalTheme())}">${esc(seasonalTheme())}</button></p>
@@ -1151,7 +1173,7 @@ export function createInstagramStudio(ctx) {
               ${rivalHtml(r)}
             </div>`).join('')}
           </div>` : '<p class="small muted">Marque pelo menos uma oferta para gerar a arte.</p>'}
-          <label>Prompt para o Gemini (com as 2 referências: layout aprovado + folha do mascote)</label>
+          <label>Prompt para o Gemini (instruções em inglês, textos da arte em português; anexos: ${st.customRef ? 'layout personalizado' : 'layout aprovado'} + folha do mascote)</label>
           <textarea id="studio-gemini-prompt" rows="14">${esc(st.geminiPrompt)}</textarea>
           <div class="community-actions" style="margin-top:10px">
             <button class="btn narrow" id="studio-copy-prompt">Copiar prompt</button>
@@ -1230,11 +1252,14 @@ export function createInstagramStudio(ctx) {
       }
     })
     // Texto: atualiza prompt/legenda sem remontar a tela (sem perder foco).
+    let textTimer = null
     const bindText = (sel, key) => {
       const el = document.querySelector(sel)
       if (el) el.oninput = () => {
         fitAutoGrow(el)
         st[key] = el.value
+        clearTimeout(textTimer)
+        textTimer = setTimeout(() => {
         const items = currentItems()
         const ta = document.querySelector('#studio-gemini-prompt')
         if (ta && !st.promptDirty) { st.geminiPrompt = buildGeminiPrompt(items); ta.value = st.geminiPrompt }
@@ -1244,6 +1269,7 @@ export function createInstagramStudio(ctx) {
           const cap = document.querySelector('#studio-caption')
           if (cap) { st.caption = top14Caption(items); cap.value = st.caption }
         }
+        }, 250)
       }
     }
     bindText('#studio-custom-title', 'customTitle')
@@ -1277,30 +1303,53 @@ export function createInstagramStudio(ctx) {
     const promptTa = document.querySelector('#studio-gemini-prompt')
     if (promptTa) promptTa.oninput = () => { st.geminiPrompt = promptTa.value; st.promptDirty = true }
     const kitBtn = document.querySelector('#studio-download-kit')
-    if (kitBtn) kitBtn.onclick = async () => {
+    if (kitBtn) kitBtn.onclick = () => {
+      // Download direto por âncora same-origin, sem fetch/blob/espera:
+      // nada aqui pode disparar loading, recarga ou troca de tela.
       const files = [
-        ['/studio-ref-layout.jpg', '1-layout-aprovado.jpg'],
+        [st.customRef?.dataUrl || '/studio-ref-layout.jpg',
+          st.customRef ? '1-layout-personalizado.jpg' : '1-layout-aprovado.jpg'],
         [`/studio-mascote-${st.mascot}.jpg`, `2-mascote-${(MASCOT_NAME[st.mascot] || 'Lupi').toLowerCase()}.jpg`],
       ]
-      kitBtn.disabled = true
-      try {
-        for (const [url, name] of files) {
-          const res = await fetch(url)
-          if (!res.ok) throw new Error(url)
-          const blob = await res.blob()
-          const a = document.createElement('a')
-          a.href = URL.createObjectURL(blob)
-          a.download = name
-          document.body.appendChild(a)
-          a.click()
-          a.remove()
-          setTimeout(() => URL.revokeObjectURL(a.href), 4000)
-          await new Promise((r) => setTimeout(r, 600))
-        }
-        toast('Kit baixado: anexe 1-layout e 2-mascote no Gemini, nessa ordem ✨')
-      } catch {
-        toast('Não consegui baixar o kit agora — tente de novo em instantes')
-      } finally { kitBtn.disabled = false }
+      for (const [href, name] of files) {
+        const a = document.createElement('a')
+        a.href = href
+        a.download = name
+        a.rel = 'noopener'
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+      }
+      toast('Kit baixado: anexe 1-layout e 2-mascote no Gemini, nessa ordem ✨')
+    }
+    const refFile = document.querySelector('#studio-ref-file')
+    if (refFile) refFile.onchange = () => {
+      const file = refFile.files?.[0]
+      if (!file) return
+      const img = new Image()
+      const url = URL.createObjectURL(file)
+      img.onload = () => {
+        URL.revokeObjectURL(url)
+        const scale = Math.min(1, 1200 / Math.max(img.width, img.height))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.round(img.width * scale))
+        canvas.height = Math.max(1, Math.round(img.height * scale))
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
+        st.customRef = { name: file.name, dataUrl: canvas.toDataURL('image/jpeg', 0.85) }
+        try { localStorage.setItem('pricelens-studio-custom-ref', JSON.stringify(st.customRef)) }
+        catch { toast('Referência aplicada nesta sessão, mas grande demais para guardar no navegador') }
+        refresh()
+        toast('Referência de layout anexada: o prompt já cita a nova diagramação ✨')
+      }
+      img.onerror = () => { URL.revokeObjectURL(url); toast('Não consegui ler essa imagem — tente outra') }
+      img.src = url
+    }
+    const refReset = document.querySelector('#studio-ref-reset')
+    if (refReset) refReset.onclick = () => {
+      st.customRef = null
+      try { localStorage.removeItem('pricelens-studio-custom-ref') } catch { /* ok */ }
+      refresh()
+      toast('Layout padrão aprovado restaurado')
     }
     const regenPrompt = document.querySelector('#studio-regen-prompt')
     if (regenPrompt) regenPrompt.onclick = () => { st.promptDirty = false; rerender(); toast('Prompt regerado com a seleção atual') }

@@ -296,7 +296,9 @@ nav.bottom button.plus .ic .ic-svg{width:20px;height:20px;display:block;margin:a
 .beta-badge{display:inline-block;background:linear-gradient(135deg,var(--yellow),var(--orange));
   color:#141000;border-radius:999px;padding:3px 10px;font-size:.74rem;font-weight:800;
   letter-spacing:.02em;vertical-align:middle;white-space:nowrap}
-.beta-side{align-self:flex-start;margin:-8px 0 -4px 6px}
+.beta-side{align-self:center;margin:-8px auto -4px;text-align:center}
+.beta-head{margin-inline:auto;text-align:center}
+@media(min-width:1100px){header.top{position:relative}.beta-head{position:absolute;left:50%;transform:translateX(-50%)}}
 .beta-card{position:relative;margin:14px 0;background:linear-gradient(160deg,#2b2103,#171204);
   border-color:#4a3a08}
 .beta-card-head{display:flex;gap:12px;align-items:center}
@@ -1322,3 +1324,8 @@ th:first-child,td:first-child{min-width:130px}
   .queue-item,.alert-item{grid-template-columns:minmax(0,1fr)}
   .compare-row{font-size:.86rem}
 }
+
+/* Referência de layout do Estúdio: prévia contida, sem corte nem esticar */
+.studio-ref-preview{display:block;width:100%;max-height:220px;object-fit:contain;background:#000;border:1px solid #4a3a08;border-radius:14px;margin:8px 0}
+.studio-ref-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.studio-ref-actions input[type=file]{max-width:100%}

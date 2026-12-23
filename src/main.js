@@ -678,11 +678,20 @@ function ensureStudio() {
   }).catch((e) => { studioLoading = null; console.error('estúdio falhou', e); toast('Não consegui abrir o Estúdio agora.'); return null })
   return studioLoading
 }
+let studioPreloadScheduled = false
+function preloadStudio() {
+  if (studio || studioLoading || studioPreloadScheduled || !isAdmin()) return
+  studioPreloadScheduled = true
+  const run = () => { studioPreloadScheduled = false; ensureStudio() }
+  if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 2500 })
+  else setTimeout(run, 800)
+}
 const studioView = () => {
   if (!studio) { ensureStudio(); return `<h1>Estúdio de Prompts</h1>
-    <div class="card" role="status" aria-label="Carregando o Estúdio">
-      <div class="skeleton-lines"><span></span><span></span><span></span></div>
-      <p class="small muted">Abrindo o Estúdio…</p></div>` }
+    <div class="studio-clean" role="status" aria-label="Carregando o Estúdio">
+      <div class="card"><div class="skeleton-lines"><span></span><span></span><span></span><span></span><span></span></div></div>
+      <div class="card"><div class="skeleton-lines"><span></span><span></span><span></span><span></span></div>
+      <p class="small muted">Abrindo o Estúdio…</p></div></div>` }
   return studio.viewHTML()
 }
 
@@ -4882,7 +4891,10 @@ function bind() {
   })
   document.querySelectorAll('[data-go]').forEach((b) => {
     b.onclick = (e) => { e.preventDefault(); ui.profileOpen = false; if (b.dataset.authTab) ui.authTab = b.dataset.authTab; go(b.dataset.go) }
+    if (b.dataset.go === 'estudio') ['mouseenter', 'focus', 'touchstart'].forEach((ev) =>
+      b.addEventListener(ev, () => ensureStudio(), { passive: true }))
   })
+  preloadStudio()
   document.querySelectorAll('[data-visitor-enter]').forEach((b) => {
     b.onclick = () => { try { sessionStorage.setItem('pricelens-visitor', '1') } catch {} go('inicio') } })
   document.querySelectorAll('[data-community]').forEach((b) => {
