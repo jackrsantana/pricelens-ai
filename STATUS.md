@@ -85,6 +85,20 @@ Quem subir código atualiza este arquivo no mesmo push.
   reserva), chamada por Jackson, reconciliada sobre a main 09e405b
   [pricelens] sem reverter nada.
 - **Quando:** 2026-12-23 de manhã (refatoração de estatísticas)
+- **O que mudou (GA4 + UTM):** Jackson aprovou em 23/12 instalar GA4
+  gratuito + UTM antes do carrossel do dia. Reconciliado sobre a main
+  52bbe394 [pessoal] (4 commits da reserva baixados: estatísticas,
+  Estúdio/PWA, performance, splash). Novo src/analytics.js: tag GA4 só
+  carrega com VITE_GA_MEASUREMENT_ID (G-...) na Vercel; sem ela nada
+  mede. Eventos page_view/tela, sign_up, clique_cadastro_google,
+  clique_oferta, clique_apoiar, retorno_usuario, sem PII. Legendas do
+  Estúdio com link direto UTM (source=instagram, medium=organic,
+  campaign tema-mascote-data; carrossel carrossel-temas-data); arte
+  mantém tinyurl. PENDENTE passo manual de Jackson: criar propriedade
+  GA4 em pricelens.ai@gmail.com e colar o ID na Vercel (Production) +
+  redeploy; bio orientada no README. Arquivos: src/analytics.js,
+  src/main.js, src/instagram-studio.js, src/changelog.js,
+  .env.example, README.md, STATUS.md.
 - **O que mudou (hashtags de volume):** Jackson corrigiu em 23/12:
   hashtags estavam específicas demais; quer as genéricas de maior
   engajamento/volume ligadas ao tema. Gerador agora: exatamente 5 =

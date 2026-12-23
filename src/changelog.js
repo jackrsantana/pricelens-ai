@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'ga4-utm-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T09:45:00-03:00',
+    when: '23/12 · 09:45',
+    icon: '📊',
+    title: 'GA4 + UTM preparados: medir origem, cadastro e retorno',
+    desc: 'O site ganhou a tag do Google Analytics 4 (gratuito) atrás da variável VITE_GA_MEASUREMENT_ID na Vercel: sem o ID cadastrado, nada é medido. Com o ID, mede visitas por tela, cadastro (sign_up), clique em oferta, clique em apoiar e retorno de quem já tinha vindo, sem enviar nome nem e-mail. As legendas do Estúdio agora levam link direto com UTM padronizada (utm_source=instagram, utm_medium=organic, utm_campaign por tema e data), então dá para saber de qual post veio cada visita. Falta o passo manual: criar a propriedade GA4 na conta pricelens.ai@gmail.com e colar o ID G-... na Vercel.',
+  },
+  {
     id: 'correcao-abertura-2026-12-23',
     audience: 'todos',
     at: '2026-12-23T09:26:00-03:00',

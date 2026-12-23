@@ -878,11 +878,20 @@ export function createInstagramStudio(ctx) {
   // frente. Não altera prompts/artes já gerados.
   const HISTORY_NOTE = 'Histórico completo no site: preços de todos os produtos desde jan/2026, com varredura diária — economia de verdade pro bolso de São Gotardo.'
   // CTA padrão (Jackson, 23/12): Instagram + site + reporte de divergência.
-  const CTA_LINES = [
+  // UTM padronizada (GA4, 23/12/2026): link direto do site na legenda
+  // com utm_source/medium/campaign por tema+data, para medir de qual
+  // post veio cada visita/cadastro. A arte mantém o tinyurl curto.
+  const utmLink = (campaign) =>
+    `pricelens-ai-blue.vercel.app/?utm_source=instagram&utm_medium=organic&utm_campaign=${campaign}`
+  const campaignSlug = (parts, date) =>
+    [...parts, date].join('-').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80)
+  const ctaLines = (campaign) => [
     '👉 Siga @pricelens.ai pra não perder as próximas ofertas, salve este post e compartilhe com quem ama economizar!',
-    '🔎 Confira a comparação completa no site: tinyurl.com/pricelens-ai (link na bio do @pricelens.ai)',
-    '⚠️ Achou algum preço ou oferta divergente do folheto? Reporte direto no site: tinyurl.com/pricelens-ai — a gente confere e corrige. 💛',
+    `🔎 Confira a comparação completa no site: ${utmLink(campaign)} (ou pelo link na bio do @pricelens.ai)`,
+    `⚠️ Achou algum preço ou oferta divergente do folheto? Reporte direto no site: ${utmLink(campaign)} — a gente confere e corrige. 💛`,
   ]
+  const CTA_LINES = ctaLines(campaignSlug([st.themeSel || 'ofertas'], baseDate()))
   function top14Caption(items) {
     const meta = criterionMeta()
     const lines = items.map((r, i) =>
@@ -909,7 +918,7 @@ export function createInstagramStudio(ctx) {
     parts.push(
       `Isso é só um recorte: ${HISTORY_NOTE} 👇`,
       '',
-      ...CTA_LINES,
+      ...ctaLines(campaignSlug([st.themeSel || 'ofertas', st.mascot], baseDate())),
       '',
       'O PriceLens.AI ainda está em fase BETA: se ele te ajuda a economizar, apoie o projeto pelo link da bio e ajude a manter no ar. 💛',
       '',
@@ -1857,7 +1866,7 @@ export function createInstagramStudio(ctx) {
       blocks.join('\n\n'),
       '',
       `👉 Arraste para ver todos os slides. ${HISTORY_NOTE}`,
-      ...CTA_LINES,
+      ...ctaLines(campaignSlug(['carrossel', ...drafts.map((d) => d.theme || '')], drafts[0]?.art_date || baseDate())),
       '💛 Estamos em fase BETA: apoie pelo link da bio e ajude o PriceLens.AI a crescer.',
       '',
       hashtags,

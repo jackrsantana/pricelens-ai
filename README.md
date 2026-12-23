@@ -81,6 +81,29 @@ App web (Vite + JS) publicado na Vercel no projeto `pricelens-ai`
   Benefícios de indicação/sugestão aprovada estão em desenho e são
   anunciados na UI sem promessa de valor/prazo.
 
+## Analytics (GA4 + UTM) — aprovado por Jackson em 23/12/2026
+
+- Código em `src/analytics.js`: tag do Google Analytics 4 carregada só
+  se `VITE_GA_MEASUREMENT_ID` (formato `G-XXXXXXXXXX`) estiver cadastrada
+  na Vercel (Production). Sem a variável, nenhuma medição sai do navegador.
+- Eventos: `page_view` por tela, `sign_up` (cadastro por e-mail),
+  `clique_cadastro_google`, `clique_oferta` (adicionar à lista / ver
+  folheto, com produto/mercado/preço), `clique_apoiar` e
+  `retorno_usuario`. Nenhum nome/e-mail é enviado ao GA4.
+- UTM: legendas do Estúdio levam link direto
+  `pricelens-ai-blue.vercel.app/?utm_source=instagram&utm_medium=organic&utm_campaign=<tema>-<mascote>-<data>`
+  (carrossel: `carrossel-<temas>-<data>`). A arte mantém o tinyurl curto.
+  Link da bio recomendado:
+  `https://pricelens-ai-blue.vercel.app/?utm_source=instagram&utm_medium=bio&utm_campaign=perfil`
+  (ou apontar o tinyurl da bio para esse endereço).
+- Passo manual único (conta pricelens.ai@gmail.com): criar a propriedade
+  em analytics.google.com (conta PriceLens.AI, propriedade PriceLens.AI,
+  fluxo Web para pricelens-ai-blue.vercel.app, fuso America/Sao_Paulo,
+  moeda BRL), copiar o ID de medição `G-...` e colar em Vercel >
+  projeto pricelens-ai > Settings > Environment Variables >
+  `VITE_GA_MEASUREMENT_ID` (Production), depois redeploy. Conferir em
+  GA4 > Relatórios > Tempo real abrindo o site.
+
 ## Barra mobile + Estúdio Instagram (admin)
 - A barra de navegação inferior do celular rola horizontalmente (snap, scrollbar
   oculta, fade na borda direita) e centraliza o item ativo ao navegar — nenhum

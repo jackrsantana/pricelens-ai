@@ -3,6 +3,11 @@ import { comparisonKey, canonicalProduct, normalizeOffer, expandGroupedOffers, n
 import { parseFlyerLines, parseFlyerText, parseFlyerWords, guessMarketAndValidity, wordsToLines } from './flyer-parse.js'
 import { createPwa } from './pwa.js'
 import { createNews } from './news.js'
+import { initAnalytics, trackEvent, trackPageView } from './analytics.js'
+
+// GA4 + UTM (23/12/2026): só mede se VITE_GA_MEASUREMENT_ID estiver
+// cadastrada na Vercel; sem ela, nenhum dado sai do navegador.
+initAnalytics()
 
 // ---------- slogan dinâmico (título da aba + cabeçalho da barra lateral) ----------
 const SLOGANS = [
@@ -781,7 +786,7 @@ function go(v, extra = {}) {
   }
   if (v === 'novo' && !isAdmin()) { toast('Cadastrar ofertas é só para o administrador.'); v = currentUser ? 'inicio' : 'conta' }
   if (v === 'estudio' && !isAdmin()) { toast('O Estúdio de Prompts é só para o administrador.'); v = currentUser ? 'inicio' : 'conta' }
-  view = v; Object.assign(ui, extra); ui.bestLimit = BEST_BATCH; ui.offersLimit = OFFERS_BATCH; ui.flyersLimit = 20
+  view = v; trackPageView(v); Object.assign(ui, extra); ui.bestLimit = BEST_BATCH; ui.offersLimit = OFFERS_BATCH; ui.flyersLimit = 20
   if (['folhetos', 'mercados', 'novo'].includes(v)) ensureArchiveData()
   if (infiniteTimer) { clearTimeout(infiniteTimer); infiniteTimer = null; infiniteLoading = false; hideInfinitePill(true) }
   // Troca de tela é render síncrono local: sem overlay nem espera.
@@ -5467,6 +5472,7 @@ function render() {
     if ((view === 'novo' || view === 'estudio') && authReady && !isAdmin()) view = 'inicio'
     if (isVisitor() && !VISITOR_VIEWS.includes(view)) view = 'inicio'
     if (currentUser && view === 'landing') view = 'inicio'
+    trackPageView(view)
     if (view === 'landing' && !currentUser) {
       $('#app').innerHTML = vLanding()
     } else {
@@ -5577,7 +5583,7 @@ function bind() {
     b.onclick = (e) => {
       e.preventDefault(); ui.profileOpen = false
       if (b.dataset.community === 'suggest') openSuggestModal()
-      else if (b.dataset.community === 'support') openSupportModal()
+      else if (b.dataset.community === 'support') { trackEvent('clique_apoiar', { origem: 'botao_apoiar' }); openSupportModal() }
       else if (b.dataset.community === 'share') openShareModal()
     }
   })
@@ -5620,9 +5626,11 @@ function bind() {
   if (gq) gq.oninput = () => {
     if (isVisitor()) { toast('Crie sua conta grátis para buscar em todas as ofertas.'); go('conta'); return }
     ui.q = gq.value; ui.offersQ = gq.value; ui.offersLimit = OFFERS_BATCH; if (view !== 'ofertas') { view = 'ofertas'; render(); const n = $('#offers-q'); n?.focus(); n?.setSelectionRange(n.value.length, n.value.length) } }
-  document.querySelectorAll('[data-add-list]').forEach((b) => { b.onclick = () => addToList(b.dataset.addList) })
+  document.querySelectorAll('[data-add-list]').forEach((b) => { b.onclick = () => { const o = S.offers.find((x) => x.id === b.dataset.addList); trackEvent('clique_oferta', { acao: 'adicionar_lista', produto: o?.product || '', mercado: o ? marketName(o.marketId) : '', preco: o?.price || 0 }); addToList(b.dataset.addList) } })
   document.querySelectorAll('[data-view-offer]').forEach((b) => {
     b.onclick = () => {
+      const o = S.offers.find((x) => x.id === b.dataset.viewOffer)
+      trackEvent('clique_oferta', { acao: 'ver_folheto', produto: o?.product || '', mercado: o ? marketName(o.marketId) : '', preco: o?.price || 0 })
       if (isVisitor()) { toast('Crie sua conta grátis para ver o folheto inteiro e conferir cada oferta.'); go('conta'); return }
       openFlyerViewer(b.dataset.viewOffer)
     }
@@ -5958,6 +5966,7 @@ function bind() {
         localStorage.setItem('pricelens-region', currentRegion)
         localStorage.setItem('pricelens-region-pending', currentRegion)
       } catch { /* ok */ }
+      trackEvent('clique_cadastro_google', { method: 'google' })
       const { error } = await sb.auth.signInWithOAuth({ provider: 'google',
         options: { redirectTo: window.location.origin } })
       if (error) throw error
@@ -5998,8 +6007,8 @@ function bind() {
       options: { emailRedirectTo: window.location.origin,
         data: { ...(fullName ? { full_name: fullName } : {}), region: chosenRegion } } })
     if (error) msg(friendlyAuthError(error))
-    else if (!data.session) { offerSavePassword(email, pw, fullName); msg('Conta criada! Toque no link do e-mail de confirmação que enviamos para confirmar e já entrar logado.', true) }
-    else { offerSavePassword(email, pw, fullName); toast('Conta criada! Bem-vindo ao PriceLens.AI.'); go('inicio') } }
+    else if (!data.session) { trackEvent('sign_up', { method: 'email' }); offerSavePassword(email, pw, fullName); msg('Conta criada! Toque no link do e-mail de confirmação que enviamos para confirmar e já entrar logado.', true) }
+    else { trackEvent('sign_up', { method: 'email' }); offerSavePassword(email, pw, fullName); toast('Conta criada! Bem-vindo ao PriceLens.AI.'); go('inicio') } }
   const signupForm = $('#signup-form')
   if (signupForm) signupForm.onsubmit = (e) => { e.preventDefault(); doSignup() }
   const rp = $('#reset-password')
