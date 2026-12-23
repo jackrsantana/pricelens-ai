@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'consistencia-contagens-2026-12-23',
+    audience: 'todos',
+    at: '2026-12-23T09:55:00-03:00',
+    when: '23/12 · 09:55',
+    icon: '🧮',
+    title: 'Contagens consistentes durante o carregamento',
+    desc: 'Durante a abertura, alguns totais apareciam primeiro com a contagem parcial do que já tinha carregado e depois corrigiam para o total real. Agora, enquanto o arquivo completo não chega, esses lugares mostram “…” ou um esqueleto de carregamento, nunca um número parcial como se fosse o total. O indicador “Vencendo em 7 dias” e o gráfico da mesma janela passaram a usar exatamente a mesma conta, e o gráfico de economia por categoria ganhou a barra “Outras categorias”, para a soma das categorias bater com a economia potencial do topo da Dashboard.',
+  },
+  {
     id: 'ga4-utm-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T09:45:00-03:00',

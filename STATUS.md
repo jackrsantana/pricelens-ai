@@ -2,6 +2,28 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Consistência de contagens (23/12, sobre 52bbe39):** verificação
+  real no celular achou contagem parcial exibida como total durante o
+  carregamento (KPI Folhetos guardados 30→279; relatório admin
+  30/519/345 de 519/17 → 279/3.544/1.160 de 3.544/222), KPI
+  "Vencendo em 7 dias" 319 contra gráfico 344 e economia por
+  categoria somando R$ 114,78 contra KPI R$ 117,28. Causas: fallback
+  para regionFlyers()/regionOffers() (subconjunto só-vigentes) antes
+  do contador leve/arquivo completo; KPI deduplicava produto+mercado
+  e gráfico não; gráfico de economia cortava nas 6 maiores categorias
+  sem agrupar a cauda. Correções em src/main.js: helpers
+  flyersTotalKnown/offersTotalKnown/flyersByMarketKnown/totalDisplay
+  (total só com arquivo completo ou contador leve real, senão "…"),
+  skeleton no relatório admin e na verificação de consistência sem
+  arquivo, placeholders em Folhetos/Ofertas/Mercados/placar, troca de
+  região zera bootCounts e contador de região antiga não entra;
+  expiringWindow() única (hoje..+6, vigentes sem deduplicar) para
+  KPI, gráfico e texto; barra "Outras categorias" com a cauda somada
+  e detalhada. Harness Node: janela 344 com duplicadas, soma das
+  categorias = KPI, sem fallback parcial. Sem mexer em dados,
+  validades 2027, selo de menor preço ou combos no histórico
+  (decisão de Jackson à parte). Arquivos: src/main.js,
+  src/changelog.js, STATUS.md.
 - **REGRESSÃO splash travada corrigida (23/12, sobre 32da1ba):** causa
   raiz era corrupção no helper `$`: `el.querySelectores` sem `(s)`
   fazia `$()` retornar undefined sempre; render jogava exceção, o

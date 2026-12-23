@@ -47,6 +47,17 @@ let dataVersion = 0
 let archiveLoaded = false, archiveLoading = null
 let historyMeta = null, historySummaryKeys = new Set()
 let bootCounts = { offersTotal: null, flyersTotal: null, flyersByMarket: {} }
+// Consistencia (23/12): contagem parcial NUNCA aparece como total.
+// Total so com arquivo completo ou contador leve real (bootCounts);
+// enquanto nao chega, placeholder. A abertura so com vigentes faz
+// regionOffers()/regionFlyers() serem subconjunto ate ensureArchiveData.
+const flyersTotalKnown = () => archiveLoaded ? regionFlyers().length : bootCounts.flyersTotal
+const offersTotalKnown = () => archiveLoaded ? regionOffers().length : bootCounts.offersTotal
+const flyersByMarketKnown = (id) => archiveLoaded
+  ? S.flyers.filter((f) => f.marketId === id).length
+  : (Object.prototype.hasOwnProperty.call(bootCounts.flyersByMarket, id)
+    ? bootCounts.flyersByMarket[id] : null)
+const totalDisplay = (v) => v == null ? '…' : v
 let dashLazyHTML = null // sobe a cada troca de dados: invalida caches de cálculo
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
 
@@ -234,6 +245,7 @@ function setRegion(id) {
   ui.bestMarket = ''; ui.offersMarket = ''; ui.flyerMarket = ''
   ui.bestLimit = BEST_BATCH; ui.offersLimit = OFFERS_BATCH
   persistRegion()
+  bootCounts = { offersTotal: null, flyersTotal: null, flyersByMarket: {} }
   historyMeta = null; historySummaryKeys.clear()
   render(); window.scrollTo(0, 0)
   refreshBootCounts().then(() => render())
@@ -1947,6 +1959,16 @@ function chartLine(points, fmt = (v) => v) {
     <text x="${left}" y="${base + 20}" class="chart-lbl chart-lbl-start">${esc(points[0].label)}</text>
     <text x="${right}" y="${base + 20}" class="chart-lbl chart-lbl-end">${esc(points[points.length - 1].label)}</text></svg>`
 }
+// Janela unica de vencimento (23/12): hoje + proximos 6 dias, ofertas
+// vigentes SEM deduplicar. KPI, grafico e texto usam esta mesma conta;
+// a lista "Vencendo em breve" deduplica so para exibir, rotulada assim.
+function expiringWindow(valid) {
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(i)
+    return { date, list: valid.filter((o) => validityOf(o) === date) }
+  })
+  return { days, total: days.reduce((a, d) => a + d.list.length, 0) }
+}
 function dashboardChartsHTML(valid, comp, wins, catSaving, byCat) {
   // Regra (23/12): estatística nomeia os dois lados e o critério, ou sai.
   // Economia é sempre 1º menor preço contra o 2º menor, de outro mercado,
@@ -1959,10 +1981,9 @@ function dashboardChartsHTML(valid, comp, wins, catSaving, byCat) {
     return { label: m.name, value: list.length,
       detail: `${m.name}: ${pl(list.length, 'oferta vigente', 'ofertas vigentes')} (${valid.length ? (list.length / valid.length * 100).toFixed(0) : 0}% das ${pl(valid.length, 'oferta vigente', 'ofertas vigentes')} de ${regionLabel()}) · ${pl(disc.length, 'oferta', 'ofertas')} com desconto anunciado no folheto${disc.length ? ` (média de −${(disc.reduce((a, o) => a + discountPct(o), 0) / disc.length).toFixed(0)}% sobre o “de” anunciado; maior: −${discountPct(topDisc).toFixed(0)}% em ${topDisc.product} ${topDisc.qty}${topDisc.unit}, de ${money(topDisc.oldPrice)} por ${money(topDisc.price)})` : ''} · ${pl(exp, 'oferta vencendo', 'ofertas vencendo')} hoje ou em até 2 dias · é o mais barato em ${wins[m.id] || 0} de ${pl(comp.length, 'produto comparado', 'produtos comparados')} entre mercados · cobre ${pl(new Set(list.map((o) => categoryOf(o.product))).size, 'categoria', 'categorias')}.` }
   }).filter((d) => d.value > 0).sort((a, b) => b.value - a.value)
-  // Vencendo hoje + próximos 6 dias = janela de 7 dias, título e conta batendo.
-  const expDays = Array.from({ length: 7 }, (_, i) => {
-    const d = addDays(i)
-    const list = valid.filter((o) => validityOf(o) === d)
+  // Vencendo hoje + próximos 6 dias = janela de 7 dias, título e conta
+  // batendo com o KPI (mesma funcao expiringWindow, sem deduplicar).
+  const expDays = expiringWindow(valid).days.map(({ date: d, list }, i) => {
     const top = [...list].sort((a, b) => discountPct(b) - discountPct(a)).slice(0, 3)
       .map((o) => `${o.product} ${o.qty}${o.unit} ${money(o.price)} no ${marketShort(marketName(o.marketId))}`).join(' · ')
     return { label: i === 0 ? 'hoje' : fmtDate(d).slice(0, 5), value: list.length,
@@ -2005,12 +2026,22 @@ function dashboardChartsHTML(valid, comp, wins, catSaving, byCat) {
       detail: `Demais categorias somadas (${catRest.map(([l, v]) => `${l}: ${v}`).join(' · ')}): ${pl(restValue, 'oferta vigente', 'ofertas vigentes')}, ${(restValue / Math.max(1, valid.length) * 100).toFixed(0)}% das ${pl(valid.length, 'oferta vigente', 'ofertas vigentes')}. Agrupadas só para a rosca caber na tela; cada categoria continua separada nos filtros de ofertas.` })
   }
   const savingTotal = Object.values(catSaving).reduce((a, v) => a + v, 0)
-  const savingData = Object.entries(catSaving).sort((a, b) => b[1] - a[1]).slice(0, 6)
+  const savingSorted = Object.entries(catSaving).sort((a, b) => b[1] - a[1])
+  const savingData = savingSorted.slice(0, 6)
     .map(([label, value]) => {
       const gs = comp.filter((g) => categoryOf(g.product) === label)
       const top = [...gs].sort((a, b) => b.saving - a.saving)[0]
       return { label, value, detail: `${label}: ${money(value)} de economia somada (${savingTotal ? (value / savingTotal * 100).toFixed(0) : 0}% da economia somada de todas as categorias) nos ${pl(gs.length, 'produto comparado', 'produtos comparados')} da categoria — soma da diferença do 1º para o 2º menor preço de cada produto, na premissa de comprar 1 unidade de cada um no mercado mais barato${top ? ` · maior economia individual: ${comparedDetail(top)}` : ''}.` }
     })
+  // Categorias alem das 6 maiores entram agrupadas: a soma das barras
+  // exibidas bate com o KPI de economia potencial (antes faltava a
+  // cauda, ex.: R$ 114,78 exibidos contra R$ 117,28 do KPI).
+  const savingRest = savingSorted.slice(6)
+  if (savingRest.length) {
+    const restValue = savingRest.reduce((a, [, v]) => a + v, 0)
+    savingData.push({ label: 'Outras categorias', value: restValue,
+      detail: `Outras categorias somadas (${savingRest.map(([l, v]) => `${l}: ${money(v)}`).join(' · ')}): ${money(restValue)} de economia somada (${savingTotal ? (restValue / savingTotal * 100).toFixed(0) : 0}% da economia somada de todas as categorias) — soma da diferença do 1º para o 2º menor preço de cada produto comparado dessas categorias, na premissa de comprar 1 unidade de cada um no mercado mais barato. Agrupadas só para o gráfico caber; com elas, a soma das barras bate com o KPI de economia potencial.` })
+  }
   const winsData = regionMarkets().map((m) => ({ label: m.name, value: wins[m.id] || 0,
       detail: `${m.name}: é o mais barato em ${wins[m.id] || 0} de ${pl(comp.length, 'produto comparado', 'produtos comparados')} entre mercados (${comp.length ? ((wins[m.id] || 0) / comp.length * 100).toFixed(0) : 0}% dos comparados) · economia somada onde vence: ${money(comp.filter((g) => g.best.marketId === m.id).reduce((a, g) => a + g.saving, 0))}, somando a diferença para o 2º menor preço de cada produto que ele vence · ${pl(valid.filter((o) => o.marketId === m.id).length, 'oferta vigente', 'ofertas vigentes')} no total · vencer em muitos itens não garante a cesta mais barata: confira a Lista.` }))
     .sort((a, b) => b.value - a.value)
@@ -2225,7 +2256,7 @@ function vInicioVisitante() {
     ${regionMarkets().map((m) => `<tr><td class="wide" data-label="Mercado"><b>${esc(m.name)}</b></td>
       <td data-label="Ofertas vigentes">${valid.filter((o) => o.marketId === m.id).length}</td>
       <td data-label="Mais barato em">${pl(wins[m.id] || 0,'produto','produtos')}</td>
-      <td data-label="Folhetos">${archiveLoaded ? S.flyers.filter((f) => f.marketId === m.id).length : (bootCounts.flyersByMarket[m.id] ?? S.flyers.filter((f) => f.marketId === m.id).length)}</td></tr>`).join('')}
+      <td data-label="Folhetos">${totalDisplay(flyersByMarketKnown(m.id))}</td></tr>`).join('')}
     </table></div>`
   : emptyBox('Nenhum mercado cadastrado', 'Envie o folheto de um mercado que eu leio nome e endereço dele, ou cadastre na mão.', 'Enviar folheto', 'novo')}
 
@@ -2302,8 +2333,9 @@ function insights() {
   const intel = economicIntel()
   if (intel.opportunities) out.push(`<b>${pl(intel.opportunities,'oportunidade real','oportunidades reais')}</b> contra o histórico do próprio mercado: nova mínima ou preço abaixo do habitual, com base de registros anteriores.`)
   if (intel.counts['Promoção recorrente']) out.push(`<b>${pl(intel.counts['Promoção recorrente'],'promoção recorrente','promoções recorrentes')}</b>: desconto anunciado, mas o preço é o habitual daquele mercado na maioria dos registros. Compare pelo preço, não pelo percentual.`)
-  const expired = archiveLoaded ? regionOffers().filter((o) => !isValid(o)).length
-    : Math.max(0, (bootCounts.offersTotal ?? regionOffers().length) - regionOffers().filter(isValid).length)
+  const expiredKnown = offersTotalKnown()
+  const expired = expiredKnown == null ? 0
+    : Math.max(0, expiredKnown - regionOffers().filter(isValid).length)
   if (expired) out.push(`${pl(expired,'oferta já venceu','ofertas já venceram')} e ${expired === 1 ? 'saiu' : 'saíram'} das contas do comparativo (só oferta vigente entra na comparação).`)
   if (!out.length) out.push('Quando houver folhetos de pelo menos dois mercados, os insights de economia aparecem aqui, calculados só com os preços cadastrados — sem número inventado.')
   return out
@@ -2420,7 +2452,8 @@ function vInicio() {
   const expiringAll = dedupeOffers(valid.filter((o) => { const v = validityOf(o); return v && v <= addDays(6) })
     .sort((a, b) => validityOf(a).localeCompare(validityOf(b)) || a.price - b.price))
   const expiring = expiringAll.slice(0, 6)
-  const expiringCount = expiringAll.length
+  // KPI = total da janela sem deduplicar, igual ao grafico e ao texto.
+  const expiringCount = expiringWindow(valid).total
   const leader = Object.entries(wins).sort((a, b) => b[1] - a[1])[0]
   const leaderTies = leader && leader[1] > 0
     ? Object.entries(wins).filter(([id, n]) => n === leader[1] && id !== leader[0]) : []
@@ -2465,14 +2498,14 @@ function vInicio() {
       <span class="kpi-link">Ver o ranking ›</span></button>
     <button class="card kpi" data-kpi="vencendo"><span class="lbl">Vencendo em 7 dias</span>
       <span class="num">${expiringCount}</span>
-      <span class="lbl">ofertas para aproveitar já</span>
+      <span class="lbl">ofertas vigentes vencendo hoje ou nos próximos 6 dias</span>
       <span class="kpi-link">Ver ofertas ›</span></button>
     <button class="card kpi" data-kpi="ofertas"><span class="lbl">Ofertas vigentes</span>
       <span class="num">${valid.length}</span>
       <span class="lbl">em ${pl(regionMarkets().length,'mercado','mercados')}</span>
       <span class="kpi-link">Ver ofertas ›</span></button>
     <button class="card kpi" data-kpi="folhetos"><span class="lbl">Folhetos guardados</span>
-      <span class="num">${bootCounts.flyersTotal ?? regionFlyers().length}</span>
+      <span class="num">${totalDisplay(flyersTotalKnown())}</span>
       <span class="lbl">${archiveLoaded ? regionOffers().filter((o) => o.flyerId).length + ' ofertas vindas de folheto' : valid.filter((o) => o.flyerId).length + ' ofertas vigentes vindas de folheto'}</span>
       <span class="kpi-link">Ver folhetos ›</span></button>
   </div>
@@ -2659,8 +2692,8 @@ function offerRowHTML(o, gmap, savingOf) {
 function vOfertas() {
   const allOffers = regionOffers()
   const valid = allOffers.filter(isValid)
-  const totalOffers = archiveLoaded ? allOffers.length : (bootCounts.offersTotal ?? allOffers.length)
-  const expiredCount = archiveLoaded ? allOffers.filter((o) => !isValid(o)).length
+  const totalOffers = offersTotalKnown()
+  const expiredCount = totalOffers == null ? null
     : Math.max(0, totalOffers - valid.length)
   const gmap = new Map(groups(true).map((g) => [groupKey(g.best), g]))
   let list = ui.onlyValid ? [...valid] : [...allOffers]
@@ -2684,7 +2717,7 @@ function vOfertas() {
   ${regionSelectorHTML('dash-region')}
   ${!regionHasMarkets() ? regionEmptyHTML() : `
   <p class="muted">Todas as ofertas cadastradas em ${esc(regionLabel())}, com o recorte do folheto, o preço por unidade e a economia de cada uma.</p>
-  ${isAdmin() && allOffers.some((o) => o.flyerId && !o.crop) ? `<div class="pair-grid">
+  ${isAdmin() && archiveLoaded && allOffers.some((o) => o.flyerId && !o.crop) ? `<div class="pair-grid">
     <div class="card" style="border-color:var(--orange)">
       <h3 style="margin-top:0">✂️ ${pl(allOffers.filter((o) => o.flyerId && !o.crop).length,'oferta','ofertas')} sem recorte de imagem</h3>
       <p class="small muted">São ofertas já no site cuja foto recortada do produto não foi gerada (ex.: folheto que veio da vigia). Dá para reprocessar a partir das páginas guardadas, sem reler o folheto.</p>
@@ -2693,9 +2726,9 @@ function vOfertas() {
     ${aiDisclaimerHTML()}
   </div>` : aiDisclaimerHTML()}
   <div class="grid cards offers-kpis">
-    ${stat('Ofertas no total', totalOffers, `em ${pl(regionMarkets().length,'mercado','mercados')} de ${regionLabel()}, contando vigentes e vencidas`, 'todas')}
+    ${stat('Ofertas no total', totalDisplay(totalOffers), totalOffers == null ? 'contando o arquivo completo…' : `em ${pl(regionMarkets().length,'mercado','mercados')} de ${regionLabel()}, contando vigentes e vencidas`, 'todas')}
     ${stat('Vigentes', valid.length, 'dentro da validade hoje; com condição/alerta ficam fora do comparativo', 'vigentes')}
-    ${stat('Vencidas', expiredCount, 'fora das contas até atualizar o folheto', 'vencidas')}
+    ${stat('Vencidas', totalDisplay(expiredCount), expiredCount == null ? 'contando o arquivo completo…' : 'fora das contas até atualizar o folheto', 'vencidas')}
     ${stat('Produtos na grade', gmap.size, 'produto + quantidade vigente sem condição/alerta, independente da marca', 'grade')}
     ${(() => { const in48 = valid.filter((o) => { const v = normalizeValidity(o.validUntil, o.createdAt); return v && v <= new Date(Date.parse(todayISO() + 'T12:00:00Z') + 2 * 864e5).toISOString().slice(0, 10) }).length
       return stat('Vencendo já', in48, in48 ? `ofertas vigentes vencendo até ${fmtDate(addDays(2))}` : 'nenhuma oferta vigente vencendo até ' + fmtDate(addDays(2)), 'validade') })()}
@@ -3057,6 +3090,12 @@ function adminReportText() {
 function adminReportHTML() {
   if (!isAdmin()) return ''
   if (queueState.status === 'idle') loadQueue()
+  // Sem arquivo completo, o relatorio sairia com contagem parcial como
+  // total (30 folhetos/519 ofertas virando 279/3.544): skeleton ate la.
+  if (!archiveLoaded) return `<div class="card" style="margin-top:14px">
+    <h3 style="margin-top:0">📋 Relatório do admin</h3>
+    <div class="skeleton-lines"><span></span><span></span><span></span><span></span></div>
+    <p class="small muted">Carregando o arquivo completo para o relatório sair com os totais reais…</p></div>`
   return `<div class="card" style="margin-top:14px">
     <h3 style="margin-top:0">📋 Relatório do admin</h3>
     <p class="small muted">Resumo conclusivo gerado dos dados reais da base e da fila da vigia, neste momento. Onde não há dado, ele diz “sem dado” — nada é inventado.</p>
@@ -3116,11 +3155,13 @@ function vFolhetos() {
   <h1>Folhetos enviados</h1>
   ${regionSelectorHTML('dash-region')}
   ${!regionHasMarkets() ? regionEmptyHTML('folhetos') + (isAdmin() ? '<div class="row" style="justify-content:center;margin-top:12px"><button class="btn narrow" data-go="novo">+ Enviar folheto de ' + esc(regionLabel()) + '</button></div>' : '') : `
-  <p class="muted">Todos os <b>${pl(bootCounts.flyersTotal ?? regionFlyers().length,'folheto','folhetos')} de ${pl(esc(regionLabel()),'guardado','guardados')}</b> no PriceLens.AI estão listados abaixo (use a busca/filtro para estreitar). Cada foto ou página de PDF com as suas ofertas, o mercado associado e a validade. Toque na imagem para ampliar.</p>
+  <p class="muted">${flyersTotalKnown() == null
+    ? `Os folhetos guardados de <b>${esc(regionLabel())}</b> no PriceLens.AI estão listados abaixo (contando o arquivo completo…; use a busca/filtro para estreitar).`
+    : `Todos os <b>${pl(flyersTotalKnown(),'folheto','folhetos')} de ${pl(esc(regionLabel()),'guardado','guardados')}</b> no PriceLens.AI estão listados abaixo (use a busca/filtro para estreitar).`} Cada foto ou página de PDF com as suas ofertas, o mercado associado e a validade. Toque na imagem para ampliar.</p>
   ${isAdmin() ? '<button class="btn" data-go="novo" style="max-width:340px">+ Enviar folheto</button>' : ''}
   <div class="pair-grid">
   ${queueHighlightHTML()}
-  ${isAdmin() ? (() => {
+  ${isAdmin() && archiveLoaded ? (() => {
     const missing = regionFlyers().map((f) => ({ f, n: (offersByFlyer.get(f.id) || []).filter((o) => !o.crop).length })).filter((x) => x.n > 0)
     if (!missing.length) return ''
     return `<div class="card" style="margin-top:14px;border-color:var(--orange)">
@@ -3134,17 +3175,21 @@ function vFolhetos() {
   })() : ''}
   </div>
   <div class="grid cards" style="margin-top:14px">
-    ${stat('Folhetos guardados', bootCounts.flyersTotal ?? regionFlyers().length, 'de todo o período, vigentes e vencidos')}
-    ${stat('Ofertas vindas de folheto', regionOffers().filter((o) => o.flyerId).length, 'salvas a partir das leituras, de todo o período')}
-    ${stat('Mercados com folheto guardado', new Set(regionFlyers().map((f) => f.marketId)).size, `de ${pl(regionMarkets().length,'mercado cadastrado','mercados cadastrados')}, contando folheto de qualquer época`)}
-    ${stat('Recortes gerados', chk.withCrop, `de ${pl(regionOffers().filter((o) => o.flyerId).length,'oferta','ofertas')} de folheto`)}
+    ${stat('Folhetos guardados', totalDisplay(flyersTotalKnown()), flyersTotalKnown() == null ? 'contando o arquivo completo…' : 'de todo o período, vigentes e vencidos')}
+    ${stat('Ofertas vindas de folheto', archiveLoaded ? regionOffers().filter((o) => o.flyerId).length : '…', archiveLoaded ? 'salvas a partir das leituras, de todo o período' : 'contando o arquivo completo…')}
+    ${stat('Mercados com folheto guardado', archiveLoaded ? new Set(regionFlyers().map((f) => f.marketId)).size
+      : totalDisplay(bootCounts.flyersTotal == null ? null
+        : regionMarkets().filter((m) => (bootCounts.flyersByMarket[m.id] || 0) > 0).length),
+      `de ${pl(regionMarkets().length,'mercado cadastrado','mercados cadastrados')}, contando folheto de qualquer época`)}
+    ${stat('Recortes gerados', archiveLoaded ? chk.withCrop : '…', archiveLoaded ? `de ${pl(regionOffers().filter((o) => o.flyerId).length,'oferta','ofertas')} de folheto` : 'contando o arquivo completo…')}
   </div>
   ${adminReportHTML()}
   ${isAdmin() ? `  <div class="card" style="margin-top:14px">
     <h3 style="margin-top:0">Verificação de consistência</h3>
     <p class="small muted">Confere recortes, contagens, duplicidades e endereços. O que não tem evidência é sinalizado aqui, sem inventar dado.</p>
-    <p class="small" style="margin:.3em 0">${pl(chk.noPage,'oferta','ofertas')} sem página de origem · ${pl(chk.dup,'duplicada provável','duplicadas prováveis')} ·
-    ${pl(chk.noAddress,'mercado','mercados')} sem endereço · ${pl(chk.withCrop,'recorte pronto','recortes prontos')}</p>
+    ${archiveLoaded ? `<p class="small" style="margin:.3em 0">${pl(chk.noPage,'oferta','ofertas')} sem página de origem · ${pl(chk.dup,'duplicada provável','duplicadas prováveis')} ·
+    ${pl(chk.noAddress,'mercado','mercados')} sem endereço · ${pl(chk.withCrop,'recorte pronto','recortes prontos')}</p>`
+    : '<div class="skeleton-lines"><span></span><span></span></div><p class="small muted">Carregando o arquivo completo para conferir com os totais reais…</p>'}
     <button class="btn ghost small" id="audit-flyers">Conferir folhetos</button>
     <button class="btn ghost small" id="verify-flyers">Verificar e corrigir tudo</button>
     <span id="verify-result" class="small"></span>
@@ -3237,7 +3282,7 @@ function vMercados() {
           Cidade: ${esc(m.city || regionLabel(marketRegion(m)))} · MG<br>
           Endereço: ${esc(m.address || 'não informado')}<br>
           Localização: ${m.lat ? '<span class="badge ok">configurada</span>' : '<span class="badge warn">não configurada</span>'}<br>
-          Ofertas: ${pl(mOffers.length,'vigente','vigentes')} agora · ${pl(mFlyers.length,'folheto guardado','folhetos guardados')} de todo o período<br>
+          Ofertas: ${pl(mOffers.length,'vigente','vigentes')} agora · ${flyersByMarketKnown(m.id) == null ? 'folhetos guardados: contando…' : pl(flyersByMarketKnown(m.id),'folheto guardado','folhetos guardados') + ' de todo o período'}<br>
           Placar: ${comparedGroups().length ? `mais barato em ${wins[m.id] || 0} de ${pl(comparedGroups().length,'produto comparado','produtos comparados')} entre mercados` : 'ainda sem produto comparado entre mercados'}<br>
           Sua lista aqui: ${pending ? `${pl(pending,'item','itens')} da lista neste mercado` : 'nenhum item da lista neste mercado'}</p>
         ${marketContactHTML(m)}
@@ -4814,6 +4859,7 @@ const rowToFlyer = (f) => ({ id: f.id, marketId: f.market_id, title: f.title || 
   sourceUrl: validSourceUrl(f.source_url), pages: f.pages || [], createdAt: f.created_at })
 async function refreshBootCounts() {
   if (!sb) return
+  const regionAtStart = currentRegion
   try {
     const regionIds = regionMarkets().map((m) => m.id)
     const [offersCount, flyerIds] = await Promise.all([
@@ -4822,6 +4868,7 @@ async function refreshBootCounts() {
         : Promise.resolve({ count: 0 }),
       fetchRows('flyers', { orderCol: 'id', columns: 'id,market_id' }),
     ])
+    if (currentRegion !== regionAtStart) return // regiao trocou: contador velho nao entra
     bootCounts.offersTotal = offersCount.count ?? bootCounts.offersTotal
     const byMarket = {}
     for (const f of flyerIds) byMarket[f.market_id] = (byMarket[f.market_id] || 0) + 1
@@ -4862,7 +4909,7 @@ async function loadRemote() {
     sanitizeStateDates()
     supaError = ''
     save()
-    refreshBootCounts().then(() => { if (view === 'inicio' || view === 'folhetos') render() })
+    refreshBootCounts().then(() => { if (['inicio', 'folhetos', 'ofertas', 'mercados'].includes(view)) render() })
     if (bootTimedOut && dataReady) { bootTimedOut = false; supaError = ''; render() }
   } catch (e) {
     console.error(e); supaError = 'Não consegui atualizar os preços agora. Mostrando o que já estava carregado.'
@@ -4872,7 +4919,8 @@ async function loadRemote() {
 // "so vigentes", sincronizacao do admin). Mescla com o estado local:
 // edicao local ainda nao sincronizada vence; nada some.
 function ensureArchiveData() {
-  if (archiveLoaded || !sb) return Promise.resolve()
+  if (!sb) { archiveLoaded = true; return Promise.resolve() } // sem servidor, o estado local e o arquivo
+  if (archiveLoaded) return Promise.resolve()
   if (archiveLoading) return archiveLoading
   archiveLoading = (async () => {
     try {
@@ -5197,7 +5245,7 @@ function queueReportHTML() {
   const pending = rows.filter((q) => q.status === 'pending')
   const approved = rows.filter((q) => q.status === 'approved')
   const discarded = rows.filter((q) => q.status === 'discarded')
-  const already = pending.filter(queueAlreadyExists)
+  const already = archiveLoaded ? pending.filter(queueAlreadyExists) : null
   const stat = (lbl, num, sub) => `<div class="card"><div class="lbl">${lbl}</div><div class="num">${num}</div><div class="lbl">${sub}</div></div>`
   return `<div class="card" style="margin-top:14px">
     <h3 style="margin-top:0">🗞️ Relatório da vigia do Instagram</h3>
@@ -5206,10 +5254,10 @@ function queueReportHTML() {
       ${stat('Posts encontrados', rows.length, 'registrados pela vigia (histórico da fila)')}
       ${stat('Novos na fila', pending.length, 'aguardando sua revisão')}
       ${stat('Já no site', approved.length, 'aprovados e publicados por você')}
-      ${stat('Já existiam', already.length, 'na fila, mas já estão no site')}
+      ${stat('Já existiam', totalDisplay(already?.length ?? null), already == null ? 'conferindo com o arquivo completo…' : 'na fila, mas já estão no site')}
       ${stat('Descartados', discarded.length, 'que você descartou da fila')}
     </div>
-    ${already.length ? `<p class="small">⚠️ Já existem no site e estão na fila: ${already.map((q) => `<b>${esc(q.market_name || 'mercado')}</b> (até ${fmtDate(q.valid_until)})`).join(' · ')} — pode descartar sem revisar.</p>` : ''}
+    ${already?.length ? `<p class="small">⚠️ Já existem no site e estão na fila: ${already.map((q) => `<b>${esc(q.market_name || 'mercado')}</b> (até ${fmtDate(q.valid_until)})`).join(' · ')} — pode descartar sem revisar.</p>` : ''}
     ${rows.length ? `<p class="small muted">Últimos encontrados: ${rows.slice(0, 6).map((q) =>
       `${esc(q.market_name || 'mercado')} · ${fmtDate(String(q.created_at || '').slice(0, 10))} · ${q.status === 'pending' ? 'na fila' : q.status === 'approved' ? 'no site' : 'descartado'}`).join(' | ')}</p>` : '<p class="small muted">Nenhum post registrado pela vigia ainda.</p>'}
   </div>`
