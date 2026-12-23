@@ -2,6 +2,14 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Atalho Google Analytics (23/12, sobre cf5346cd):** Jackson pediu
+  botão de atalho só no painel administrador, sem duplicar
+  estatísticas no PriceLens. Botão externo "Google Analytics ↗"
+  (analytics.google.com, nova aba) nas ações admin da Dashboard e
+  na área admin de Minha conta, ambos atrás de isAdmin()/
+  currentRole admin — comum/visitante não veem. Ícone grafico novo.
+  GA4 já ativo (propriedade criada, ID na Vercel, redeploy Ready em
+  23/12). Arquivos: src/main.js, src/changelog.js, STATUS.md.
 - **Consistência de contagens (23/12, sobre 52bbe39):** verificação
   real no celular achou contagem parcial exibida como total durante o
   carregamento (KPI Folhetos guardados 30→279; relatório admin

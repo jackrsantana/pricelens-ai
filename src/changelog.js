@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'atalho-analytics-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T10:15:00-03:00',
+    when: '23/12 · 10:15',
+    icon: '📊',
+    title: 'Atalho para o Google Analytics no painel do admin',
+    desc: 'Só para o administrador: botão “Google Analytics ↗” nas ações da Dashboard (ao lado de Enviar folheto e Estúdio de Prompts) e na área do admin em Minha conta. É só um atalho externo para analytics.google.com, na conta pricelens.ai@gmail.com — nenhuma estatística é duplicada dentro do PriceLens.AI; visitas, origem, cadastro e retorno você acompanha direto lá. Usuário comum e visitante não veem esse botão.',
+  },
+  {
     id: 'consistencia-contagens-2026-12-23',
     audience: 'todos',
     at: '2026-12-23T09:55:00-03:00',
@@ -33,7 +42,7 @@ export const CHANGELOG = [
     when: '23/12 · 09:45',
     icon: '📊',
     title: 'GA4 + UTM preparados: medir origem, cadastro e retorno',
-    desc: 'O site ganhou a tag do Google Analytics 4 (gratuito) atrás da variável VITE_GA_MEASUREMENT_ID na Vercel: sem o ID cadastrado, nada é medido. Com o ID, mede visitas por tela, cadastro (sign_up), clique em oferta, clique em apoiar e retorno de quem já tinha vindo, sem enviar nome nem e-mail. As legendas do Estúdio agora levam link direto com UTM padronizada (utm_source=instagram, utm_medium=organic, utm_campaign por tema e data), então dá para saber de qual post veio cada visita. Falta o passo manual: criar a propriedade GA4 na conta pricelens.ai@gmail.com e colar o ID G-... na Vercel.',
+    desc: 'O site ganhou a tag do Google Analytics 4 (gratuito) atrás da variável VITE_GA_MEASUREMENT_ID na Vercel: sem o ID cadastrado, nada é medido. Com o ID, mede visitas por tela, cadastro (sign_up), clique em oferta, clique em apoiar e retorno de quem já tinha vindo, sem enviar nome nem e-mail. As legendas do Estúdio agora levam link direto com UTM padronizada (utm_source=instagram, utm_medium=organic, utm_campaign por tema e data), então dá para saber de qual post veio cada visita. Propriedade criada na conta pricelens.ai@gmail.com e ID cadastrado na Vercel em 23/12: medição ativa.',
   },
   {
     id: 'correcao-abertura-2026-12-23',

@@ -766,6 +766,7 @@ const ICON_PATHS = {
   coracao: '<path d="M12 20.5S4 15.3 4 9.6A4.6 4.6 0 0 1 12 6a4.6 4.6 0 0 1 8 3.6c0 5.7-8 10.9-8 10.9z"/>',
   instagram: '<rect x="4" y="4" width="16" height="16" rx="4.5"/><circle cx="12" cy="12" r="3.6"/><circle cx="17" cy="7" r="1" fill="currentColor"/>',
   compartilhar: '<circle cx="6" cy="12" r="2.6"/><circle cx="17.5" cy="5.5" r="2.6"/><circle cx="17.5" cy="18.5" r="2.6"/><path d="M8.4 10.8l6.7-4M8.4 13.2l6.7 4"/>',
+  grafico: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
 }
 const icon = (name, cls = 'ic-svg') =>
   `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ''}</svg>`
@@ -2512,6 +2513,7 @@ function vInicio() {
   ${isAdmin() ? `<div class="dash-actions">
     <button class="btn narrow dash-action" data-go="novo">${icon('camera')}<span>Enviar folheto</span></button>
     <button class="btn ghost narrow dash-action" data-go="estudio">${icon('instagram')}<span>Estúdio de Prompts</span></button>
+    <a class="btn ghost narrow dash-action" href="https://analytics.google.com" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px">${icon('grafico')}<span>Google Analytics ↗</span></a>
   </div>` : ''}
 
   <div class="dash-top">
@@ -5364,6 +5366,9 @@ function vConta() {
       ${currentRole === 'admin' ? `<h3>Estúdio de Prompts</h3>
       <p class="small muted">Relatório do dia, arte do post (Feed/Story) com preços exatos, legenda e hashtags prontas para o @pricelens.ai.</p>
       <button class="btn narrow" data-go="estudio">${icon('instagram')} Abrir Estúdio de Prompts</button>
+      <h3>Google Analytics 📊</h3>
+      <p class="small muted">Atalho para as estatísticas do site (visitas, origem, cadastro e retorno) direto no Google Analytics, na conta pricelens.ai@gmail.com. Nada é duplicado aqui dentro: os números ficam só lá.</p>
+      <a class="btn ghost narrow" href="https://analytics.google.com" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;gap:8px">${icon('grafico')} Abrir Google Analytics ↗</a>
       <h3>Ofertas reportadas${newReportsBadge()}</h3>
       <p class="small muted">Alertas de usuários logados sobre valores divergentes (a extração é feita por IA). Confira no folheto, corrija a oferta se for o caso e marque o status — nada é corrigido automaticamente.</p>
       ${reportsState.newCount > 0 ? `<div class="notice">Você tem <b>${pl(reportsState.newCount,'reporte novo','reportes novos')}</b> aguardando revisão.</div>` : ''}
