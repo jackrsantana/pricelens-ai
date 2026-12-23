@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-rascunho-zip-horario-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T06:25:00-03:00',
+    when: '23/12 · 06:25',
+    icon: '🕡',
+    title: 'Estúdio: horário no nome do ZIP do rascunho',
+    desc: 'O nome do Baixar tudo (.zip) agora traz categoria, data, horário de atualização do rascunho e mascote (ex.: pricelens-hortifruti-2026-12-23-06h30-faro.zip), para não confundir quando você faz mais de uma postagem no mesmo dia. Prompt e legenda baixados separados em .txt seguem o mesmo padrão de nome.',
+  },
+  {
     id: 'estudio-rascunho-baixar-zip-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T06:20:00-03:00',

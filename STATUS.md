@@ -7,6 +7,12 @@ Quem subir código atualiza este arquivo no mesmo push.
   principal), reconciliada sobre a main 378cc901 [pessoal] da reserva
   (13 commits de 22/12 à noite preservados), sem reverter nada.
 - **Quando:** 2026-12-23 de manhã
+- **O que mudou (horário no ZIP):** Jackson pediu incluir o horário
+  no nome do ZIP do rascunho (mais de uma postagem no mesmo dia):
+  pricelens-<categoria>-<data>-<HHhMM>-<mascote>.zip, horário de
+  atualização do rascunho em America/Sao_Paulo (fallback data/horário
+  da arte); prompt/legenda .txt avulsos no mesmo padrão. Changelog
+  admin. Arquivos: src/instagram-studio.js, src/changelog.js, STATUS.md.
 - **O que mudou (baixar rascunho):** sugestão de Jackson testando no
   computador: lista de rascunhos com Baixar tudo (.zip) sem abrir —
   nome pricelens-<categoria>-<data>-<mascote>.zip, dentro

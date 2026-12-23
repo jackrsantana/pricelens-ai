@@ -1414,13 +1414,31 @@ export function createInstagramStudio(ctx) {
       </div>`).join('')
   }
   // Baixar do rascunho sem abrir (pedido de Jackson em 23/12): ZIP único
-  // com nome sugestivo (categoria + data + mascote) contendo as duas
-  // referências numeradas na ordem de anexar no Gemini, prompt e legenda
-  // em .txt. ZIP montado aqui mesmo (método store, sem biblioteca nova).
+  // com nome sugestivo (categoria + data + horário + mascote, porque ele
+  // faz mais de uma postagem no mesmo dia) contendo as duas referências
+  // numeradas na ordem de anexar no Gemini, prompt e legenda em .txt.
+  // ZIP montado aqui mesmo (método store, sem biblioteca nova).
   const slugify = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'rascunho'
-  const draftZipName = (d) =>
-    `pricelens-${slugify(d.theme)}-${d.art_date || baseDate()}-${slugify(d.mascot)}.zip`
+  // Carimbo do nome: horário de atualização do rascunho convertido para
+  // America/Sao_Paulo (ex.: 2026-12-23-06h30); sem updated_at, cai para
+  // data/horário da arte e, por último, agora em São Paulo.
+  const draftStamp = (d) => {
+    const iso = d.updated_at || d.created_at
+    const dt = iso ? new Date(iso) : null
+    if (dt && !Number.isNaN(dt.getTime())) {
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit',
+        day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+      }).formatToParts(dt).map((x) => [x.type, x.value]))
+      return `${p.year}-${p.month}-${p.day}-${p.hour}h${p.minute}`
+    }
+    const time = String(d.art_time || artTime()).replace(':', 'h')
+    return `${d.art_date || baseDate()}-${time}`
+  }
+  const draftBaseName = (d) =>
+    `pricelens-${slugify(d.theme)}-${draftStamp(d)}-${slugify(d.mascot)}`
+  const draftZipName = (d) => `${draftBaseName(d)}.zip`
   function downloadBlob(blob, name) {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -1646,13 +1664,13 @@ export function createInstagramStudio(ctx) {
     document.querySelectorAll('[data-draft-download-prompt]').forEach((b) => {
       b.onclick = () => {
         const d = findDraft(b.dataset.draftDownloadPrompt)
-        if (d) { downloadText(`prompt-${slugify(d.theme)}-${d.art_date || baseDate()}-${slugify(d.mascot)}.txt`, d.prompt); toast('Prompt baixado em arquivo de texto ⬇️') }
+        if (d) { downloadText(`prompt-${draftBaseName(d)}.txt`, d.prompt); toast('Prompt baixado em arquivo de texto ⬇️') }
       }
     })
     document.querySelectorAll('[data-draft-download-caption]').forEach((b) => {
       b.onclick = () => {
         const d = findDraft(b.dataset.draftDownloadCaption)
-        if (d) { downloadText(`legenda-${slugify(d.theme)}-${d.art_date || baseDate()}-${slugify(d.mascot)}.txt`, d.caption); toast('Legenda baixada em arquivo de texto ⬇️') }
+        if (d) { downloadText(`legenda-${draftBaseName(d)}.txt`, d.caption); toast('Legenda baixada em arquivo de texto ⬇️') }
       }
     })
     document.querySelectorAll('[data-draft-download-kit]').forEach((b) => {
