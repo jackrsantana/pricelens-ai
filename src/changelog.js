@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-preset-mascotes-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T17:40:00-03:00',
+    when: '23/12 · 17:40',
+    icon: '🎠',
+    title: 'Estúdio: preset com Faro nas Carnes e Olívia no Hortifruti',
+    desc: 'Correção do mapeamento definido por Jackson: o preset de um toque da Fila de geração agora monta Lupi Natal (cesta da ceia) + Faro Carnes (farejando as melhores ofertas de carne) + Olívia Hortifruti (Top 10 de hortifruti). Antes os dois últimos estavam invertidos. A fila e os rascunhos já gerados não mudam; o preset novo vale ao montar a próxima fila. O preset do dia continua seguindo a rotação do calendário da semana.',
+  },
+  {
     id: 'arquivo-completo-falsas-vigentes-2026-12-23',
     audience: 'todos',
     at: '2026-12-23T17:40:00-03:00',

@@ -2,6 +2,19 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Preset da fila com mascotes certos (23/12, sobre 151a470):**
+  Jackson definiu Lupi Natal (cesta da ceia) + Faro Carnes
+  (farejando as melhores ofertas de carne) + Olívia Hortifruti
+  (Top 10 de hortifruti); o preset de um toque estava invertido
+  nos dois últimos. Corrigidos botão, itens inseridos e toast em
+  src/instagram-studio.js, com entrada no changelog. Fila e
+  rascunhos atuais intactos. Preset do dia/calendário e vigia das
+  12:30 não usam esse preset: o do dia segue a rotação semanal
+  intencional (ter/qua feira/hortifruti com Faro) e a vigia só gera
+  a fila já montada; divergência de intenção registrada para
+  Jackson decidir se a rotação também muda. Arquivos:
+  src/instagram-studio.js, src/changelog.js, STATUS.md. Próximo:
+  Jackson testar o preset e gerar o carrossel dos três mascotes.
 - **Arquivo completo resiliente + falsas vigentes (23/12, sobre
   ba71eee):** Jackson relatou erro recorrente "Não consegui carregar
   o arquivo completo" com Relatório do admin e Verificação de

@@ -1640,7 +1640,7 @@ export function createInstagramStudio(ctx) {
         <button type="button" class="btn narrow" id="studio-queue-add" ${q.length >= 3 ? 'disabled' : ''}>➕ Adicionar à fila</button>
       </div>
       <div class="community-actions" style="margin:8px 0">
-        <button type="button" class="btn ghost narrow" id="studio-queue-preset">🎠 Preset: Lupi Natal + Faro Hortifruti + Olívia Carnes</button>
+        <button type="button" class="btn ghost narrow" id="studio-queue-preset">🎠 Preset: Lupi Natal + Faro Carnes + Olívia Hortifruti</button>
         <button type="button" class="btn ghost narrow" id="studio-queue-preset-day">📅 Preset do dia (calendário)</button>
         ${q.length ? '<button type="button" class="btn ghost narrow" id="studio-queue-clear">Limpar fila</button>' : ''}
       </div>
@@ -2175,9 +2175,9 @@ export function createInstagramStudio(ctx) {
       st.queue = []
       if (await queueInsert([
         { theme: 'Natal', mascot: 'lupi' },
-        { theme: 'Hortifruti', mascot: 'faro' },
-        { theme: 'Carnes', mascot: 'olivia' },
-      ])) { rerender(); toast('Preset montado: Lupi Natal, Faro Hortifruti, Olívia Carnes 🎠') }
+        { theme: 'Carnes', mascot: 'faro' },
+        { theme: 'Hortifruti', mascot: 'olivia' },
+      ])) { rerender(); toast('Preset montado: Lupi Natal, Faro Carnes, Olívia Hortifruti 🎠') }
     }
     const qPresetDay = document.querySelector('#studio-queue-preset-day')
     if (qPresetDay) qPresetDay.onclick = async () => {
