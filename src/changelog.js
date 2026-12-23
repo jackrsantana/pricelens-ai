@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-hashtags-volume-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T07:00:00-03:00',
+    when: '23/12 · 07:00',
+    icon: '#️⃣',
+    title: 'Estúdio: hashtags genéricas de maior volume',
+    desc: 'Correção de Jackson: as hashtags estavam específicas demais. Agora a legenda segue sempre a estrutura #SaoGotardo + categoria forte + 2 genéricas grandes do tema/economia (#ofertas, #promocao, #economia, #compras, #supermercado, #natal, #churrasco, conforme o tema) + #PriceLensAI — exatamente 5, variando por categoria. Ex.: carrossel de Natal sai #SaoGotardo #CeiaDeNatal #natal #promocao #PriceLensAI. O volume exato de cada hashtag só a busca do Instagram mostra; o gerador usa as genéricas reconhecidamente grandes ligadas ao tema, sem inventar número.',
+  },
+  {
     id: 'estudio-fila-geracao-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T06:56:00-03:00',

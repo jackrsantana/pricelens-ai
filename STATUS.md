@@ -3,6 +3,14 @@
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
 
+- **O que mudou (hashtags de volume):** Jackson corrigiu em 23/12:
+  hashtags estavam específicas demais; quer as genéricas de maior
+  engajamento/volume ligadas ao tema. Gerador agora: exatamente 5 =
+  #SaoGotardo + categoria forte + 2 genéricas grandes do tema/economia
+  (#ofertas, #promocao, #economia, #compras, #supermercado, #natal,
+  #churrasco...) + #PriceLensAI, variando por categoria. Volume exato
+  só na busca do Instagram; sem número inventado. Arquivos:
+  src/instagram-studio.js, src/changelog.js, STATUS.md. Build ok.
 - **O que mudou (fila de geração do Estúdio):** Jackson pediu
   automatização máxima em 23/12 e mandou apagar os 3 rascunhos de
   hoje (apagados do Supabase, tabela zerada). Nova tabela

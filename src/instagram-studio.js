@@ -267,69 +267,56 @@ export function createInstagramStudio(ctx) {
     'papel higienico', 'sabonete', 'banana', 'tomate', 'batata', 'cebola']
   const normTxt = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 
-  // Hashtags da legenda (pedido de Jackson em 23/12): EXATAMENTE 5,
-  // contextuais por tema/categoria/cidade e variando entre posts —
-  // nunca o bloco genérico fixo repetido, nunca hashtag enganosa
-  // (só entra o que o tema/critério/data realmente são).
+  // Hashtags da legenda (correção de Jackson em 23/12): EXATAMENTE 5,
+  // priorizando volume/engajamento. Estrutura fixa:
+  // #SaoGotardo + categoria forte + 2 genéricas grandes do tema/economia
+  // + #PriceLensAI. As genéricas são as reconhecidamente grandes no
+  // Instagram (#ofertas, #promocao, #economia, #compras, #supermercado,
+  // #natal, #churrasco...), ligadas ao tema e variando por categoria/data.
+  // Volumes exatos só a busca do app mostra; não inventamos número aqui.
   const hashtagSeed = (txt) => [...String(txt)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7)
+  // [categoria forte, ...genéricas grandes do tema em ordem de volume]
   function themeHashtags(theme) {
     const t = normTxt(theme)
-    if (/natal|ceia/.test(t)) return ['#CeiaDeNatal', '#Natal', '#ComprasDeNatal']
-    if (/hortifruti|quarta verde|feira|fruta|verdura/.test(t)) return ['#Hortifruti', '#Feira', '#FrutasEVerduras', '#QuartaVerde']
-    if (/churrasco/.test(t)) return ['#Churrasco', '#Carnes', '#FimDeSemana']
-    if (/carne|frango|aves|peixe|frios|embutidos/.test(t)) return ['#Carnes', '#Acougue', '#CarnesEmOferta']
-    if (/cesta|basico|mercearia|massas|congelados/.test(t)) return ['#CestaEconomica', '#ComprasDoMes', '#Mercearia']
-    if (/limpeza|lavanderia|casa|utilidades/.test(t)) return ['#Limpeza', '#CasaLimpa', '#Lavanderia']
-    if (/fitness/.test(t)) return ['#Fitness', '#VidaSaudavel', '#Treino']
-    if (/vinho/.test(t)) return ['#Vinhos', '#Vinho', '#Brinde']
-    if (/cerveja/.test(t)) return ['#Cerveja', '#FimDeSemana', '#Brinde']
-    if (/bebida|refrigerante|suco/.test(t)) return ['#Bebidas', '#Refrigerante', '#Suco']
-    if (/padaria|cafe|cha|laticinios|ovos/.test(t)) return ['#CafeDaManha', '#Padaria', '#Cafe']
-    if (/doce|bomboniere|biscoito|snack/.test(t)) return ['#Doces', '#Sobremesa', '#Lanche']
-    if (/beleza|cuidados pessoais|higiene/.test(t)) return ['#Beleza', '#Autocuidado', '#CuidadosPessoais']
-    if (/bebe|crianca/.test(t)) return ['#Bebe', '#Maternidade', '#Criancas']
-    if (/pet/.test(t)) return ['#Pet', '#Cachorro', '#Gato']
-    if (/ano novo/.test(t)) return ['#AnoNovo', '#Reveillon', '#Festa']
-    if (/pascoa/.test(t)) return ['#Pascoa', '#Chocolate', '#Festa']
-    if (/junina/.test(t)) return ['#FestaJunina', '#SaoJoao', '#Arraia']
-    if (/black friday/.test(t)) return ['#BlackFriday', '#Ofertas', '#Desconto']
-    if (/volta as aulas/.test(t)) return ['#VoltaAsAulas', '#Escola', '#Lancheira']
-    if (/fim de semana/.test(t)) return ['#FimDeSemana', '#Churrasco', '#Descanso']
-    return ['#OfertasDoDia', '#EconomiaReal', '#Supermercado']
+    if (/natal|ceia/.test(t)) return ['#CeiaDeNatal', '#natal', '#ofertas', '#promocao', '#compras']
+    if (/hortifruti|quarta verde|feira|fruta|verdura/.test(t)) return ['#hortifruti', '#ofertas', '#promocao', '#feira', '#compras']
+    if (/churrasco/.test(t)) return ['#churrasco', '#ofertas', '#promocao', '#cerveja', '#fimdesemana']
+    if (/carne|frango|aves|peixe|frios|embutidos/.test(t)) return ['#carnes', '#ofertas', '#promocao', '#churrasco', '#supermercado']
+    if (/cesta|basico|mercearia|massas|congelados/.test(t)) return ['#supermercado', '#ofertas', '#economia', '#compras', '#promocao']
+    if (/limpeza|lavanderia|casa|utilidades/.test(t)) return ['#limpeza', '#ofertas', '#promocao', '#casa', '#economia']
+    if (/fitness/.test(t)) return ['#fitness', '#saude', '#ofertas', '#promocao', '#treino']
+    if (/vinho/.test(t)) return ['#vinho', '#ofertas', '#promocao', '#natal', '#compras']
+    if (/cerveja/.test(t)) return ['#cerveja', '#ofertas', '#promocao', '#churrasco', '#fimdesemana']
+    if (/bebida|refrigerante|suco/.test(t)) return ['#bebidas', '#ofertas', '#promocao', '#supermercado', '#compras']
+    if (/padaria|cafe|cha|laticinios|ovos/.test(t)) return ['#padaria', '#cafe', '#ofertas', '#promocao', '#supermercado']
+    if (/doce|bomboniere|biscoito|snack/.test(t)) return ['#doces', '#ofertas', '#promocao', '#chocolate', '#compras']
+    if (/beleza|cuidados pessoais|higiene/.test(t)) return ['#beleza', '#ofertas', '#promocao', '#autocuidado', '#compras']
+    if (/bebe|crianca/.test(t)) return ['#bebe', '#maternidade', '#ofertas', '#promocao', '#compras']
+    if (/pet/.test(t)) return ['#pet', '#cachorro', '#gato', '#ofertas', '#promocao']
+    if (/ano novo/.test(t)) return ['#anonovo', '#reveillon', '#ofertas', '#promocao', '#festa']
+    if (/pascoa/.test(t)) return ['#pascoa', '#chocolate', '#ofertas', '#promocao', '#compras']
+    if (/junina/.test(t)) return ['#festajunina', '#saojoao', '#ofertas', '#promocao', '#festa']
+    if (/black friday/.test(t)) return ['#blackfriday', '#ofertas', '#promocao', '#desconto', '#compras']
+    if (/volta as aulas/.test(t)) return ['#voltaasaulas', '#ofertas', '#promocao', '#escola', '#compras']
+    if (/fim de semana/.test(t)) return ['#fimdesemana', '#ofertas', '#promocao', '#churrasco', '#compras']
+    return ['#supermercado', '#ofertas', '#promocao', '#economia', '#compras']
   }
   function captionHashtags({ themes = [], criterion = '', mascot = '', date = '' } = {}) {
     const seed = hashtagSeed(`${date}|${themes.join('|')}|${criterion}|${mascot}|${st.titleVariant}`)
-    const pick = (arr, salt = 0) => arr[(seed + salt) % arr.length]
-    const intent = {
-      batalha: ['#ComparativoDePrecos', '#BatalhaDePrecos'],
-      desconto: ['#OfertasDoDia', '#Desconto'],
-      diferenca: ['#EconomiaReal', '#MenorPreco'],
-      preco: ['#MenorPreco', '#PrecoBaixo'],
-      cesta: ['#EconomiaDomestica', '#ComprasDoMes'],
-      vencendo: ['#UltimaOportunidade', '#OfertasDoDia'],
-      ultima: ['#UltimaOportunidade', '#OfertasDoDia'],
-      relampago: ['#OfertasRelampago', '#UltimaOportunidade'],
-      queda: ['#MenorPreco', '#EconomiaReal'],
-      minima: ['#MenorPreco', '#EconomiaReal'],
-      investigacao: ['#PrecoJusto', '#ComparativoDePrecos'],
-    }[criterion] || ['#OfertasDoDia', '#EconomiaReal', '#ComparativoDePrecos']
-    const d = new Date((date || baseDate()) + 'T12:00:00Z')
-    const seasonal = d.getUTCMonth() === 11 && d.getUTCDate() <= 25 ? ['#Natal', '#CeiaDeNatal']
-      : d.getUTCDay() === 3 ? ['#QuartaVerde', '#Feira']
-      : d.getUTCDay() === 5 ? ['#Sextou', '#FimDeSemana']
-      : ['#EconomiaReal', '#OfertasDoDia']
-    const themeTags = themes.flatMap((t) => themeHashtags(t))
-    // Carrossel com 3 temas: cidade + 1 hashtag de cada slide + marca.
-    // Post único: cidade + tema + intenção + contexto + marca/rotação.
-    const primary = [...new Set(themes.map((t) => themeHashtags(t)[0]))]
-    const ordered = themes.length >= 3
-      ? ['#SaoGotardo', ...primary.slice(0, 3), '#PriceLensAI']
-      : ['#SaoGotardo', pick(themeTags.length ? themeTags : intent),
-          pick(intent, 1), pick([...themeTags.slice(1), ...seasonal], 2),
-          pick(['#PriceLensAI', '#EconomiaReal', '#ComparativoDePrecos'], 3)]
-    const fill = [...primary, ...themeTags, ...intent, ...seasonal,
-      '#OfertasDoDia', '#EconomiaReal', '#Supermercado', '#PriceLensAI']
-    return [...new Set([...ordered, ...fill])].slice(0, 5).join(' ')
+    const lists = (themes.length ? themes : ['']).map((t) => themeHashtags(t))
+    // Categoria forte: tema sazonal manda (Natal/ceia); senão a primeira.
+    const seasonalFirst = lists.find((l) => l[0] === '#CeiaDeNatal')
+    const category = (seasonalFirst || lists[0])[0]
+    // Genéricas grandes: as do tema primeiro, depois o núcleo de economia.
+    // Gira o par por data/tema para variar sem cair em hashtag pequena.
+    const genericPool = [...new Set([
+      ...lists.flatMap((l) => l.slice(1)),
+      '#ofertas', '#promocao', '#economia', '#compras', '#supermercado',
+    ])].filter((h) => h !== category)
+    // Âncora na maior genérica do tema; a segunda gira entre a 2ª e a 3ª.
+    const generics = [genericPool[0], genericPool[1 + (seed % 2)]]
+    return [...new Set(['#SaoGotardo', category, ...generics, '#PriceLensAI',
+      ...genericPool])].slice(0, 5).join(' ')
   }
 
   // ---------- tema/foco, calendário da semana e título automático ----------
@@ -1834,7 +1821,7 @@ export function createInstagramStudio(ctx) {
     return scored.slice(0, 3).map(({ c }) => `• ${c.length > 130 ? `${c.slice(0, 127)}…` : c}`)
   }
   function carouselCaption(drafts) {
-    // Exatamente 5 hashtags: cidade + tema de cada slide + marca
+    // Exatamente 5 hashtags: cidade + categoria forte + 2 genéricas grandes + marca
     // (antes unia as dos rascunhos e saíam até 8).
     const hashtags = captionHashtags({ themes: drafts.map((d) => d.theme || d.title || ''),
       mascot: drafts.map((d) => d.mascot).join('-'), date: drafts[0]?.art_date || '' })
