@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-sugerir-texto-dinamico-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T05:55:00-03:00',
+    when: '23/12 · 05:55',
+    icon: '🎲',
+    title: 'Estúdio: sugerir texto bem mais dinâmico',
+    desc: 'Título, subtítulo e rodapé ganharam gerador combinatório contextual: tema, mascote com voz própria (Lupi anfitrião, Faro farejador, Olívia analista), dia da semana, quantidade real de ofertas, total e economia reais, urgência de validade, rivalidade entre mercados e sazonalidade, com easter egg ocasional dos mascotes. Novo botão Sugerir conjunto gira os três combinando; cada campo continua girando sozinho, sem repetir em sequência. Rodapé mantém fase BETA, apoio pelo link da bio, @pricelens.ai e link, variando só a chamada.',
+  },
+  {
     id: 'estudio-sem-badge-rival-mascote-2026-12-22',
     audience: 'admin',
     at: '2026-12-22T23:59:00-03:00',

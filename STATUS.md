@@ -3,13 +3,20 @@
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
 
-- **Última conta que trabalhou:** pessoal (jack.rsantana@gmail.com, a
-  reserva), chamada por Jackson para assumir — última correção de
-  acabamento do Estúdio após verificação visual real no celular do
-  deploy 2eec424, reconciliada sobre a main 2eec424 [pessoal] (que já
-  trazia acabamento mobile + correção da animação do Lupi), sem
-  reverter nada disso.
-- **Quando:** 2026-12-22 à noite (badge do rival/oferta ativa/mascote 23:59 sobre 05441ca; validade colada no destaque 23:58 sobre 82f2ca5; destaque mais barato no Estúdio 23:55 sobre 3eb38c7; boot/F5 + relatório da vigia + trava anti-duplicado sobre 4beedfa; antes: Estúdio rápido + prompt EN + referência de layout sobre 29100ee, autorizado por Jackson às 22:27)
+- **Última conta que trabalhou:** pricelens (pricelens.ai@gmail.com, a
+  principal), reconciliada sobre a main 378cc901 [pessoal] da reserva
+  (13 commits de 22/12 à noite preservados), sem reverter nada.
+- **Quando:** 2026-12-23 de manhã
+- **O que mudou (sugerir texto dinâmico):** pedido de Jackson por voz:
+  título/subtítulo/rodapé do Estúdio estavam muito fixos. Gerador
+  combinatório contextual em src/instagram-studio.js (tema, mascote
+  com voz própria Lupi/Faro/Olívia, dia da semana, quantidade real,
+  total/economia reais, urgência real, rivalidade, sazonalidade,
+  easter egg ocasional), dezenas de combinações sem repetir em
+  sequência, botão Sugerir conjunto (os três combinando) + botões
+  individuais mantidos. Rodapé sempre fase BETA + apoie link da bio +
+  @pricelens.ai + link. Molde travado/verbatim mantidos. Changelog
+  admin. Arquivos: src/instagram-studio.js, src/changelog.js, STATUS.md.
 - **O que mudou (badge/mascote 23:59):** arte do Jackson trazia pill em destaque repetindo rival (Dalila R$ 26,99), "Oferta ativa"/"Preço Exclusivo" inventados pelo Gemini a partir da referência e Lupi como robô genérico com placa LUPI. Prompt/prévia em src/instagram-studio.js: removido o badge laranja do card (único selo = desconto % com preço antigo), proibido pill/tag com mercado/preço rival e textos de status/exclusividade, comparativo só na linhazinha rotulada; identidade do Lupi detalhada (lupa amarela, rosto preto, etiqueta laranja, proibido robô/antena/visor/placa) e instrução de parar e pedir a folha oficial se o anexo 2 não estiver na conversa. Depende de Jackson anexar layout+folha do mascote uma vez na habilidade do Gemini. Build ok.
 - **O que mudou (validade 23:58):** validade confundia com o rival (card Lombo: validade sob Camargos). Prompt/prévia: validade colada no mercado em destaque acima/junto do preço, comparativo linhazinha separada rotulada no rodapé do card só com rival, validade do rival rotulada só quando difere; rivalLine não repete mais o destaque. Arquivos src/instagram-studio.js, src/style.css, changelog, STATUS. Build/harness ok.
 - **O que mudou (destaque 23:55):** bug da arte do Jackson: card Lombo suíno destacava ABC R$ 17,98 com Camargos R$ 14,99 no comparativo. Causa: candidates deduplicava por produto+quantidade+mercado e critérios (desconto/novas/tema) escolhiam oferta que não era a mais barata do equivalente; rivalsOf incluía rival mais barato. Correção em src/instagram-studio.js: candidates um por equivalente já normalizado, rivalsOf só rival mais caro que o destaque, normalizeHighlight/normalizeItems trava em candidates/selectedItems/top14Items trocando destaque pelo menor preço vigente sem condição/alerta e recalculando badge/why/rivais. Harness com dados da foto (lombo, linguiça toscana, bacon, picanha bovina): lombo vira Camargos R$ 14,99 com rival ABC R$ 17,98, demais já corretos. Build ok.

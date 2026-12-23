@@ -871,46 +871,152 @@ export function createInstagramStudio(ctx) {
   const shortMarket = (id) => marketName(id).replace(/^Supermercado\s+/i, '')
     .replace(/^Super\s+/i, 'Super ').trim()
 
-  // ---------- "Sugerir texto" isolado por campo ----------
-  // Sugestões locais determinísticas (sem backend novo): cada botão gira
-  // só o seu campo, usando categoria/quantidade reais da seleção.
-  function suggest(field, items, current = '') {
-    const n = items.length, cat = st.themeSel
-    // Cada clique entrega sugestão DIFERENTE da vigente no campo (inclui o
-    // placeholder visível quando o campo está vazio): sem isso o 1º clique
-    // repetia o texto já mostrado e parecia que o botão não fez nada.
-    const normCmp = (v) => String(v || '').trim().toLowerCase()
-    const pick = (arr) => {
-      const start = st.suggestIdx[field] || 0
-      for (let k = 0; k < arr.length; k++) {
-        const cand = arr[(start + k) % arr.length]
-        if (normCmp(cand) !== normCmp(current)) {
-          st.suggestIdx[field] = start + k + 1
-          return cand
-        }
-      }
-      st.suggestIdx[field] = start + 1
-      return arr[start % arr.length]
-    }
-    if (field === 'title') return pick([
-      `${cat.toUpperCase()}: ${n} OFERTAS PRA ECONOMIZAR`,
-      `TOP ${n} · ${cat.toUpperCase()} EM SÃO GOTARDO`,
-      `${n} ACHADOS DE ${cat.toUpperCase()} HOJE`,
-      `OLHO VIVO: ${n} PREÇOS DE ${cat.toUpperCase()}`])
-    if (field === 'subtitle') return pick([
-      `${cat} conferido nos folhetos vigentes de São Gotardo`,
+  // ---------- "Sugerir texto" combinatório e contextual ----------
+  // Pedido de Jackson (23/12): título/subtítulo/rodapé muito fixos.
+  // Gerador local combinatório: tema, mascote (voz própria), dia da
+  // semana, quantidade REAL, total/economia reais, urgência real,
+  // rivalidade e sazonalidade. Easter egg ocasional de mascote/slogan.
+  // Nunca inventa número, preço, validade ou promessa: todo número
+  // exibido vem da seleção vigente; sem dado, a frase não usa número.
+  const MASCOT_VOICE = {
+    lupi: { name: 'Lupi', tag: 'o anfitrião de lupa acesa',
+      hooks: ['Nenhum preço escapa', 'O mercado inteiro numa lupa só', 'Seu bolso enxerga mais longe'],
+      eggs: ['O Lupi jurou que só ia olhar… e achou desconto', 'Etiqueta laranja na cabeça, economia na sacola'] },
+    faro: { name: 'Faro', tag: 'farejando oferta boa',
+      hooks: ['Farejamos o menor preço', 'Faro fino pra preço baixo', 'Cheirinho de economia no ar'],
+      eggs: ['O Faro farejou, a sacola agradeceu', 'Se tem desconto escondido, o Faro acha'] },
+    olivia: { name: 'Olívia', tag: 'a analista de olho vivo',
+      hooks: ['Olho vivo no seu bolso', 'Oferta falsa aqui não passa', 'Preço alto? Aqui não'],
+      eggs: ['A Olívia conferiu duas vezes pra você conferir uma', 'Veredito da Olívia: economia de verdade'] },
+  }
+  function suggestContext(items) {
+    const n = items.length
+    const total = items.reduce((a, r) => a + (r.o.price || 0), 0)
+    const saving = items.reduce((a, r) => a + Math.max(0, r.saving || 0,
+      (r.rivals && r.rivals.length) ? r.rivals[0].price - r.o.price : 0), 0)
+    const maxDisc = items.reduce((a, r) => Math.max(a, r.disc || 0), 0)
+    const expiring = items.filter((r) => r.valid && r.valid === baseDate()).length
+    const markets = new Set(items.map((r) => r.o.marketId)).size
+    const rivals = items.filter((r) => r.rivals && r.rivals.length).length
+    const plan = dayPlan()
+    const month = Number(baseDate().slice(5, 7))
+    const day = Number(baseDate().slice(8, 10))
+    const seasonal = /natal/i.test(st.themeSel) || (month === 12 && day <= 25) ? 'Natal'
+      : /ano novo/i.test(st.themeSel) || (month === 12 && day > 25) || (month === 1 && day <= 2) ? 'Ano Novo'
+      : /p[aá]scoa/i.test(st.themeSel) ? 'Páscoa'
+      : /junina/i.test(st.themeSel) || month === 6 ? 'Festa Junina'
+      : /black friday/i.test(st.themeSel) || month === 11 ? 'Black Friday' : ''
+    return { n, total, saving, maxDisc, expiring, markets, rivals,
+      weekday: plan.weekday, seasonal, voice: MASCOT_VOICE[st.mascot] || MASCOT_VOICE.lupi,
+      cat: st.themeSel, CAT: st.themeSel.toUpperCase() }
+  }
+  const uniq = (arr) => [...new Set(arr.filter(Boolean))]
+  function titleOptions(items) {
+    const c = suggestContext(items)
+    const moneyBit = c.total > 0 ? money(c.total) : ''
+    const saveBit = c.saving >= 1 ? money(c.saving) : ''
+    const base = [
+      `${c.CAT}: ${c.n} OFERTAS PRA ECONOMIZAR`,
+      `TOP ${c.n} · ${c.CAT} EM SÃO GOTARDO`,
+      `${c.n} ACHADOS DE ${c.CAT} HOJE`,
+      `${c.voice.hooks[0].toUpperCase()}: ${c.n} PREÇOS`,
+      `${c.CAT} SEM SUSTO: ${c.n} PREÇOS QUE VALEM`,
+      `${c.n} PREÇOS DE ${c.CAT} QUE O ${c.voice.name.toUpperCase()} APROVOU`,
+      `ECONOMIA DE VERDADE: ${c.n} OFERTAS DE ${c.CAT}`,
+      `${c.weekday.toUpperCase()} DE ECONOMIA: ${c.n} ACHADOS`,
+      c.seasonal ? `${c.seasonal.toUpperCase()} SEM PAGAR CARO: ${c.n} OFERTAS` : '',
+      c.seasonal ? `ESPECIAL DE ${c.seasonal.toUpperCase()}: ${c.CAT} EM ${c.n} PREÇOS` : '',
+      moneyBit ? `${c.CAT}: ${c.n} ITENS POR ${moneyBit}` : '',
+      saveBit ? `ESCOLHENDO CERTO, SOBRAM ${saveBit}` : '',
+      c.maxDisc >= 10 ? `ATÉ ${Math.round(c.maxDisc)}% OFF EM ${c.CAT}` : '',
+      c.expiring ? `CORRE: ${c.expiring} ${c.expiring === 1 ? 'OFERTA VENCE' : 'OFERTAS VENCEM'} HOJE` : '',
+      c.rivals ? `BATALHA DE PREÇOS: ${c.n} COMPARATIVOS` : '',
+      c.markets > 1 ? `${c.markets} MERCADOS, ${c.n} PREÇOS, UM VENCEDOR` : '',
+      `${c.voice.name.toUpperCase()} CONFERIU: ${c.n} OFERTAS BOAS`,
+      `PREÇO BAIXO TEM NOME: ${c.CAT} HOJE`,
+      `SEU BOLSO PEDIU, A GENTE ACHOU: ${c.n}`,
+      `${c.CAT} DO JEITO QUE O BOLSO GOSTA`,
+    ]
+    // Easter eggs entram na rotação, não em toda sugestão.
+    const eggs = c.voice.eggs.map((e) => e.toUpperCase())
+    const mixed = []
+    base.forEach((t, i) => { mixed.push(t); if (i % 6 === 5 && eggs.length) mixed.push(eggs[(i / 6 | 0) % eggs.length]) })
+    return uniq(mixed).filter((t) => t.length <= 62)
+  }
+  function subtitleOptions(items) {
+    const c = suggestContext(items)
+    return uniq([
+      `${c.cat} conferido nos folhetos vigentes de São Gotardo`,
       'Comparativo real entre mercados, sem oferta falsa',
       'Preço conferido mercado a mercado, com validade no card',
-      'Quem ganha na comparação é o seu bolso'])
-    if (field === 'footer') return pick([
-      'Sistema em fase BETA • Apoie no link da bio\n@pricelens.ai • tinyurl.com/pricelens-ai\nAchou preço divergente? Reporte no site. Conteúdo assistido por IA.',
-      '@pricelens.ai • tinyurl.com/pricelens-ai\nNo site tem muito mais ofertas — entra lá e compara!\nPreços dos folhetos vigentes. Selo IA: imagem ilustrativa.',
-      'PriceLens.AI em fase BETA • São Gotardo/MG\n@pricelens.ai • tinyurl.com/pricelens-ai\nConteúdo assistido por IA, preços reais dos folhetos.'])
-    if (field === 'date') return pick([todayISO(), addDays(1), addDays(2)])
-    if (field === 'time') return pick(['07:00', '12:00', '18:00',
-      new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo',
-        hour: '2-digit', minute: '2-digit' }).format(new Date())])
-    return ''
+      'Quem ganha na comparação é o seu bolso',
+      `${c.voice.name}, ${c.voice.tag}, separou só o que vale a pena`,
+      c.rivals ? 'Melhor preço em destaque e rival em letra menor, pra comparar sem esforço' : '',
+      c.expiring ? `${c.expiring} ${c.expiring === 1 ? 'oferta vence' : 'ofertas vencem'} hoje: confira a validade no card` : '',
+      c.markets > 1 ? `Preços de ${c.markets} mercados lado a lado, sem letra miúda escondida` : '',
+      c.saving >= 1 ? `Escolhendo o mercado certo, a diferença soma ${money(c.saving)}` : '',
+      c.seasonal ? `Especial de ${c.seasonal} com preço conferido, não só enfeite` : '',
+      `${c.weekday} com economia de verdade, direto dos folhetos vigentes`,
+      `${c.voice.hooks[1]}: seleção conferida item a item`,
+      'Oferta boa é oferta com validade, mercado e preço claros',
+      'Se o preço não convence, não entra na arte',
+      c.voice.eggs[0],
+    ]).filter((t) => t.length <= 95)
+  }
+  function footerOptions() {
+    const c = suggestContext([])
+    const calls = [
+      'Apoie o projeto no link da bio e ajude a manter no ar',
+      'Curtiu? Apoie pelo link da bio e fortalece o PriceLens.AI',
+      'Seu apoio mantém a lupa acesa: link na bio',
+      'Ajude a manter no ar pelo link da bio, qualquer valor conta',
+      `${c.voice.name} agradece: apoie pelo link da bio`,
+      'Compartilha com quem ama economizar e apoie no link da bio',
+    ]
+    const extras = [
+      'No site tem muito mais ofertas — entra lá e compara!',
+      'Preços dos folhetos vigentes, confira a validade no site.',
+      'Achou preço divergente? Reporte direto no site.',
+      'Conteúdo assistido por IA: imagens ilustrativas.',
+      'São Gotardo/MG, comparando mercado a mercado.',
+    ]
+    const out = []
+    calls.forEach((call, i) => out.push(
+      `Sistema em fase BETA • ${call}\n@pricelens.ai • tinyurl.com/pricelens-ai\n${extras[i % extras.length]}`))
+    return uniq(out)
+  }
+  function suggest(field, items, current = '') {
+    const normCmp = (v) => String(v || '').trim().toLowerCase()
+    const options = field === 'title' ? titleOptions(items)
+      : field === 'subtitle' ? subtitleOptions(items)
+      : field === 'footer' ? footerOptions()
+      : field === 'date' ? [todayISO(), addDays(1), addDays(2)]
+      : field === 'time' ? ['07:00', '12:00', '18:00',
+          new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo',
+            hour: '2-digit', minute: '2-digit' }).format(new Date())]
+      : ['']
+    // Passo coprimo com o tamanho da lista: gira sem repetir em
+    // sequência e sem cair sempre nas mesmas combinações.
+    const start = st.suggestIdx[field] || 0
+    const stride = options.length > 7 ? 7 : 1
+    for (let k = 0; k < options.length; k++) {
+      const cand = options[(start + k * stride) % options.length]
+      if (normCmp(cand) !== normCmp(current)) {
+        st.suggestIdx[field] = (start + (k + 1) * stride) % Math.max(1, options.length * stride)
+        return cand
+      }
+    }
+    st.suggestIdx[field] = start + stride
+    return options[start % options.length] || ''
+  }
+  // Conjunto completo de uma vez (título+subtítulo+rodapé combinando
+  // pelo mesmo contexto), sem repetir o conjunto anterior.
+  function suggestSet(items, current = {}) {
+    return {
+      title: suggest('title', items, current.title),
+      subtitle: suggest('subtitle', items, current.subtitle),
+      footer: suggest('footer', items, current.footer),
+    }
   }
 
   // Prompt curto estruturado (arte/Midjourney), do estado ativo da tela.
@@ -928,8 +1034,7 @@ export function createInstagramStudio(ctx) {
       `date/time '${fmtDate(baseDate())} ${artTime()}', crisp cards showing real prices, competitor comparison ONLY as a small labeled 'Comparativo:' line at the card bottom, NO pill/badge repeating a rival market or price, NO 'Oferta ativa', 'Oferta válida' or 'Preço Exclusivo' text anywhere, ` +
       `${st.customRef?.dataUrl ? 'diagramming inspired by the attached new layout reference, keeping PriceLens.AI logo, mascot and graphite/gold/orange palette, ' : ''}subtle AI-assisted badge, high legibility, no watermark clutter${st.format === 'carrossel' ? ', CAROUSEL format: cover slide plus slides with up to 5 cards each, same template on every slide' : ''}. All artwork text in Portuguese verbatim. Exact offers (never invent prices): ${offers || 'none selected'} --ar 4:5`
   }
-  const suggestPreviewTitle = (items) =>
-    `${st.themeSel.toUpperCase()}: ${items.length} OFERTAS PRA ECONOMIZAR`
+  const suggestPreviewTitle = (items) => titleOptions(items)[0] || `${st.themeSel.toUpperCase()}: ${items.length} OFERTAS`
 
   // ---------- prompt pronto para o Gemini (fluxo principal do Top) ----------
   // Jackson gera a arte no Gemini a partir da imagem de referência aprovada;
@@ -957,7 +1062,7 @@ export function createInstagramStudio(ctx) {
     const n = items.length
     const headline = generatedHeadline(items)
     const title = st.customTitle.trim() || suggestPreviewTitle(items)
-    const subtitle = st.customSubtitle.trim() || `${st.themeSel} conferido nos folhetos vigentes de São Gotardo`
+    const subtitle = st.customSubtitle.trim() || subtitleOptions(items)[0] || `${st.themeSel} conferido nos folhetos vigentes de São Gotardo`
     const criteriaLabels = activeCriteria().map((c) => TOP_CRITERIA[c]?.label).filter(Boolean)
     const reference = st.referenceFormat.trim() ||
       'attached approved reference artwork: black background with golden glow, logo at the top left, giant golden 3D headline, subtitle band, dark cards with golden frames in 2 columns, gold/silver/bronze medals on the first 3, confetti only on the edges and footer on a dark band'
@@ -1178,12 +1283,15 @@ export function createInstagramStudio(ctx) {
               <button type="button" class="chip" data-studio-seasonal="${esc(seasonalTheme())}">${esc(seasonalTheme())}</button></p>
             <select id="studio-theme">${THEME_CATEGORIES.map((c) =>
               `<option ${st.themeSel === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+          <div class="row" style="align-items:center;gap:8px;margin:4px 0 2px">
+            <button type="button" class="btn ghost narrow" data-studio-suggest-all>🎲 Sugerir conjunto</button>
+            <span class="small muted">título + subtítulo + rodapé combinando com tema, mascote e ofertas reais; cada campo também gira sozinho</span></div>
           <div class="studio-field"><label>Título da oferta</label>
             <div class="row"><textarea id="studio-custom-title" class="auto-grow" rows="1" maxlength="60"
               placeholder="${esc(suggestPreviewTitle(items))}">${esc(st.customTitle)}</textarea>${suggestBtn('title')}</div></div>
           <div class="studio-field"><label>Subtítulo / chamada</label>
             <div class="row"><textarea id="studio-custom-subtitle" class="auto-grow" rows="1" maxlength="90"
-              placeholder="${esc(st.themeSel)} conferido nos folhetos vigentes">${esc(st.customSubtitle)}</textarea>${suggestBtn('subtitle')}</div></div>
+              placeholder="${esc(subtitleOptions(items)[0] || '')}">${esc(st.customSubtitle)}</textarea>${suggestBtn('subtitle')}</div></div>
           <div class="studio-datetime">
             <div class="studio-field"><label>Data</label>
               <div class="row"><input id="studio-date" type="date" value="${esc(baseDate())}">${suggestBtn('date')}</div></div>
@@ -1333,6 +1441,20 @@ export function createInstagramStudio(ctx) {
     if (dateEl) dateEl.onchange = () => { st.customDate = dateEl.value; refresh() }
     const timeEl = document.querySelector('#studio-time')
     if (timeEl) timeEl.onchange = () => { st.customTime = timeEl.value; refresh() }
+    document.querySelectorAll('[data-studio-suggest-all]').forEach((b) => {
+      b.onclick = () => {
+        const items = currentItems()
+        const set = suggestSet(items, {
+          title: st.customTitle.trim() || suggestPreviewTitle(items),
+          subtitle: st.customSubtitle.trim() || subtitleOptions(items)[0],
+          footer: st.footerText.trim(),
+        })
+        st.customTitle = set.title
+        st.customSubtitle = set.subtitle
+        st.footerText = set.footer
+        refresh()
+      }
+    })
     // "Sugerir texto": gira só o campo dele, sem contaminar os demais.
     document.querySelectorAll('[data-studio-suggest]').forEach((b) => {
       b.onclick = () => {
@@ -1341,7 +1463,7 @@ export function createInstagramStudio(ctx) {
         // Valor vigente visível (campo vazio = placeholder/valor efetivo).
         const current = {
           title: st.customTitle.trim() || suggestPreviewTitle(items),
-          subtitle: st.customSubtitle.trim() || `${st.themeSel} conferido nos folhetos vigentes`,
+          subtitle: st.customSubtitle.trim() || subtitleOptions(items)[0],
           footer: st.footerText.trim(),
           date: baseDate(), time: artTime(),
         }[field] || ''
@@ -1429,5 +1551,5 @@ export function createInstagramStudio(ctx) {
       copyText(document.querySelector('#studio-caption')?.value || st.caption, 'Legenda copiada')
   }
 
-  return { viewHTML, bind }
+  return { viewHTML, bind, suggestSet, titleOptions, subtitleOptions, footerOptions }
 }
