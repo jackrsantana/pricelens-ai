@@ -5,6 +5,7 @@
 // aprovada, que gera a arte. Nada é publicado automaticamente.
 
 import { THEME_CATEGORIES, CESTA_TERMS, themeMatchOffer, themesOfOffer } from './offer-categories.js'
+import { auditOfferIssues } from './quantity-guard.js'
 
 export function createInstagramStudio(ctx) {
   const { esc, money, marketName, todayISO, fmtDate, isValid, normalizeValidity, addDays,
@@ -910,7 +911,14 @@ export function createInstagramStudio(ctx) {
   function cachedPool() {
     const offers = ctx.getOffers()
     let h = offers.length
-    for (const o of offers) h = (h * 31 + String(o.id).length + Math.round((o.price || 0) * 100) + String(o.validUntil || '').length) >>> 0
+    // Produto/marca/quantidade/alerta entram no hash: correção pela
+    // auditoria (ex.: 1kg -> 400g) precisa derrubar o pool em cache,
+    // senão lista/comparativo/arte seguem com a chave antiga.
+    for (const o of offers) {
+      const sig = `${o.id}|${o.product}|${o.brand || ''}|${o.qty}${o.unit}|${o.alert || ''}|${o.condition || ''}`
+      for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) >>> 0
+      h = (h * 31 + Math.round((o.price || 0) * 100) + String(o.validUntil || '').length) >>> 0
+    }
     const key = `${h}|${baseDate()}|`
     if (_poolCache.key !== key) _poolCache = { key, rows: poolRows() }
     return _poolCache.rows
@@ -1502,7 +1510,14 @@ export function createInstagramStudio(ctx) {
   function studioKey() {
     const offers = ctx.getOffers()
     let h = offers.length
-    for (const o of offers) h = (h * 31 + String(o.id).length + Math.round((o.price || 0) * 100) + String(o.validUntil || '').length) >>> 0
+    // Produto/marca/quantidade/alerta entram no hash: correção pela
+    // auditoria (ex.: 1kg -> 400g) precisa derrubar o pool em cache,
+    // senão lista/comparativo/arte seguem com a chave antiga.
+    for (const o of offers) {
+      const sig = `${o.id}|${o.product}|${o.brand || ''}|${o.qty}${o.unit}|${o.alert || ''}|${o.condition || ''}`
+      for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) >>> 0
+      h = (h * 31 + Math.round((o.price || 0) * 100) + String(o.validUntil || '').length) >>> 0
+    }
     return [h, st.baseOffset, st.topCount, st.sortBy, st.criteria.join(','), st.fMinDiscount,
       st.fMinSaving, st.fCategory, st.fMarket, st.fMaxPrice, st.fValidityDays, st.fHistory,
       st.fBrand, st.avoidRepeat, st.focusTheme, st.themeSel, st.onlyNew, st.customDate].join('|')
@@ -1547,6 +1562,36 @@ export function createInstagramStudio(ctx) {
         (rival.valid && rival.valid !== r.valid ? ` · válido até ${fmtDate(rival.valid)}` : '') +
         `</span>`
     }
+    // Auditoria de quantidade: divergência detectável em oferta vigente
+    // (quantidade do nome x gravada, embalado com marca em 1kg, alerta
+    // de conferência). Oferta com alerta não entra no pool da arte,
+    // então a fila de conferência lê a base vigente direto — corrigir
+    // é no visualizador do folheto (ctx.auditOffer, mesmo da aba
+    // Ofertas), com aprovação do admin.
+    const auditBtn = (o) =>
+      `<button type="button" class="chip studio-audit-btn" data-studio-audit="${o.id}">🔎 Ver no folheto / auditar</button>`
+    const issueRank = (issues) => issues.some((i) => i.kind === 'qty-mismatch' || i.kind === 'variant-missing') ? 0
+      : issues.some((i) => i.kind !== 'branded-1kg-check') ? 1 : 2
+    const auditSuspects = ctx.getOffers().filter(isValid)
+      .map((o) => ({ o, issues: auditOfferIssues(o, { sourceText: o.sourceText || '' }) }))
+      .filter((x) => x.issues.length)
+      .sort((a, b) => issueRank(a.issues) - issueRank(b.issues) || a.o.price - b.o.price)
+    const auditStripHTML = auditSuspects.length ? `
+          <div class="notice err" style="margin:10px 0">
+            <b>🔎 Auditoria de quantidade: ${pl(auditSuspects.length,'oferta vigente para conferir','ofertas vigentes para conferir')}</b>
+            <span class="small" style="display:block;margin-top:2px">Quantidade do nome/texto divergente da gravada, variante sumida ou embalado com marca em 1kg. Com alerta de conferência, a oferta fica fora da comparação e da arte até você auditar no folheto e aprovar a correção (ou confirmar que está certo e limpar o alerta).</span>
+            <div class="studio-audit-list">
+            ${auditSuspects.slice(0, 15).map(({ o, issues }) => `
+              <div class="studio-audit-item">
+                <span class="grow"><b>${esc(o.product)} ${o.qty}${esc(o.unit)}</b>${o.brand ? ' ' + esc(o.brand) : ''}
+                  <span class="badge warn">⚠️ ${esc(issues[0].message)}</span>
+                  ${o.alert ? `<span class="badge warn">📌 ${esc(o.alert)}</span>` : ''}
+                  <span class="rival">${esc(shortMarket(o.marketId))} · ${money(o.price)}${o.validUntil ? ` · até ${fmtDate(normalizeValidity(o.validUntil, o.createdAt))}` : ''}</span></span>
+                ${auditBtn(o)}
+              </div>`).join('')}
+            </div>
+            ${auditSuspects.length > 15 ? `<span class="small">Mostrando as 15 mais urgentes (divergência de quantidade/variante primeiro) de ${auditSuspects.length}.</span>` : ''}
+          </div>` : ''
     const previewCard = (r, i) => `<div class="studio-card">
               <b>${i + 1}. ${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
               <span class="small muted">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · válido até ${fmtDate(r.valid)}` : ' · validade não especificada no folheto'}</span><br>
@@ -1689,6 +1734,7 @@ export function createInstagramStudio(ctx) {
               Novas ofertas (incluídas há até 72h)</label>
             <button type="button" class="btn ghost narrow" id="studio-list-clear">Limpar filtros</button>
           </div>
+          ${auditStripHTML}
           <p class="small muted" style="margin:4px 0 8px">${list.length} oferta${list.length === 1 ? '' : 's'} no filtro${list.length > listShown.length ? ` · mostrando as ${listShown.length} primeiras` : ''} · ${selected.length} marcada${selected.length === 1 ? '' : 's'}${selectedOutsideList ? ` · ${selectedOutsideList} marcada${selectedOutsideList > 1 ? 's' : ''} fora do filtro (continua${selectedOutsideList > 1 ? 'm' : ''} na arte)` : ''}. Filtrar não desmarca nada.</p>
           ${listShown.length ? listShown.map((r) => `
             <label class="studio-pick">
@@ -1699,7 +1745,10 @@ export function createInstagramStudio(ctx) {
                 ${r.alert ? `<span class="badge warn">📌 ${esc(r.alert)}</span>` : ''}
                 ${r.disc >= 1 ? `<span class="badge ok">−${r.disc.toFixed(0)}% anunciado no folheto</span>` : ''}${r.savingPct >= 1 ? `<span class="badge ok">−${r.savingPct.toFixed(0)}% vs 2º menor preço</span>` : ''}
                 <span class="rival">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · validade não especificada'}${selected.some((x) => x.o.id === r.o.id) && !items.some((x) => x.o.id === r.o.id) ? ' · marcada, mas fora da arte pela quantidade escolhida' : ''}</span>
-                ${rivalHtml(r)}</span>
+                ${rivalHtml(r)}
+                ${auditOfferIssues(r.o, { sourceText: r.o.sourceText || '' }).length
+                  ? `<span class="badge warn">⚠️ ${esc(auditOfferIssues(r.o, { sourceText: r.o.sourceText || '' })[0].message)}</span>` : ''}
+                <br>${auditBtn(r.o)}</span>
               <span class="price">${money(r.o.price)}</span>
             </label>`).join('')
           : `<p class="small muted">Nenhuma oferta vigente com esses filtros${activeListCat() ? ` em ${esc(activeListCat())}` : ''}${st.onlyNew ? ' nas últimas 72h' : ''} — nada é inventado para preencher. Limpe os filtros para ver tudo.</p>`}
@@ -2740,6 +2789,14 @@ export function createInstagramStudio(ctx) {
         }, 300)
       }
     }
+    document.querySelectorAll('[data-studio-audit]').forEach((b) => {
+      b.onclick = (e) => {
+        // Botão dentro do label da seleção: auditar não marca/desmarca.
+        e.preventDefault(); e.stopPropagation()
+        if (ctx.auditOffer) ctx.auditOffer(b.dataset.studioAudit)
+        else toast('Auditoria indisponível nesta tela agora.')
+      }
+    })
     document.querySelectorAll('[data-studio-pick]').forEach((box) => {
       box.onchange = () => {
         const ids = new Set(selectedItems(candidates()).map((r) => r.o.id)) // seleção atual inteira, mesmo fora do filtro
@@ -2889,6 +2946,6 @@ export function createInstagramStudio(ctx) {
   }
 
   return { viewHTML, bind, suggestSet, titleOptions, subtitleOptions, footerOptions, themesOf, themeMatch,
-    _test: { st, carouselPlan, buildGeminiPrompt, buildShortPrompt, top14Caption,
+    _test: { st, auditOfferIssues, carouselPlan, buildGeminiPrompt, buildShortPrompt, top14Caption,
       carouselCaption, carouselPrompt, specialSlidePrompt, clampArtCount, makeZip } }
 }

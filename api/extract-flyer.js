@@ -3,6 +3,8 @@
 // Env vars na Vercel: GEMINI_API_KEY (obrigatória),
 // SUPABASE_URL e SUPABASE_ANON_KEY (ou as VITE_ já existentes).
 
+import { applyQuantityGuard } from '../src/quantity-guard.js'
+
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash'
 const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash']
 
@@ -23,6 +25,7 @@ Responda SOMENTE com JSON válido, neste formato exato:
       "oldPrice": 11.99,
       "condicao": "condição impressa do preço ou \"\"",
       "alerta": "incerteza de peso/quantidade ou \"\"",
+      "texto": "transcrição literal da linha do produto como impressa (nome, variante, marca e quantidade), ou \"\"",
       "box_2d": [0, 0, 0, 0]
     }
   ]
@@ -33,11 +36,14 @@ Regras:
 - Expanda abreviações de folheto (ref. = refrigerante, pct = pacote, un = unidade).
 - Fruta/hortifruti com nome de sabor NÃO é refrigerante: "Uva Vitória 500g", "Cereja BJ 250g", "Manga Palmer kg" e "Abacaxi un" mantêm o nome da fruta como product. Só vira "Refrigerante" com contexto de bebida (ref./refrigerante, marca de refrigerante, garrafa/lata com volume em L/ml). "Suco de uva 1L" é product "Suco de uva", nunca refrigerante.
 - Mantenha variantes que mudam o produto (leite integral x desnatado, arroz tipo 1 x tipo 2, café torrado e moído x solúvel).
+- VARIANTE NUNCA SOME DO NOME: desfiado, cozido, pré-cozido, defumado, temperado, marinado, empanado, recheado, fatiado, ralado, desossado, moído, congelado, resfriado, sem osso/com osso, em cubos/em tiras e similares fazem parte do product (ex.: "Frango desfiado cozido", nunca só "Frango"). Se a variante estiver impressa, ela vai no product E na transcrição em texto.
+- texto: transcreva literalmente o que está impresso na oferta (produto, variante, marca e quantidade, ex.: "Frango desfiado cozido Sadia 400g"). É a prova para conferir product/qty depois; não normalize a transcrição.
 - qty e unit são da embalagem anunciada (500g = qty 500 unit g; 2 litros = qty 2 unit L; dúzia de ovos = qty 12 unit un).
+- TRAVA DE QUANTIDADE: qty é EXATAMENTE a quantidade impressa da embalagem. Produto embalado com marca (pacote/bandeja/sachê) NUNCA vira 1kg por dedução: se o impresso é 400g, qty é 400 unit g, mesmo que o preço pareça preço por quilo. Só use qty 1 unit kg quando "1kg" (ou preço por kg de produto a granel/pesado na hora) estiver impresso de forma explícita. Preço "/kg" de embalagem fechada não transforma a embalagem em 1kg: transcreva o peso da embalagem e, se ele não estiver legível, use o alerta de incerteza abaixo.
 - price é o preço promocional atual, número em reais com ponto decimal (8.99), sem "R$".
 - oldPrice é o preço anterior impresso ("de R$ 11,99 por R$ 8,99", preço riscado/menor ao lado do promocional), também número com ponto decimal e maior que price. Se o folheto NÃO mostrar preço anterior, use null — nunca invente nem estime oldPrice.
 - condicao: se o preço só vale numa condição impressa (só no pack/multipack/fardo, preço por unidade dentro do pack, clube de descontos/fidelidade, leve X pague Y, a partir de N unidades, só no Pix/dinheiro), transcreva a condição de forma curta e fiel (ex.: "preço por lata só no pack com 18", "preço no clube de descontos"). Sem condição impressa, use "". Nunca apresente preço condicionado como se fosse avulso.
-- alerta: se o peso/quantidade NÃO estiver impresso, variar por tamanho/sabor (ex.: fralda M70/G60/XG50, bala 80/90g) ou estiver ambíguo (peso drenado x líquido), descreva curto (ex.: "peso não especificado no folheto", "quantidade varia por tamanho: M70/G60/XG50/XXG50"). Nesse caso NÃO invente qty: use qty 1, unit "un" e o alerta explica. Sem incerteza, use "".
+- alerta: se o peso/quantidade NÃO estiver impresso, variar por tamanho/sabor (ex.: fralda M70/G60/XG50, bala 80/90g) ou estiver ambíguo (peso drenado x líquido), descreva curto (ex.: "peso não especificado no folheto", "quantidade varia por tamanho: M70/G60/XG50/XXG50"). Nesse caso NÃO invente qty: use qty 1, unit "un" e o alerta explica — quantidade incerta NUNCA vira 1kg. Produto embalado com marca lido como 1kg também leva alerta "conferir quantidade: embalado com marca lido como 1kg" para o admin confirmar no recorte. Sem incerteza, use "".
 - PRODUTOS AGRUPADOS — DESAGRUPAR SEMPRE: mercado costuma juntar 2, 3 ou até 4 produtos diferentes na mesma oferta e preço (ex.: "Ameixa BJ 500g ou Cereja BJ 250g — R$ 7,99", "Maçã Fuji kg ou Manga Palmer kg — R$ 6,99", "Uva Vitória 500g ou Uva Thompson 500g"). Devolva UMA oferta separada para CADA produto, cada uma com seu product/brand/qty/unit próprios, repetindo o mesmo price, oldPrice, condicao e o MESMO box_2d da oferta agrupada para todas as irmãs (o recorte da imagem é o mesmo, não invente caixa nova). Nunca devolva product com "ou" juntando produtos diferentes, e não use alerta só por causa do agrupamento quando conseguiu desagrupar. Se não der para identificar cada produto/quantidade com segurança, devolva a oferta agrupada com alerta "produtos agrupados na mesma oferta — conferir e desagrupar", sem inventar peso nem preço.
 - box_2d é a caixa aproximada da oferta na página no formato [ymin, xmin, ymax, xmax], com valores de 0 a 1000.
 - Datas de validade: converta para AAAA-MM-DD. Se o folheto mostrar só dia/mês, use o ano da data de hoje informada abaixo. Nunca use ano passado para uma oferta vigente.`
@@ -85,17 +91,30 @@ function mapAiOffers(list) {
   return (Array.isArray(list) ? list : [])
     .map((o) => o && ({ ...o, price: moneyValue(o.price), oldPrice: moneyValue(o.oldPrice ?? o.old_price) }))
     .filter((o) => o && o.product && o.price > 0)
-    .map((o) => ({
-      product: String(o.product).trim(),
-      brand: String(o.brand || '').trim(),
-      qty: Number(o.qty) || 1,
-      unit: ['kg', 'g', 'L', 'ml', 'un'].includes(o.unit) ? o.unit : 'un',
-      price: o.price,
-      oldPrice: o.oldPrice && o.oldPrice > o.price ? o.oldPrice : null,
-      condition: String(o.condicao ?? o.condition ?? '').trim().slice(0, 160),
-      alert: String(o.alerta ?? o.alert ?? '').trim().slice(0, 200),
-      ...normalizeBox(o),
-    }))
+    .map((o) => {
+      const base = {
+        product: String(o.product).trim(),
+        brand: String(o.brand || '').trim(),
+        // Sem qty legível não se inventa: 1un sinalizado pela trava,
+        // nunca 1kg silencioso (applyQuantityGuard abaixo).
+        qty: Number(o.qty) > 0 ? Number(o.qty) : 1,
+        unit: ['kg', 'g', 'L', 'ml', 'un'].includes(o.unit) ? o.unit : 'un',
+        price: o.price,
+        oldPrice: o.oldPrice && o.oldPrice > o.price ? o.oldPrice : null,
+        condition: String(o.condicao ?? o.condition ?? '').trim().slice(0, 160),
+        alert: String(o.alerta ?? o.alert ?? '').trim().slice(0, 200),
+        sourceText: String(o.texto ?? o.sourceText ?? '').trim().slice(0, 200),
+        ...normalizeBox(o),
+      }
+      // Trava determinística pós-IA (não depende do prompt ter sido
+      // obedecido): 400g no texto gravado 1kg, variante sumida do nome,
+      // embalado com marca em 1kg sem alerta e incerteza virando 1kg
+      // ganham alerta de conferência e ficam fora da comparação até a
+      // revisão do admin.
+      const guarded = applyQuantityGuard(base, { sourceText: base.sourceText })
+      guarded.alert = guarded.alert.slice(0, 400)
+      return guarded
+    })
 }
 
 async function requireAdmin(req) {

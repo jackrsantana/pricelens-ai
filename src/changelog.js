@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'trava-quantidade-auditoria-estudio-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T21:14:00-03:00',
+    when: '23/12 · 21:14',
+    icon: '🔎',
+    title: 'Trava de quantidade + auditoria no Estúdio: 400g nunca mais vira 1kg em silêncio',
+    desc: 'A extração ganhou trava determinística de quantidade, além do prompt reforçado (variante desfiado/cozido e afins nunca some do nome, embalagem com marca nunca vira 1kg por dedução, transcrição literal do texto do folheto como prova): quantidade do texto divergente da gravada (ex.: 400g lido como 1kg), variante sumida do nome, produto embalado com marca gravado como 1kg sem alerta e quantidade incerta ganham alerta de conferência na revisão e ficam fora da comparação e da arte até você conferir. Quantidade incerta volta sinalizada como 1un, nunca 1kg silencioso; 1kg legítimo conferido é só limpar o alerta na revisão, que ele não volta. No Estúdio, a lista de ofertas ganhou botão Ver no folheto / auditar em cada oferta e uma fila de Auditoria de quantidade com as vigentes para conferir: abre o folheto original na página certa com zoom, recorte ampliado ao lado dos campos (produto, marca, quantidade, preço, validade, mercado), divergência destacada e correção ali mesmo com sua aprovação, atualizando oferta, chave de comparação, comparativo e histórico juntos, com trilha de quem corrigiu e quando.',
+  },
+  {
     id: 'ofertas-filtro-categoria-2026-12-23',
     audience: 'todos',
     at: '2026-12-23T18:03:00-03:00',

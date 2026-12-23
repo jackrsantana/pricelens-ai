@@ -5,6 +5,7 @@
 // Linha com produto+quantidade mas sem preço legível volta sinalizada
 // (price: 0) para a revisão — preço nunca é inventado.
 import { normalizeOffer, norm } from './normalize.js'
+import { applyQuantityGuard, QTY_UNCERTAIN_ALERT } from './quantity-guard.js'
 
 // Corrige confusões típicas do OCR só no contexto de números/preço.
 export function fixOcrLine(text) {
@@ -54,17 +55,19 @@ function extractQty(text) {
     else if (unit === 'gr') unit = 'g'
     else if (['unid', 'unidade', 'unidades', 'pct', 'pacote', 'pacotes'].includes(unit)) unit = 'un'
     else if (unit === 'dz' || unit.startsWith('d')) unit = 'un'
-    return { qty: Number(m[1].replace(',', '.')) || 1, unit, rest: text.replace(m[0], ' ') }
+    return { qty: Number(m[1].replace(',', '.')) || 1, unit, found: true, rest: text.replace(m[0], ' ') }
   }
   // "/kg" ou "o kg" sem número = preço por 1kg; idem unidade
   if (/(^|\s)\/\s*kg\b/i.test(text) || /\bo\s+kg\b/i.test(text))
-    return { qty: 1, unit: 'kg', rest: text.replace(/\/?\s*kg\b/i, ' ') }
+    return { qty: 1, unit: 'kg', found: true, rest: text.replace(/\/?\s*kg\b/i, ' ') }
   if (/(^|\s)\/\s*un(id)?\b/i.test(text))
-    return { qty: 1, unit: 'un', rest: text.replace(/\/?\s*un(id)?\b/i, ' ') }
+    return { qty: 1, unit: 'un', found: true, rest: text.replace(/\/?\s*un(id)?\b/i, ' ') }
   const bare = /\b(kg|un|pct|pacote)\s*$/i.exec(text.trim())
-  if (bare) return { qty: 1, unit: bare[1].toLowerCase() === 'kg' ? 'kg' : 'un',
+  if (bare) return { qty: 1, unit: bare[1].toLowerCase() === 'kg' ? 'kg' : 'un', found: true,
     rest: text.trim().replace(/\b(kg|un|pct|pacote)\s*$/i, ' ') }
-  return { qty: 1, unit: 'un', rest: text }
+  // Sem quantidade no texto: incerto. Volta 1un SINALIZADO (alerta na
+  // revisão), nunca 1kg nem 1un silencioso comparável.
+  return { qty: 1, unit: 'un', found: false, rest: text }
 }
 
 const NOISE = /^(ofertas?|promo[cç][aã]o|aproveite|imperd[ií]vel|validade|v[aá]lido|de\s+\d|at[eé]\s+\d|enquanto durarem|imagens meramente|pre[cç]os? v[aá]lidos?|siga|whatsapp|instagram|facebook|delivery|entrega|hor[aá]rio|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|domingo|total|subtotal|troco|desconto de|economize|leve|pague|gr[aá]tis|brinde)\b/i
@@ -135,10 +138,14 @@ export function parseFlyerLines(inputLines) {
   const seen = new Set()
   let pending = []   // linhas candidatas a produto aguardando preço (máx. 2)
   const push = (productText, price, bbox, oldPrice = null) => {
-    const { qty, unit, rest } = extractQty(productText)
+    const { qty, unit, rest, found } = extractQty(productText)
     const product = cleanProduct(rest)
     if (!hasProductLetters(product) || isNoise(product)) return false
-    const offer = normalizeOffer({ product, brand: '', qty, unit, price, oldPrice })
+    // Trava de quantidade: fonte é a linha lida (variante/quantidade
+    // que sumirem do nome geram alerta); sem quantidade no texto,
+    // alerta de incerteza em vez de 1un silencioso.
+    const offer = applyQuantityGuard(normalizeOffer({ product, brand: '', qty, unit, price, oldPrice,
+      alert: found ? '' : QTY_UNCERTAIN_ALERT }), { sourceText: productText })
     const key = `${norm(offer.product)}|${offer.qty}|${offer.unit}|${offer.price}`
     if (seen.has(key)) return false
     seen.add(key)
@@ -299,10 +306,12 @@ export function parseFlyerWords(words, pageWidth = 0) {
         .filter((t) => !isNoise(t) && !ADDRESS.test(t))
         .slice(-3).join(' ')
       if (!hasProductLetters(productText)) continue
-      const { qty, unit, rest } = extractQty(productText)
+      const { qty, unit, rest, found } = extractQty(productText)
       const product = cleanProduct(rest)
       if (!hasProductLetters(product) || isNoise(product)) continue
-      const offer = normalizeOffer({ product, brand: '', qty, unit, price: a.price, oldPrice: a.oldPrice || null })
+      const offer = applyQuantityGuard(normalizeOffer({ product, brand: '', qty, unit,
+        price: a.price, oldPrice: a.oldPrice || null,
+        alert: found ? '' : QTY_UNCERTAIN_ALERT }), { sourceText: productText })
       const key = `${norm(offer.product)}|${offer.qty}|${offer.unit}|${offer.price}`
       if (seen.has(key)) continue
       seen.add(key)

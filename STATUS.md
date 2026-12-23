@@ -2,6 +2,46 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Trava de quantidade + auditoria no Estúdio (23/12, sobre 31e31be,
+  conta [pessoal]):** embalagem menor com marca (caso 400g desfiado/
+  cozido) não entra mais como 1kg silencioso. Novo
+  `src/quantity-guard.js` (puro, compartilhado): divergência
+  quantidade do texto/nome x gravada, variante (desfiado/cozido e
+  afins) do texto fora do nome, embalado com marca em 1kg e
+  incerteza geram alerta no campo `alert` existente (fora da
+  comparação/arte até conferir); incerteza volta 1un sinalizado,
+  nunca 1kg; multipack e preço /kg não acusam falso. Prompt de
+  `api/extract-flyer.js` reforçado (variante nunca some, embalagem
+  nunca vira 1kg por dedução, novo campo `texto` = transcrição
+  literal como prova, sem ampliação por IA) e trava determinística
+  pós-IA no mapAiOffers; OCR (`src/flyer-parse.js`) com fonte =
+  linha lida e sem quantidade = alerta de incerteza; entrada na
+  revisão/lote da vigia passa por guardedOffer e a coleta da revisão
+  reimpõe só divergência dura (limpar o alerta de conferência do
+  1kg legítimo não volta). Auditoria no Estúdio: botão "Ver no
+  folheto / auditar" em cada oferta da lista + fila "Auditoria de
+  quantidade" com as vigentes suspeitas (inclusive sinalizadas fora
+  do pool da arte); callback ctx.auditOffer reusa o visualizador da
+  aba Ofertas (página certa, destaque, zoom) com painel ao lado:
+  recorte ampliado, campos produto/marca/quantidade/preço/validade/
+  mercado/condição/alerta, divergência ao vivo com sugestão da
+  quantidade do texto, prévia da chave de comparação e correção com
+  checkbox de aprovação + confirmação do diff. Salvar atualiza
+  oferta + product_key, comparativo (derivado, caches do Estúdio
+  agora hash de produto/qtd/alerta) e price_history da oferta
+  (recorded_at preservado) juntos; trilha quem/quando/antes/depois
+  em `offer_audit_log` (`supabase/offer-audit.sql`, APLICAR no
+  Supabase) com espelho local e aviso se a tabela ainda não existir
+  — nunca no alert público. Harness: 400g desfiado gravado 1kg gera
+  alerta com sugestão 400g, 1kg legítimo com conferência e limpeza
+  respeitada, incerta não vira 1kg, OCR preserva variante, Estúdio
+  lista suspeitas e botões; build ok. Arquivos:
+  src/quantity-guard.js (novo), api/extract-flyer.js,
+  src/flyer-parse.js, src/main.js, src/instagram-studio.js,
+  src/style.css, supabase/offer-audit.sql (novo), src/changelog.js,
+  STATUS.md. Próximo: aplicar supabase/offer-audit.sql, Jackson
+  auditar as suspeitas da fila no Estúdio e conferir a trava na
+  próxima revisão de folheto.
 - **Filtro de categoria na aba Ofertas (23/12, sobre 282ab1f):**
   Jackson pediu o filtro de categoria também na seção Ofertas, com a
   associação correta das categorias do Estúdio, fundamental para não

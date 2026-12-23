@@ -5,6 +5,7 @@ import { createPwa } from './pwa.js'
 import { createNews } from './news.js'
 import { initAnalytics, trackEvent, trackPageView } from './analytics.js'
 import { THEME_CATEGORIES, themesOfOffer } from './offer-categories.js'
+import { applyQuantityGuard, auditOfferIssues } from './quantity-guard.js'
 
 // GA4 + UTM (23/12/2026): só mede se VITE_GA_MEASUREMENT_ID estiver
 // cadastrada na Vercel; sem ela, nenhum dado sai do navegador.
@@ -364,6 +365,11 @@ const conditionBadge = (o) => offerCondition(o)
 const alertBadge = (o) => offerAlert(o)
   ? `<span class="badge warn" title="O folheto não especifica peso/quantidade com precisão">⚠️ ${esc(offerAlert(o))}</span>` : ''
 const flagBadges = (o) => `${conditionBadge(o)} ${alertBadge(o)}`
+// Entrada na revisão/lote: normaliza e aplica a trava de quantidade
+// (quantity-guard.js) com a transcrição do folheto como fonte. Oferta
+// sinalizada fica fora da comparação/arte até o admin conferir.
+const guardedOffer = (o) => applyQuantityGuard(normalizeOffer(o),
+  { sourceText: o?.sourceText || o?.texto || '' })
 // Observação da oferta em frame próprio (22/12): pack só completo, peso
 // não impresso, a partir de, exceto 100%, líquido/drenado, clube etc.
 // Texto sempre legível, sem sobrepor preço; fora da comparação de avulso.
@@ -942,6 +948,9 @@ function ensureStudio() {
       todayISO, fmtDate, isValid, normalizeValidity, addDays: (n) => addDays(n),
       groups, categoryOf, discountPct, priceVerdict, ghostOfferScore, toast, pl,
       getSb: () => sb, isAdmin,
+      // Auditoria do Estúdio reusa o visualizador da aba Ofertas
+      // (mesma página/zoom/destaque), com painel de correção do admin.
+      auditOffer: (offerId) => openOfferAudit(offerId),
       render: () => render(),
     })
     if (view === 'estudio') render()
@@ -3677,7 +3686,7 @@ async function publishQueueBatch(ids) {
     const pages = (q.pages || []).map((pg, i) => ({ id: pg.id || ('qp' + i), image: pg.image, name: pg.name || ('Página ' + (i + 1)), hash: pg.hash || '' }))
     const rows = []
     for (const o of expandGroupedOffers(q.offers || [])) {
-      const row = normalizeOffer(o)
+      const row = guardedOffer(o)
       if (!row.product || !(row.price > 0)) continue
       const page = pages[o.pageIndex ?? 0] || pages[0]
       const crop = page && o.box ? await cropBox(page.image, o.box) : ''
@@ -3754,7 +3763,7 @@ async function openQueueReview(id) {
   for (const o of expandGroupedOffers(q.offers || [])) {
     const page = pendingPages[o.pageIndex ?? 0] || pendingPages[0]
     const crop = page && o.box ? await cropBox(page.image, o.box) : ''
-    rows.push({ ...normalizeOffer(o), crop, box: normalizeBox(o.box),
+    rows.push({ ...guardedOffer(o), crop, box: normalizeBox(o.box),
       boxInvalid: !!o.box && !normalizeBox(o.box), pageId: page?.id || '', validUntil: '' })
   }
   review = { rows, marketGuess: q.market_name || '', addressGuess: q.address || '',
@@ -4060,7 +4069,7 @@ async function readFlyerAI(prog, onlyPageIds = null) {
     validGuess = validGuess || normalizeValidity(out.validUntil, todayISO())
     for (const o of expandGroupedOffers(out.offers || [])) {
       const crop = await cropBox(page.image, o.box)
-      rows.push({ ...normalizeOffer(o), crop, box: normalizeBox(o.box), boxInvalid: !!o.boxInvalid || !normalizeBox(o.box), pageId: page.id, validUntil: '' })
+      rows.push({ ...guardedOffer(o), crop, box: normalizeBox(o.box), boxInvalid: !!o.boxInvalid || !normalizeBox(o.box), pageId: page.id, validUntil: '' })
     }
     review = { rows: [...rows], marketGuess, addressGuess, validGuess, validFrom, source: 'folheto', failedPages: failed }
     const el = $('#review-out'); if (el) el.innerHTML = reviewHTML(); bindReview()
@@ -4221,9 +4230,14 @@ function showExtractionSummary(rows, label = 'Leitura do folheto concluída') {
 }
 const reviewRowMeta = (row) => {
   const pct = discountPct(row)
+  const issues = auditOfferIssues(row, { sourceText: row.sourceText || '' })
+  const issueTxt = issues.length
+    ? `<br><b style="color:var(--orange)">⚠️ Conferência de quantidade: ${issues.map((i) => esc(i.message)).join(' · ')}</b>` : ''
+  const sourceTxt = row.sourceText
+    ? `<br><span>Texto lido no folheto: “${esc(row.sourceText)}”</span>` : ''
   const flagTxt = isFlagged(row) ? ` · <b style="color:var(--orange)">⚠️ ${esc(offerCondition(row) || offerAlert(row))} — fora da comparação de avulso</b>` : ''
   return `${pct >= 1 ? `de ${money(row.oldPrice)} por ${money(row.price)} · <b style="color:var(--green)">−${pct.toFixed(0)}% de desconto</b>` : (row.price > 0 ? `preço ${money(row.price)}` : 'sem preço legível — preencha ou fica fora')}
-    · ${row.crop ? 'com recorte ✓' : (row.boxInvalid ? '<b style="color:var(--red)">⚠ caixa de recorte inválida</b>' : 'sem recorte de imagem (ok — o importante é o valor)')}${flagTxt}`
+    · ${row.crop ? 'com recorte ✓' : (row.boxInvalid ? '<b style="color:var(--red)">⚠ caixa de recorte inválida</b>' : 'sem recorte de imagem (ok — o importante é o valor)')}${flagTxt}${issueTxt}${sourceTxt}`
 }
 
 function reviewHTML() {
@@ -4278,10 +4292,16 @@ function collectReview() {
   const rows = []
   document.querySelectorAll('#rev-rows .review-row').forEach((el, i) => {
     const get = (f) => el.querySelector(`[data-f="${f}"]`)?.value ?? ''
-    rows.push(normalizeOffer({ product: get('product').trim(), qty: Number(get('qty')) || 1,
+    // Trava na coleta: divergência dura (quantidade do texto x campo,
+    // variante sumida, incerteza virando 1kg) volta como alerta mesmo
+    // se o campo Alerta foi limpo; a conferência de embalado 1kg NÃO
+    // volta — limpar esse alerta é o admin dizendo "conferi, é 1kg".
+    rows.push(applyQuantityGuard(normalizeOffer({ product: get('product').trim(),
+      qty: Number(get('qty')) || 1,
       unit: get('unit'), price: Number(get('price')) || 0, oldPrice: Number(get('oldPrice')) || null,
       condition: get('condition').trim(), alert: get('alert').trim(),
-      brand: get('brand').trim() || review.rows[i]?.brand || '' }))
+      brand: get('brand').trim() || review.rows[i]?.brand || '' }),
+      { sourceText: review.rows[i]?.sourceText || '', brandedCheck: false }))
     rows[rows.length - 1].crop = review.rows[i]?.crop || ''
     rows[rows.length - 1].box = review.rows[i]?.box || null
     rows[rows.length - 1].boxInvalid = !!review.rows[i]?.boxInvalid
@@ -4407,6 +4427,100 @@ function bindReview() {
 }
 
 
+
+// ---------- auditoria de oferta (Estúdio -> visualizador) ----------
+// Correção aprovada pelo admin vendo o folheto: oferta, chave de
+// comparação (product_key), comparativo (derivado dos campos) e
+// histórico (price_history da oferta, preservando recorded_at) são
+// atualizados juntos. Trilha de quem corrigiu e quando: tabela
+// offer_audit_log (supabase/offer-audit.sql) quando aplicada, com
+// espelho local neste aparelho — nunca no campo alert, que é
+// observação pública e tiraria a oferta da comparação.
+const AUDIT_TRAIL_KEY = 'pricelens-offer-audit'
+const readAuditTrailLocal = () => {
+  try { return JSON.parse(localStorage.getItem(AUDIT_TRAIL_KEY) || '[]') } catch { return [] }
+}
+const auditSnapshot = (o) => ({ product: o.product, brand: o.brand || '', qty: o.qty,
+  unit: o.unit, price: o.price, oldPrice: o.oldPrice || null, marketId: o.marketId,
+  validUntil: o.validUntil || '', condition: offerCondition(o), alert: offerAlert(o),
+  key: groupKey(o) })
+async function saveAuditCorrection(offer, fields) {
+  const before = auditSnapshot(offer)
+  const after = { ...offer, ...normalizeOffer(fields),
+    marketId: fields.marketId, validUntil: fields.validUntil || '' }
+  const afterSnap = auditSnapshot(after)
+  const at = new Date().toISOString()
+  const by = currentUser?.email || userName() || 'admin'
+  const problems = []
+  let trailWhere = 'neste aparelho'
+  if (sb && isAdmin()) {
+    const row = offerToRow(after)
+    delete row.id; delete row.created_at
+    if (String(row.crop_url || '').startsWith('data:')) delete row.crop_url
+    const { error } = await sb.from('offers').update(row).eq('id', offer.id)
+    if (error) return { ok: false, problems: [`oferta não salvou no servidor: ${error.message}`] }
+    // Histórico junto: os registros desta oferta passam a ser do
+    // produto/quantidade corrigidos (mesma chave nova), sem mudar a
+    // data de cada registro. O trigger de offers já inseriu o ponto
+    // da correção com os valores novos.
+    const { error: histErr } = await sb.from('price_history').update({
+      product: after.product, brand: after.brand || '', qty: after.qty, unit: after.unit,
+      product_key: groupKey(after), price: after.price, old_price: after.oldPrice || null,
+      market_id: after.marketId, market_name: marketName(after.marketId),
+      valid_until: after.validUntil || null,
+    }).eq('offer_id', offer.id)
+    if (histErr) problems.push(`histórico não atualizou: ${histErr.message}`)
+    const { error: trailErr } = await sb.from('offer_audit_log').insert({
+      offer_id: offer.id, admin_id: currentUser?.id || null, admin_email: by,
+      before, after: afterSnap, created_at: at })
+    if (!trailErr) trailWhere = 'no servidor e neste aparelho'
+    else problems.push('trilha ficou só neste aparelho (tabela offer_audit_log ainda não aplicada?)')
+  }
+  const i = S.offers.findIndex((o) => o.id === offer.id)
+  if (i >= 0) S.offers[i] = after
+  for (const h of S.priceHistory || []) {
+    if (h.offerId !== offer.id) continue
+    Object.assign(h, { product: after.product, brand: after.brand || '', qty: after.qty,
+      unit: after.unit, productKey: groupKey(after), price: after.price,
+      oldPrice: after.oldPrice || null, marketId: after.marketId,
+      marketName: marketName(after.marketId), validUntil: after.validUntil || '' })
+  }
+  historySummaryKeys.delete(before.key); historySummaryKeys.delete(afterSnap.key)
+  try {
+    const trail = readAuditTrailLocal()
+    trail.unshift({ offerId: offer.id, at, by, before, after: afterSnap })
+    localStorage.setItem(AUDIT_TRAIL_KEY, JSON.stringify(trail.slice(0, 200)))
+  } catch { /* sem localStorage: trilha do servidor, se houver */ }
+  save() // dataVersion++: comparativo/grupos recalculam da chave nova
+  loadHistorySummary([before.key, afterSnap.key])
+  return { ok: true, after, before, afterSnap, at, by, trailWhere, problems }
+}
+async function latestAuditTrail(offerId) {
+  if (sb && isAdmin()) {
+    try {
+      const { data, error } = await sb.from('offer_audit_log')
+        .select('admin_email,created_at,before,after')
+        .eq('offer_id', offerId).order('created_at', { ascending: false }).limit(1)
+      if (!error && data?.length) return { by: data[0].admin_email, at: data[0].created_at }
+    } catch { /* tabela ainda não aplicada: usa o espelho local */ }
+  }
+  const local = readAuditTrailLocal().find((t) => t.offerId === offerId)
+  return local ? { by: local.by, at: local.at } : null
+}
+async function openOfferAudit(offerId) {
+  if (!requireAdmin()) return
+  let offer = S.offers.find((o) => o.id === offerId)
+  if (!offer) { toast('Oferta não encontrada na base carregada.'); return }
+  // Página certa do folheto: se o folheto não veio na abertura (só
+  // vigentes), carrega o arquivo antes de abrir — auditoria sem a
+  // página original não confere nada.
+  if (offer.flyerId && !S.flyers.some((f) => f.id === offer.flyerId)) {
+    await ensureArchiveData()
+    offer = S.offers.find((o) => o.id === offerId) || offer
+  }
+  openFlyerViewer(offerId, { audit: true })
+}
+
 // ---------- visualizador de folheto (destaque + zoom + navegação) ----------
 function offerBox(o) {
   if (o.box) return normalizeBox(o.box)
@@ -4414,10 +4528,11 @@ function offerBox(o) {
   const page = f?.pages?.find((pg) => pg.id === o.pageId) || f?.pages?.[0]
   return normalizeBox(page?.boxes?.[o.id])
 }
-function openFlyerViewer(offerId) {
+function openFlyerViewer(offerId, { audit = false } = {}) {
   const offer = S.offers.find((o) => o.id === offerId)
   const flyer = offer && S.flyers.find((f) => f.id === offer.flyerId)
-  if (!offer || !flyer || !flyer.pages?.length) {
+  const hasPages = Boolean(flyer?.pages?.length)
+  if (!offer || (!hasPages && !audit)) {
     if (offer?.crop) { // sem folheto associado: amplia só o recorte
       const m = document.createElement('div'); m.className = 'modal'
       m.innerHTML = `<img src="${offer.crop}" alt="Recorte da oferta">`
@@ -4425,19 +4540,21 @@ function openFlyerViewer(offerId) {
     } else toast('Esta oferta não tem folheto associado.')
     return
   }
-  let curFlyer = flyer
-  let siblings = S.offers.filter((o) => o.flyerId === curFlyer.id)
+  // Auditoria sem página do folheto: o palco mostra o recorte ampliado
+  // (ou fica vazio, avisado no painel) e a correção continua possível.
+  let curFlyer = hasPages ? flyer : null
+  let siblings = curFlyer ? S.offers.filter((o) => o.flyerId === curFlyer.id) : [offer]
   let idx = Math.max(0, siblings.findIndex((o) => o.id === offerId))
   // Navegação entre folhetos sem fechar o visualizador.
   const flyerList = [...regionFlyers()].filter((f) => f.pages?.length && regionOffers().some((o) => o.flyerId === f.id))
     .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
-  let flyerIdx = Math.max(0, flyerList.findIndex((f) => f.id === curFlyer.id))
+  let flyerIdx = Math.max(0, flyerList.findIndex((f) => f.id === curFlyer?.id))
   let scale = 1, tx = 0, ty = 0
   const modal = document.createElement('div')
-  modal.className = 'viewer'
+  modal.className = audit ? 'viewer viewer-audit' : 'viewer'
   modal.innerHTML = `
     <div class="viewer-bar">
-      <button class="vbtn" data-v="close" aria-label="Voltar para as ofertas">← Ofertas</button>
+      <button class="vbtn" data-v="close" aria-label="Voltar">${audit ? '← Voltar' : '← Ofertas'}</button>
       <div class="viewer-title"></div>
       <span class="viewer-zoom">
         <button class="vbtn" data-v="out" aria-label="Diminuir zoom">−</button>
@@ -4445,11 +4562,14 @@ function openFlyerViewer(offerId) {
         <button class="vbtn" data-v="in" aria-label="Aumentar zoom">+</button>
       </span>
     </div>
-    <div class="viewer-stage">
-      <div class="viewer-canvas">
-        <img class="viewer-img" alt="Folheto ${esc(marketName(flyer.marketId))}" draggable="false">
-        <div class="viewer-highlight"></div>
+    <div class="viewer-main">
+      <div class="viewer-stage">
+        <div class="viewer-canvas">
+          <img class="viewer-img" alt="Folheto ${esc(marketName(offer.marketId))}" draggable="false">
+          <div class="viewer-highlight"></div>
+        </div>
       </div>
+      ${audit ? '<aside class="audit-panel" aria-label="Auditoria da oferta"></aside>' : ''}
     </div>
     <div class="viewer-foot">
       <button class="vbtn" data-v="prev-flyer" title="Folheto anterior">‹‹ Folheto</button>
@@ -4494,21 +4614,132 @@ function openFlyerViewer(offerId) {
     tx = -(((box.x + box.w / 2) / 100) - 0.5) * W * scale
     ty = -(((box.y + box.h / 2) / 100) - 0.5) * H * scale
   }
+
+  // Painel de auditoria (só admin, vindo do Estúdio): recorte ampliado
+  // ao lado dos campos extraídos, divergência detectável destacada e
+  // correção ali mesmo, com aprovação explícita. Só remonta quando a
+  // oferta muda — resize/zoom não apaga o que está sendo digitado.
+  let auditRenderedFor = ''
+  const renderAuditPanel = (o) => {
+    const panel = modal.querySelector('.audit-panel')
+    if (!panel || auditRenderedFor === o.id) return
+    auditRenderedFor = o.id
+    const sourceText = o.sourceText || o.product || ''
+    panel.innerHTML = `
+      <h3 style="margin:0">🔎 Auditar oferta</h3>
+      <p class="small muted" style="margin:4px 0">Folheto original à esquerda, na página certa e com zoom no destaque. Confira o recorte ampliado contra os campos e corrija aqui — oferta, chave de comparação, comparativo e histórico atualizam juntos.</p>
+      ${o.crop ? `<img class="audit-crop" src="${esc(o.crop)}" alt="Recorte ampliado da oferta no folheto">`
+        : '<p class="small" style="color:var(--orange)">⚠️ Oferta sem recorte de imagem — confira direto na página do folheto.</p>'}
+      ${o.sourceText ? `<p class="small muted">Texto lido na extração: “${esc(o.sourceText)}”</p>` : ''}
+      <div class="audit-issues" role="alert"></div>
+      <label>Produto (tipo + variante, sem marca)<input data-a="product" value="${esc(o.product)}"></label>
+      <label>Marca<input data-a="brand" value="${esc(o.brand || '')}" placeholder="sem marca"></label>
+      <div class="audit-grid">
+        <label>Quantidade<input data-a="qty" type="number" step="any" min="0" value="${o.qty}"></label>
+        <label>Unidade<select data-a="unit">${['kg', 'g', 'L', 'ml', 'un'].map((u) =>
+          `<option ${o.unit === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
+        <label>Preço atual<input data-a="price" type="number" step="0.01" min="0" value="${o.price}"></label>
+        <label>Preço antigo<input data-a="oldPrice" type="number" step="0.01" min="0" value="${o.oldPrice || ''}" placeholder="de (opcional)"></label>
+      </div>
+      <label>Mercado<select data-a="marketId">${regionMarkets().map((m) =>
+        `<option value="${m.id}" ${o.marketId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+      <label>Validade<input data-a="validUntil" type="date" value="${esc(dateOnly(o.validUntil))}"></label>
+      <label>Condição do preço (vazio = avulso)<input data-a="condition" value="${esc(offerCondition(o))}"></label>
+      <label>Alerta de peso/quantidade (vazio = conferido)<input data-a="alert" value="${esc(offerAlert(o))}"></label>
+      <p class="small muted audit-key"></p>
+      <p class="small muted audit-trail">Trilha de correção: consultando…</p>
+      <label class="check" style="margin:8px 0"><input type="checkbox" data-a="approve">
+        Conferi no folheto e aprovo esta correção</label>
+      <button class="btn" data-a="save" disabled style="width:100%;min-height:50px">Salvar correção aprovada</button>`
+    const get = (f) => panel.querySelector(`[data-a="${f}"]`)
+    const fields = () => ({ product: get('product').value.trim(),
+      brand: get('brand').value.trim(), qty: Number(get('qty').value) || 0,
+      unit: get('unit').value, price: Number(get('price').value) || 0,
+      oldPrice: Number(get('oldPrice').value) || null,
+      marketId: get('marketId').value, validUntil: get('validUntil').value || '',
+      condition: get('condition').value.trim(), alert: get('alert').value.trim() })
+    const refreshIssues = () => {
+      const f = fields()
+      const issues = auditOfferIssues(f, { sourceText })
+      const box = panel.querySelector('.audit-issues')
+      box.innerHTML = issues.length
+        ? `<div class="notice err" style="margin:8px 0">⚠️ <b>Divergência detectável:</b><br>${
+            issues.map((i) => `• ${esc(i.message)}`).join('<br>')}${
+            issues.some((i) => i.suggestedQty)
+              ? `<br><button type="button" class="chip" data-a="suggest" style="margin-top:6px">Usar a quantidade do texto (${issues.find((i) => i.suggestedQty).suggestedQty}${issues.find((i) => i.suggestedQty).suggestedUnit})</button>` : ''}</div>`
+        : '<div class="notice ok" style="margin:8px 0">✅ Nenhuma divergência detectável nos campos — a conferência final é no recorte/folheto.</div>'
+      const sug = box.querySelector('[data-a="suggest"]')
+      if (sug) sug.onclick = () => {
+        const issue = issues.find((i) => i.suggestedQty)
+        get('qty').value = issue.suggestedQty; get('unit').value = issue.suggestedUnit
+        refreshIssues()
+      }
+      const keyNow = groupKey(o), keyNext = groupKey(f)
+      panel.querySelector('.audit-key').textContent = keyNow === keyNext
+        ? `Chave de comparação: ${keyNext} (sem mudança)`
+        : `Chave de comparação: ${keyNow} → ${keyNext} (comparativo e histórico acompanham)`
+      get('save').disabled = !get('approve').checked
+    }
+    panel.querySelectorAll('[data-a]').forEach((el) =>
+      el.addEventListener('input', refreshIssues))
+    refreshIssues()
+    latestAuditTrail(o.id).then((t) => {
+      const el = panel.querySelector('.audit-trail')
+      if (!el || auditRenderedFor !== o.id) return
+      el.textContent = t
+        ? `Última correção: ${t.by} em ${new Date(t.at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`
+        : 'Sem correção registrada nesta oferta ainda.'
+    })
+    get('save').onclick = async () => {
+      if (!requireAdmin()) return
+      const f = fields()
+      if (!f.product || !(f.qty > 0) || !(f.price > 0) || !f.marketId) {
+        toast('Preencha produto, quantidade, preço e mercado para corrigir.'); return
+      }
+      const labels = { product: 'Produto', brand: 'Marca', qty: 'Quantidade', unit: 'Unidade',
+        price: 'Preço', oldPrice: 'Preço antigo', marketId: 'Mercado',
+        validUntil: 'Validade', condition: 'Condição', alert: 'Alerta' }
+      const before = auditSnapshot(o)
+      const diffs = Object.keys(labels)
+        .filter((k) => String(before[k] ?? '') !== String(f[k] ?? ''))
+        .map((k) => `• ${labels[k]}: ${k === 'marketId' ? marketName(before[k]) : (before[k] ?? '—')} → ${k === 'marketId' ? marketName(f[k]) : (f[k] ?? '—')}`)
+      if (!diffs.length) { toast('Nada mudou nos campos — correção não necessária.'); return }
+      if (!confirm(`Salvar a correção aprovada desta oferta?\n\n${diffs.join('\n')}\n\nOferta, chave de comparação, comparativo e histórico atualizam juntos, com trilha de quem corrigiu e quando.`)) return
+      const btn = get('save'); btn.disabled = true; btn.textContent = 'Salvando correção…'
+      const out = await saveAuditCorrection(o, f)
+      if (!out.ok) {
+        btn.disabled = false; btn.textContent = 'Salvar correção aprovada'
+        toast(out.problems.join(' · '), { title: '⚠️ Correção não salvou', duration: 15000 })
+        return
+      }
+      siblings[idx] = out.after
+      auditRenderedFor = '' // remonta o painel já com os valores corrigidos
+      render() // Estúdio atrás recalcula lista/comparativo/arte
+      renderViewer(true)
+      toast(`Correção salva por ${out.by} · trilha ${out.trailWhere}${out.problems.length ? ' · ' + out.problems.join(' · ') : ''}`,
+        { title: '🔎 Oferta corrigida', duration: 12000 })
+    }
+  }
   const renderViewer = (fit = false) => {
     const o = siblings[idx]
-    const page = curFlyer.pages.find((pg) => pg.id === o.pageId) || curFlyer.pages[0]
+    const page = curFlyer
+      ? (curFlyer.pages.find((pg) => pg.id === o.pageId) || curFlyer.pages[0])
+      : { id: 'crop-' + o.id, image: o.crop || '' }
     const pageChanged = img.dataset.pageId !== page.id
     if (pageChanged) { img.dataset.pageId = page.id; img.src = page.image }
+    img.style.display = page.image ? '' : 'none'
     const box = offerBox(o)
     if (box) {
       hl.style.display = 'block'
       hl.style.left = box.x + '%'; hl.style.top = box.y + '%'
       hl.style.width = box.w + '%'; hl.style.height = box.h + '%'
     } else hl.style.display = 'none'
-    modal.querySelector('.viewer-title').textContent =
-      `${marketName(curFlyer.marketId)} · folheto ${flyerIdx + 1} de ${flyerList.length} · oferta ${idx + 1} de ${siblings.length}`
+    modal.querySelector('.viewer-title').textContent = curFlyer
+      ? `${marketName(curFlyer.marketId)} · folheto ${flyerIdx + 1} de ${flyerList.length} · oferta ${idx + 1} de ${siblings.length}${audit ? ' · auditoria' : ''}`
+      : `${marketName(o.marketId)} · auditoria (sem página do folheto, só o recorte)`
     modal.querySelector('.viewer-offer').innerHTML =
       `<b>${esc(o.product)}</b> ${o.qty}${esc(o.unit)}${o.brand ? ' · ' + esc(o.brand) : ''} — ${oldPriceHTML(o)}<b class="price">${money(o.price)}</b> ${discountBadge(o)}`
+    if (audit) renderAuditPanel(o)
     if (fit) {
       if (img.complete && img.naturalWidth) { if (box) focusBox(box); else { fitCanvas(); scale = 1; tx = 0; ty = 0 } }
       else img.onload = () => renderViewer(true)
@@ -4519,7 +4750,7 @@ function openFlyerViewer(offerId) {
   const close = () => { modal.remove(); document.removeEventListener('keydown', onKey); window.removeEventListener('resize', onResize) }
   const step = (d) => { idx = (idx + d + siblings.length) % siblings.length; renderViewer(true) }
   const stepFlyer = (d) => {
-    if (flyerList.length < 2) { toast('Só há um folheto com ofertas para navegar.'); return }
+    if (!curFlyer || flyerList.length < 2) { toast('Só há um folheto com ofertas para navegar.'); return }
     flyerIdx = (flyerIdx + d + flyerList.length) % flyerList.length
     curFlyer = flyerList[flyerIdx]
     siblings = S.offers.filter((o) => o.flyerId === curFlyer.id)
@@ -4529,6 +4760,7 @@ function openFlyerViewer(offerId) {
   }
   const onKey = (e) => {
     if (e.key === 'Escape') close()
+    if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || '')) return
     if (e.key === 'ArrowRight') step(1)
     if (e.key === 'ArrowLeft') step(-1)
   }
