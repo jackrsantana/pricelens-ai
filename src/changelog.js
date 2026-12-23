@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'trilha-auditoria-diagnostico-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T18:52:00-03:00',
+    when: '23/12 · 18:52',
+    icon: '🧾',
+    title: 'Trilha de auditoria: causa achada e SQL pronto para aplicar',
+    desc: 'As 3 correções auditadas (Avivar desfiado 400g e os 2 queijos de 100g) salvaram na oferta, mas a trilha quem/quando/antes/depois ficou só no aparelho. A causa não foi política recusando o admin: a tabela offer_audit_log nunca foi criada no Supabase, o SQL dela nunca tinha sido aplicado. O arquivo supabase/offer-audit.sql foi revisado com menor privilégio (só admin lê e grava, ninguém apaga trilha pela API), ficou idempotente e já traz os 3 registros retroativos marcados como retroativos. Falta aplicar esse SQL uma vez no SQL Editor do Supabase para a trilha valer entre aparelhos. E se a gravação da trilha falhar de novo, a tela agora mostra o erro real em vez de uma suspeita genérica.',
+  },
+  {
     id: 'estudio-criterio-selecao-categoria-unica-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T18:33:00-03:00',

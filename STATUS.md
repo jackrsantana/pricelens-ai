@@ -2,6 +2,23 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Trilha de auditoria: diagnóstico + SQL pronto (23/12, sobre
+  c1ccfd0, conta [pessoal]):** as 3 correções auditadas salvaram e
+  foram verificadas (Avivar desfiado 400g, queijo coalho 100g,
+  queijo nozinho 100g; fila 49→46), mas a trilha ficou só no
+  aparelho. Causa confirmada por sonda na API pública:
+  `offer_audit_log` NÃO existe no schema cache (PGRST205) —
+  `supabase/offer-audit.sql` nunca foi aplicado; não foi RLS
+  recusando o admin. SQL revisado: menor privilégio (authenticated
+  só select+insert com is_admin(), anon sem grant, sem
+  update/delete pela API), idempotente e com os 3 registros
+  retroativos de 23/12/2026 marcados como retroativos (autor
+  pricelens.ai@gmail.com, sem hora inventada). App agora mostra o
+  erro real da trilha na tela. FALTA aplicar o SQL uma vez no SQL
+  Editor do Supabase (sem acesso daqui) e conferir as 3 linhas;
+  depois disso a trilha vale entre aparelhos. Nenhum dado de
+  oferta alterado nesta etapa. Arquivos: supabase/offer-audit.sql,
+  src/main.js, src/changelog.js, STATUS.md.
 - **Critério de seleção explícito + categoria única + trava de
   auditoria no Estúdio (23/12, sobre 1eb37f5, conta [pessoal]):**
   análise dos 3 slides do Jackson (Avivar 400g como 1kg em seleção,

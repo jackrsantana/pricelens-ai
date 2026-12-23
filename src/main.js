@@ -4502,7 +4502,7 @@ async function saveAuditCorrection(offer, fields) {
       offer_id: offer.id, admin_id: currentUser?.id || null, admin_email: by,
       before, after: afterSnap, created_at: at })
     if (!trailErr) trailWhere = 'no servidor e neste aparelho'
-    else problems.push('trilha ficou só neste aparelho (tabela offer_audit_log ainda não aplicada?)')
+    else problems.push(`trilha ficou só neste aparelho: ${trailErr.message || trailErr.code || 'erro ao gravar offer_audit_log'} (aplicar supabase/offer-audit.sql no Supabase)`)
   }
   const i = S.offers.findIndex((o) => o.id === offer.id)
   if (i >= 0) S.offers[i] = after
