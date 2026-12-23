@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'performance-abertura-2026-12-23',
+    audience: 'todos',
+    at: '2026-12-23T09:30:00-03:00',
+    when: '23/12 · 09:30',
+    icon: '⚡',
+    title: 'Site bem mais leve para abrir no celular',
+    desc: 'A abertura agora baixa só as ofertas vigentes e os folhetos vigentes, em vez da base inteira com todas as ofertas vencidas e todo o histórico. O arquivo completo entra só ao abrir Folhetos, Mercados ou desmarcar “só vigentes”, e o histórico completo de um produto é buscado ao tocar nele, cobrindo o ano anterior e o atual inteiros. Cache de imagens e dados não é mais apagado a cada atualização do site, recortes da grade vêm em miniatura leve, a busca espera você parar de digitar e a rolagem acrescenta só o lote novo. Nenhum número do comparativo ou da inteligência econômica mudou: economia continua sendo 1º menor preço contra o 2º menor de outro mercado.',
+  },
+  {
     id: 'comparativo-segundo-preco-2026-12-23',
     audience: 'todos',
     at: '2026-12-23T08:14:00-03:00',

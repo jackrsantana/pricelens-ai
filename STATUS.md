@@ -3,6 +3,34 @@
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
 
+- **O que mudou (performance Fases 1+2, 23/12):** Jackson autorizou
+  08:44 após diagnóstico (PWA lento no Poco X7 Pro). Abertura só com
+  vigentes (ofertas/folhetos com validade a partir de hoje + faixa do
+  reparo de ano; mercados todos; contadores totais por head count e
+  lista leve de folhetos). Arquivo completo sob demanda
+  (ensureArchiveData: Folhetos/Mercados/Novo, desmarcar "só vigentes",
+  antes de qualquer sync/exclusão do admin — sync com estado
+  só-vigentes apagaria vencidas do servidor). Histórico: novo
+  api/history-summary.js (somente leitura, páginas em paralelo, mesmo
+  reparo/dedupe do client) devolve registros só das chaves vigentes +
+  meta da base inteira (total, acompanhados, meses, desconto/dia);
+  inteligência/gráficos usam meta + adições locais, números iguais.
+  Tela de histórico busca a série completa do produto+quantidade ao
+  abrir, janela 1º/jan do ano anterior até hoje (ano civil atual +
+  anterior, decisão de Jackson; nunca janela móvel de 12 meses).
+  SW: caches com nome estável entre deploys, imagens do Storage e
+  /anim cache-first, upload futuro com cacheControl de 1 ano.
+  Paginação em paralelo (fetchRows), busca com debounce 250ms,
+  rolagem infinita append-only, Folhetos em lotes de 20 com ofertas
+  só ao expandir, Dashboard em blocos (KPIs/destaques primeiro,
+  gráficos/inteligência ao rolar/idle com skeleton), apoiadores/
+  insights/contadores/lista/pré-carga do Estúdio em idle, estado
+  local v3 só vigentes+mercados, miniatura WebP do Storage com
+  fallback para a original. Arquivos: src/main.js, public/sw.js,
+  api/history-summary.js (novo), src/changelog.js, STATUS.md.
+  Build ok; harness do resumo ok. Pendente: Jackson testar no Poco
+  X7 Pro (abertura fria/quente, retorno de aba, rolagem Ofertas,
+  Folhetos) e confirmar deploy no publicado.
 - **O que mudou (estatísticas com critério, 1º x 2º preço):** Jackson
   chamou a reserva em 23/12 07:58 e autorizou processar o código às
   08:10 (principal parada, turno desta conta). Refatoração caçando

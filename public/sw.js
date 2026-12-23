@@ -5,8 +5,15 @@
 // Sem isso, deploy que não mexia neste arquivo era invisível para o PWA
 // já instalado/aberto — causa do "não reflete no aplicativo".
 const VERSION = 'pricelens-__BUILD_VERSION__'
-const SHELL = `${VERSION}-shell`
-const DATA = `${VERSION}-data`
+// Caches com nome ESTAVEL entre deploys (23/12): antes o nome levava a
+// versao do build e o activate apagava dados/imagens/bundle a cada
+// deploy — com varios deploys por dia, o PWA quase nunca reaproveitava
+// cache. Agora so o HTML/bundle trocam (navegacao rede-primeiro e
+// assets hasheados); dados publicos e imagens sobrevivem ao deploy.
+const SHELL = 'pricelens-shell-v1'
+const DATA = 'pricelens-data-v1'
+const IMAGES = 'pricelens-images-v1'
+const KEEP_CACHES = [SHELL, DATA, IMAGES]
 const PRECACHE = [
   '/', '/index.html', '/manifest.webmanifest',
   '/icon-192.png', '/icon-512.png', '/logo.webp', '/favicon.png',
@@ -26,7 +33,9 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys
+        .filter((k) => k.startsWith('pricelens-') && !KEEP_CACHES.includes(k))
+        .map((k) => caches.delete(k))))
       .then(() => self.clients.claim()))
 })
 
@@ -92,13 +101,33 @@ self.addEventListener('fetch', (e) => {
     return
   }
 
-  // Animacoes: rede primeiro. Asset de mascote ja foi trocado mantendo o
-  // nome e o cache-first servia o video antigo cortado para sempre.
-  if (url.origin === self.location.origin && url.pathname.startsWith('/anim/')) {
-    e.respondWith(fetch(request).then((r) => {
-      if (r.ok) { const copy = r.clone(); caches.open(SHELL).then((c) => c.put(request, copy)) }
+  // Imagens do Supabase Storage (recortes e paginas de folheto): cache
+  // primeiro, sem revalidar. Recorte/pagina nao mudam depois de gerados
+  // (o caminho leva o id da oferta/folheto), mas o Storage responde
+  // no-cache e cada abertura rebaixava tudo. Cache estavel entre deploys.
+  if (url.hostname.endsWith('.supabase.co') && url.pathname.startsWith('/storage/v1/object/public/')) {
+    e.respondWith(caches.open(IMAGES).then(async (cache) => {
+      const hit = await cache.match(request.url)
+      if (hit) return hit
+      const r = await fetch(request)
+      if (r.ok) cache.put(request.url, r.clone()).catch(() => {})
       return r
-    }).catch(async () => (await caches.match(request)) || new Response('', { status: 504 })))
+    }).catch(() => new Response('', { status: 504 })))
+    return
+  }
+  // Animacoes: cache primeiro com revalidacao atras. Asset trocado ganha
+  // nome novo (ANIM_VERSION no app); a revalidacao em segundo plano
+  // corrige qualquer troca com o mesmo nome sem segurar a abertura.
+  if (url.origin === self.location.origin && url.pathname.startsWith('/anim/')) {
+    e.respondWith(caches.open(IMAGES).then(async (cache) => {
+      const hit = await cache.match(request)
+      const network = fetch(request).then((r) => {
+        if (r.ok) cache.put(request, r.clone()).catch(() => {})
+        return r
+      }).catch(() => hit || new Response('', { status: 504 }))
+      if (hit) { e.waitUntil(network.catch(() => {})); return hit }
+      return network
+    }))
     return
   }
   // Assets hasheados do build (/assets/*): nome muda a cada deploy e o
