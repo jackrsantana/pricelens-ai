@@ -1216,3 +1216,23 @@ input[type="time"]::-webkit-datetime-edit-fields-wrapper{color:#f5f5f0}
 .mascot-frame{background:#000}
 .mascot-frame video,.mascot-frame img{background:#000}
 .studio-mascot-preview{background:#000}
+
+/* ===== 22/12 noite: última correção de acabamento do Estúdio =====
+   1) Título/subtítulo/rodapé com altura automática (auto-grow): o texto
+      inteiro aparece de uma vez, sem corte vertical nem rolagem interna.
+   2) Moldura do mascote no Estúdio na proporção real do asset (480x480,
+      1:1): largura contida e centralizada, sem a faixa preta larga que
+      vinha de .card .row>span{flex:1 1 200px} esticando a moldura. */
+.studio-field textarea.auto-grow{overflow:hidden;resize:none;line-height:1.4;
+  padding:12px;min-height:calc(3*1.4em + 26px)}
+.card .row>.studio-mascot-preview{flex:0 0 auto;width:min(168px,54vw);
+  height:auto;aspect-ratio:1/1;margin-inline:auto;padding:6px;
+  border:1.5px solid #8a6d1f;border-radius:20px;background:#000}
+.studio-mascot-preview video,.studio-mascot-preview img{border-radius:14px;background:#000}
+.studio-mascot-row{align-items:center;justify-content:center}
+.studio-mascot-row>div{flex:1 1 180px;min-width:0}
+@media(max-width:640px){
+  .studio-mascot-row{flex-direction:column;align-items:center;text-align:center}
+  .studio-mascot-row>div{flex:none;width:100%}
+  .card .row>.studio-mascot-preview{width:min(176px,58vw)}
+}

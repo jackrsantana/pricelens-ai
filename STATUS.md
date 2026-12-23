@@ -4,12 +4,22 @@ Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
 
 - **Última conta que trabalhou:** pessoal (jack.rsantana@gmail.com, a
-  reserva), chamada por Jackson para assumir — acabamento mobile do
-  Estúdio após verificação visual real no celular, reconciliado
-  arquivo a arquivo sobre a main 20f961c [pessoal] (correção da
-  animação do Lupi), sem reverter essa correção.
+  reserva), chamada por Jackson para assumir — última correção de
+  acabamento do Estúdio após verificação visual real no celular do
+  deploy 2eec424, reconciliada sobre a main 2eec424 [pessoal] (que já
+  trazia acabamento mobile + correção da animação do Lupi), sem
+  reverter nada disso.
 - **Quando:** 2026-12-22 à noite
-- **O que mudou (acabamento):** 1) Barra inferior mobile cabe inteira
+- **O que mudou (última correção):** 1) Título/subtítulo/rodapé com
+  altura automática (auto-grow ao digitar/sugerir/trocar categoria,
+  mínimo de 3 linhas, sem rolagem interna nem corte vertical).
+  2) Moldura do mascote no Estúdio na proporção real do asset
+  (480x480, 1:1), largura contida/centralizada (168px, 176px no
+  celular), borda dourada, preto do asset como fundo da moldura;
+  causa da faixa larga era `.card .row>span{flex:1 1 200px}`
+  esticando a moldura. 3) Prompt detalhado do Gemini fecha com
+  formato/aspect ratio 4:5 e `--ar 4:5`, igual ao curto.
+- **Antes (acabamento):** 1) Barra inferior mobile cabe inteira
   (rótulos curtos Início/Top/…, flex igual, sem rolagem/corte/fade) e
   conteúdo com respiro inferior + safe-area. 2) Data/hora legíveis:
   color-scheme dark global + meta, texto claro, ícone nativo dourado e
@@ -57,16 +67,17 @@ Quem subir código atualiza este arquivo no mesmo push.
   `src/style.css`, `src/changelog.js`, `assets/anim__lupi-ampliando.*`
   e `STATUS.md`; conflitos de merge resolvidos mantendo os dois
   lados)
-- **Teste:** `vite build` ok (Estúdio continua chunk lazy separado,
-  inicial ~324 kB); harness Node clicando 4x em cada um dos 5 botões
-  Sugerir texto — toda vez mudou para texto diferente do vigente,
-  incluindo 1º clique do título — e conferindo textarea de título/
-  subtítulo, date/time e prompt curto --ar 4:5. Conferência visual
-  logada no celular NÃO refeita nesta conta (sem navegador aqui);
-  teste de Jackson: recarregar no celular e conferir barra inferior
-  inteira, data/hora legíveis, título sem corte, mascote sem quadrado
-  marcado, Sugerir texto trocando no 1º clique e splash com o Lupi
-  inteiro na moldura maior.
+- **Teste:** `vite build` ok (Estúdio chunk lazy ~50,5 kB, inicial
+  ~326 kB); harness conferindo auto-grow nos 3 campos + fit no
+  bind/input, altura do título de 3 linhas (min-height 93,2px =
+  conteúdo), moldura 1:1 contida sem flex esticando e os dois
+  prompts fechando em --ar 4:5 no bundle. Antes: harness clicando
+  4x em cada botão Sugerir texto, sempre diferente do vigente.
+  Conferência visual logada no celular NÃO refeita nesta conta
+  (sem navegador aqui); verificação final na tela publicada fica
+  com o agente principal/Jackson: título inteiro, mascote em
+  moldura quadrada centralizada sem faixa preta larga e prompt
+  detalhado terminando em --ar 4:5.
 - **Vercel conectada ao GitHub** desde 2026-12-20: push na `main`
   publica sozinho. Deploy manual não é o caminho.
 - **Espaço PriceLens.AI no Muse excluído** na conta principal em

@@ -945,6 +945,9 @@ export function createInstagramStudio(ctx) {
       '[ ] Rodapé completo e verbatim, com @pricelens.ai e tinyurl.com/pricelens-ai legíveis.',
       '',
       'Contexto: o PriceLens.AI é um sistema em desenvolvimento (BETA) que compara preços dos mercados de São Gotardo/MG com foco em economia real; agradecemos o apoio de quem usa e divulga. Não adicionar nenhum outro texto, preço, produto ou mercado além dos listados acima.',
+      '',
+      'FORMATO FINAL DA ARTE:',
+      '- Proporção/aspect ratio 4:5 (retrato, feed do Instagram): gerar a imagem exatamente nessa proporção, sem cortar cards, mascote, logo ou rodapé. --ar 4:5',
     ].join('\n')
   }
 
@@ -996,7 +999,7 @@ export function createInstagramStudio(ctx) {
       <section>
         <div class="card">
           <h3 style="margin-top:0">Arte</h3>
-          <div class="row" style="align-items:center">
+          <div class="row studio-mascot-row">
             <span class="mascot-frame studio-mascot-preview">
               <video src="/anim/${mascotAnimFile}.mp4" poster="/anim/${mascotAnimFile}.jpg"
                 autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>
@@ -1019,10 +1022,10 @@ export function createInstagramStudio(ctx) {
             <select id="studio-theme">${THEME_CATEGORIES.map((c) =>
               `<option ${st.themeSel === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
           <div class="studio-field"><label>Título da oferta</label>
-            <div class="row"><textarea id="studio-custom-title" rows="2" maxlength="60"
+            <div class="row"><textarea id="studio-custom-title" class="auto-grow" rows="1" maxlength="60"
               placeholder="${esc(suggestPreviewTitle(items))}">${esc(st.customTitle)}</textarea>${suggestBtn('title')}</div></div>
           <div class="studio-field"><label>Subtítulo / chamada</label>
-            <div class="row"><textarea id="studio-custom-subtitle" rows="2" maxlength="90"
+            <div class="row"><textarea id="studio-custom-subtitle" class="auto-grow" rows="1" maxlength="90"
               placeholder="${esc(st.themeSel)} conferido nos folhetos vigentes">${esc(st.customSubtitle)}</textarea>${suggestBtn('subtitle')}</div></div>
           <div class="studio-datetime">
             <div class="studio-field"><label>Data</label>
@@ -1031,7 +1034,7 @@ export function createInstagramStudio(ctx) {
               <div class="row"><input id="studio-time" type="time" value="${esc(artTime())}">${suggestBtn('time')}</div></div>
           </div>
           <div class="studio-field"><label>Rodapé / CTA</label>
-            <div class="row"><textarea id="studio-footer" rows="3"
+            <div class="row"><textarea id="studio-footer" class="auto-grow" rows="1"
               placeholder="@pricelens.ai • tinyurl.com/pricelens-ai">${esc(st.footerText)}</textarea>${suggestBtn('footer')}</div></div>
           <p class="small muted">Logo e paleta grafite/dourado/laranja são fixas. Preços, mercados e
             validades vêm das ofertas vigentes; comparativo só com mesmo produto + quantidade em outro mercado.</p>
@@ -1096,7 +1099,20 @@ export function createInstagramStudio(ctx) {
   const refresh = () => { st.captionDirty = false; st.promptDirty = false; rerender() }
   const currentItems = () => selectedItems(candidates())
 
+  // Título/subtítulo/rodapé crescem com o conteúdo: altura automática
+  // conforme o texto (digitar, sugerir, trocar categoria), sem rolagem
+  // interna escondendo linha e sem corte vertical.
+  const fitAutoGrow = (el) => {
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight + 2}px`
+  }
+  const fitAllAutoGrow = () =>
+    document.querySelectorAll('.studio-field textarea.auto-grow').forEach(fitAutoGrow)
+
   function bind() {
+    fitAllAutoGrow()
+    requestAnimationFrame(fitAllAutoGrow)
     document.querySelectorAll('[data-studio-mascot]').forEach((b) => {
       b.onclick = () => { st.mascot = b.dataset.studioMascot; refresh() }
     })
@@ -1124,6 +1140,7 @@ export function createInstagramStudio(ctx) {
     const bindText = (sel, key) => {
       const el = document.querySelector(sel)
       if (el) el.oninput = () => {
+        fitAutoGrow(el)
         st[key] = el.value
         const items = currentItems()
         const ta = document.querySelector('#studio-gemini-prompt')

@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-titulo-mascote-prompt-2026-12-22',
+    audience: 'admin',
+    at: '2026-12-22T21:05:00-03:00',
+    when: '22/12 · 21:05',
+    icon: '🎨',
+    title: 'Estúdio: título inteiro, mascote em moldura certa e prompt 4:5',
+    desc: 'Última correção da verificação no celular. Título, subtítulo e rodapé do Estúdio agora crescem com o texto (altura automática), mostrando tudo de uma vez, sem corte vertical nem rolagem escondida. A moldura do mascote assumiu a proporção real da animação (quadrada), com largura contida e centralizada no card e borda dourada — acabou a faixa preta larga com o mascote pequeno no meio; vale para Lupi, Faro e Olívia, em Grade e Pilha. O prompt detalhado do Gemini agora também fecha com a instrução de formato em proporção 4:5, igual ao prompt curto.',
+  },
+  {
     id: 'mascote-inteiro-maior-2026-12-22',
     audience: 'todos',
     at: '2026-12-22T20:15:00-03:00',
