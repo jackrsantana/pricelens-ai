@@ -2,6 +2,22 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Quantidade de itens na arte + legenda coerente (23/12, sobre
+  1a9f21d):** Jackson pediu escolher quantos itens aparecem na arte,
+  nada fixo em 3, e apontou legenda citando primeira validade de
+  item fora dos destaques listados. Seletor 3/5/10 na Fila de
+  geração ("Itens por slide") e no editor ("Itens na arte/capa"):
+  post único e slide da fila limitam os itens da arte; carrossel
+  paginado usa a quantidade na capa e o restante desliza. Prévia
+  agrupada por slide, itens marcados fora da arte explicitados,
+  título/prompt curto/detalhado/legenda na mesma quantidade;
+  legenda paginada declara o post inteiro e agrupa por slide;
+  legenda única da fila rotula destaques (X de N), calcula a
+  primeira validade só entre os destaques listados e só usa título
+  salvo se o número dele bate com os itens do slide. Harness Node
+  com 3/5/10 nos modos único e carrossel ok; build ok. Arquivos:
+  src/instagram-studio.js, src/changelog.js, STATUS.md. Próximo:
+  Jackson testar o seletor e gerar o carrossel dos três mascotes.
 - **Preset da fila com mascotes certos (23/12, sobre 151a470):**
   Jackson definiu Lupi Natal (cesta da ceia) + Faro Carnes
   (farejando as melhores ofertas de carne) + Olívia Hortifruti

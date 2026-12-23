@@ -34,6 +34,7 @@ export function createInstagramStudio(ctx) {
     // Tela minimalista (22/12): só o que varia é personalizável.
     layout: 'grade', // grade | pilha
     format: 'unico', // unico | carrossel (várias lâminas)
+    artCount: 10, // itens escolhidos por Jackson: 3 | 5 | 10 (arte/slide/capa)
     themeSel: 'Cesta Econômica', // categoria temática da arte
     customDate: '', // AAAA-MM-DD (vazio = data-base)
     customTime: '', // HH:MM (vazio = agora, America/Sao_Paulo)
@@ -896,14 +897,25 @@ export function createInstagramStudio(ctx) {
     `⚠️ Achou algum preço ou oferta divergente do folheto? Reporte direto no site: ${utmLink(campaign)} — a gente confere e corrige. 💛`,
   ]
   const CTA_LINES = ctaLines(campaignSlug([st.themeSel || 'ofertas'], baseDate()))
-  function top14Caption(items) {
+  function top14Caption(items, opts = {}) {
+    // Carrossel paginado: a legenda declara o post inteiro e agrupa a
+    // lista por slide, para nunca citar como se estivesse na capa um
+    // item que só aparece deslizando (correção de Jackson em 23/12).
+    const paginated = !opts.queueSlide && st.format === 'carrossel' &&
+      carouselPlan(items.length).length > 1
     const meta = criterionMeta()
-    const lines = items.map((r, i) =>
-      `${i + 1}. ${r.o.product} ${r.o.qty}${r.o.unit} — ${money(r.o.price)} no ${marketName(r.o.marketId)}${r.valid ? ` (até ${fmtDate(r.valid)})` : ''} · ${r.why}${rivalLine(r) ? ` · ⚔️ comparativo: ${rivalLine(r)}` : ''}`)
+    const lineOf = (r, i) =>
+      `${i + 1}. ${r.o.product} ${r.o.qty}${r.o.unit} — ${money(r.o.price)} no ${marketName(r.o.marketId)}${r.valid ? ` (até ${fmtDate(r.valid)})` : ''} · ${r.why}${rivalLine(r) ? ` · ⚔️ comparativo: ${rivalLine(r)}` : ''}`
+    const lines = paginated
+      ? carouselPlan(items.length).flatMap((p, si) => [
+          `🎠 Slide ${si + 1}/${carouselPlan(items.length).length}${si === 0 ? ' (capa)' : ''} — itens ${p.start + 1} a ${p.end} de ${items.length}:`,
+          ...items.slice(p.start, p.end).map((r, i) => lineOf(r, p.start + i)), ''])
+      : items.map(lineOf)
     const parts = [
       `🔎 ${st.customTitle.trim() || suggestPreviewTitle(items)} — São Gotardo, ${fmtDate(baseDate())} às ${artTime()}!`,
       '',
       `${st.customSubtitle.trim() || `${st.themeSel} conferido mercado a mercado em São Gotardo`}. O ${mascotName()} conferiu os folhetos e separou o que realmente ajuda você a economizar; a validade de cada item está no card e na lista. 🛒💛`,
+      ...(paginated ? ['', `🎠 São ${items.length} ofertas no post inteiro: a capa mostra as ${carouselPlan(items.length)[0].end} primeiras e o restante vem deslizando, slide a slide, na lista abaixo.`] : []),
       '', ...lines, '',
     ]
     const withRivals = items.filter((r) => rivalLine(r))
@@ -961,6 +973,13 @@ export function createInstagramStudio(ctx) {
       ? new Set(cands.slice(0, 10).map((r) => r.o.id)) : new Set(st.selectedIds)
     return normalizeItems(cands.filter((r) => ids.has(r.o.id)))
   }
+  // Quantidade escolhida por Jackson (23/12), nada fixo em 3: no post
+  // único e em cada slide da fila, artCount limita os itens da arte;
+  // no carrossel paginado, artCount é quantos vão na capa e o restante
+  // da seleção segue nos slides seguintes.
+  const ART_COUNTS = [3, 5, 10]
+  const artItems = (items) => items.slice(0, st.artCount)
+  const postItems = (items) => st.format === 'carrossel' ? items : artItems(items)
   // Comparativo equivalente: mesmo produto+quantidade (grupo já validado)
   // em outro mercado vigente e sem condição/alerta. Sem match, oculta.
   const rivalBest = (r) => (r.rivals && r.rivals.length ? r.rivals[0] : null)
@@ -1115,27 +1134,29 @@ export function createInstagramStudio(ctx) {
     }
   }
 
-  // Plano do carrossel de UMA seleção (23/12): capa com as 3 melhores
-  // ofertas e geometria própria, páginas seguintes com até 5 cards,
+  // Plano do carrossel de UMA seleção (23/12): capa com a quantidade
+  // escolhida por Jackson (3, 5 ou 10) e geometria própria, páginas
+  // seguintes com até 5 cards,
   // numeração contínua. Separado do post único em grade para o prompt
   // nunca pedir 10 cards e capa de 3 ao mesmo tempo.
   const FOOTER_SHORT = '@pricelens.ai • tinyurl.com/pricelens-ai'
   function carouselPlan(n) {
-    if (n <= 3) return [{ start: 0, end: n, role: 'cover' }]
-    const plan = [{ start: 0, end: 3, role: 'cover' }]
-    for (let s = 3; s < n; s += 5) plan.push({ start: s, end: Math.min(n, s + 5), role: 'middle' })
+    const cover = Math.min(st.artCount, n)
+    if (n <= cover) return [{ start: 0, end: n, role: 'cover' }]
+    const plan = [{ start: 0, end: cover, role: 'cover' }]
+    for (let s = cover; s < n; s += 5) plan.push({ start: s, end: Math.min(n, s + 5), role: 'middle' })
     plan[plan.length - 1].role = 'last'
     return plan
   }
 
   // Prompt curto estruturado (arte/Midjourney), do estado ativo da tela.
-  // No modo carrossel ele descreve SÓ a capa (3 cards); os demais itens
+  // No modo carrossel ele descreve SÓ a capa (quantidade escolhida); os demais itens
   // ficam reservados para as páginas seguintes do prompt detalhado.
   function buildShortPrompt(items) {
     const title = st.customTitle.trim() || suggestPreviewTitle(items)
     const carousel = st.format === 'carrossel'
     const plan = carouselPlan(items.length)
-    const drawn = carousel ? items.slice(0, 3) : items
+    const drawn = carousel ? items.slice(0, plan[0].end) : items
     const offers = drawn.map((r, i) => {
       const rival = rivalBest(r)
       return `${i + 1}. ${r.o.product} ${r.o.qty}${r.o.unit} — ${money(r.o.price)} at ${shortMarket(r.o.marketId)}` +
@@ -1143,8 +1164,8 @@ export function createInstagramStudio(ctx) {
         (r.condition ? `, mandatory condition next to price verbatim: '${r.condition}'` : '') +
         (rival ? ` (separate labeled comparison at card bottom, SECOND lowest price only, no saving percentage: ${rivalLine(r, true)})` : '')
     }).join('; ')
-    const reserved = carousel && items.length > 3
-      ? ` Items 4-${items.length} are RESERVED for the following slides, do NOT draw them on this cover.` : ''
+    const reserved = carousel && items.length > drawn.length
+      ? ` Items ${drawn.length + 1}-${items.length} are RESERVED for the following slides, do NOT draw them on this cover; the headline count refers to the whole post, so keep the swipe hint visible.` : ''
     return `Dark charcoal, gold and orange promotional Instagram flyer for PriceLens.AI in Sao Gotardo MG, ` +
       `locked PriceLens.AI logo copied exactly from the approved reference, never redraw its icon or letters, 3D mascot ${(MASCOT_NAME[st.mascot] || 'Lupi').toUpperCase()} identical to the attached official character sheet front view (${MASCOT_IDENTITY[st.mascot] || MASCOT_IDENTITY.lupi}), never a generic robot, whole with zero cropping, ` +
       `${carousel ? `CAROUSEL COVER slide 1/${plan.length} with EXACTLY ${drawn.length} full-width horizontal cards stacked under the header, small '1/${plan.length}' indicator and 'deslize →' hint in a discreet corner` : `${st.layout === 'pilha' ? 'STACK' : 'GRID'} layout with exactly ${items.length} cards`}, theme ${st.themeSel}, headline '${title}', ` +
@@ -1343,6 +1364,7 @@ export function createInstagramStudio(ctx) {
       'CONTENT OF THIS EDITION (slots only):',
       `- Headline (same golden 3D artistic font${isCover || role === 'single' || role === 'draft' ? ' and size as the current artwork' : ', smaller compact header'}), verbatim in Portuguese: "${title}"`,
       `- Subtitle band, verbatim in Portuguese: "${subtitle} • atualizado em ${stamp}"`,
+      ...(isCover && slide.total > 1 ? [`- Headline count rule: the headline refers to the ${n} offers of the WHOLE post; this cover draws only items ${slide.start + 1}-${slide.end}. Keep the "deslize →" hint clearly visible so nobody reads the cover as if all ${n} were on it.`] : []),
       `- Thematic category of this edition: ${st.themeSel}. Mode: ${role === 'single' ? `SINGLE POST, ${st.layout === 'pilha' ? 'STACK (1 column)' : 'GRID (2 columns)'}` : `CAROUSEL slide ${slide.index + 1}/${slide.total} (${role})`}. Locked PriceLens.AI logo and locked graphite/black, gold and orange/amber palette — do not change. The item order below is final, do not reorder.`,
       showBanner
         ? `- Orange badge/band at the top, in the same place as the current artwork, verbatim in Portuguese: "Novas ofertas incluídas nas últimas 72h!" (recent offers came in from: ${recentMarkets.join(', ')}; do NOT claim new markets, only new offers).`
@@ -1415,7 +1437,9 @@ export function createInstagramStudio(ctx) {
       studioCache = { key, items: candidates(), insights: [] }
     }
     const cands = studioCache.items
-    const items = selectedItems(cands)
+    const selected = selectedItems(cands)
+    const items = postItems(selected)
+    const leftOut = st.format === 'carrossel' ? 0 : selected.length - items.length
     if (!st.captionDirty) st.caption = top14Caption(items)
     if (!st.promptDirty) st.geminiPrompt = buildGeminiPrompt(items)
     const shortPrompt = buildShortPrompt(items)
@@ -1437,6 +1461,17 @@ export function createInstagramStudio(ctx) {
         (rival.valid && rival.valid !== r.valid ? ` · válido até ${fmtDate(rival.valid)}` : '') +
         `</span>`
     }
+    const previewCard = (r, i) => `<div class="studio-card">
+              <b>${i + 1}. ${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
+              <span class="small muted">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · válido até ${fmtDate(r.valid)}` : ' · validade não especificada no folheto'}</span><br>
+              <span class="price">${money(r.o.price)}</span>${r.condition ? ` <span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}${r.alert ? ` <span class="badge warn">📌 ${esc(r.alert)}</span>` : ''}${r.disc >= 1 ? ` <span class="badge ok">−${r.disc.toFixed(0)}% anunciado</span>` : ''}${r.savingPct >= 1 ? ` <span class="badge ok">−${r.savingPct.toFixed(0)}% vs 2º preço</span>` : ''}
+              ${rivalHtml(r)}
+            </div>`
+    const artCountChips = (label) => `
+              <label>${label}</label>
+              <div>
+                ${ART_COUNTS.map((n) => `<button class="chip ${st.artCount === n ? 'on' : ''}" data-studio-art-count="${n}">${n} itens</button>`).join('')}
+              </div>`
     return `
     <div class="studio-head">
       <img class="logo-fixed" src="/logo.webp" alt="PriceLens.AI" width="52" height="52">
@@ -1482,6 +1517,10 @@ export function createInstagramStudio(ctx) {
                 <button class="chip ${st.format === 'unico' ? 'on' : ''}" data-studio-format="unico">Post único</button>
                 <button class="chip ${st.format === 'carrossel' ? 'on' : ''}" data-studio-format="carrossel">Carrossel</button>
               </div>
+              ${artCountChips(st.format === 'carrossel' ? 'Itens na capa' : 'Itens na arte')}
+              <p class="small muted" style="margin:4px 0 0">${st.format === 'carrossel'
+                ? `A capa mostra ${Math.min(st.artCount, items.length)} de ${items.length} ofertas do post; o restante vem nos slides seguintes.`
+                : `A arte mostra ${items.length} ofertas${leftOut ? `; ${leftOut} marcada${leftOut > 1 ? 's ficam' : ' fica'} de fora` : ''}.`}</p>
             </div>
           </div>
           <div class="studio-field"><label>Referência de layout (anexo 1 do Gemini)</label>
@@ -1522,17 +1561,17 @@ export function createInstagramStudio(ctx) {
         </div>
 
         <div class="card" style="margin-top:14px">
-          <h3 style="margin-top:0">Ofertas da arte (${items.length} de ${cands.length})</h3>
+          <h3 style="margin-top:0">Ofertas da arte (${items.length} de ${cands.length}${leftOut ? ` · ${leftOut} marcada${leftOut > 1 ? 's' : ''} fora da arte` : ''})</h3>
           <label class="check studio-check"><input type="checkbox" id="studio-only-new" ${st.onlyNew ? 'checked' : ''}>
             Novas ofertas (incluídas há até 72h)</label>
           ${cands.length ? cands.map((r) => `
             <label class="studio-pick">
-              <input type="checkbox" data-studio-pick="${r.o.id}" ${items.some((x) => x.o.id === r.o.id) ? 'checked' : ''}>
+              <input type="checkbox" data-studio-pick="${r.o.id}" ${selected.some((x) => x.o.id === r.o.id) ? 'checked' : ''}>
               <span class="grow"><b>${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
                 ${r.condition ? `<span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}
                 ${r.alert ? `<span class="badge warn">📌 ${esc(r.alert)}</span>` : ''}
                 ${r.disc >= 1 ? `<span class="badge ok">−${r.disc.toFixed(0)}% anunciado no folheto</span>` : ''}${r.savingPct >= 1 ? `<span class="badge ok">−${r.savingPct.toFixed(0)}% vs 2º menor preço</span>` : ''}
-                <span class="rival">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · validade não especificada'}</span>
+                <span class="rival">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · validade não especificada'}${selected.some((x) => x.o.id === r.o.id) && !items.some((x) => x.o.id === r.o.id) ? ' · marcada, mas fora da arte pela quantidade escolhida' : ''}</span>
                 ${rivalHtml(r)}</span>
               <span class="price">${money(r.o.price)}</span>
             </label>`).join('')
@@ -1543,14 +1582,18 @@ export function createInstagramStudio(ctx) {
       <section class="studio-out">
         <div class="card">
           <h3 style="margin-top:0">Prévia dos cards <span class="ai-badge">IA</span></h3>
-          ${items.length ? `<div class="studio-cards ${st.layout}">
+          ${items.length ? (st.format === 'carrossel' && carouselPlan(items.length).length > 1
+            ? carouselPlan(items.length).map((p, si) => `
+              <p class="small muted" style="margin:8px 0 4px"><b>Slide ${si + 1}/${carouselPlan(items.length).length}${si === 0 ? ' (capa)' : ''}</b> — itens ${p.start + 1} a ${p.end} de ${items.length}</p>
+              <div class="studio-cards ${st.layout}">${items.slice(p.start, p.end).map((r, i) => previewCard(r, p.start + i)).join('')}</div>`).join('')
+            : `<div class="studio-cards ${st.layout}">
             ${items.map((r, i) => `<div class="studio-card">
               <b>${i + 1}. ${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
               <span class="small muted">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · válido até ${fmtDate(r.valid)}` : ' · validade não especificada no folheto'}</span><br>
               <span class="price">${money(r.o.price)}</span>${r.condition ? ` <span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}${r.alert ? ` <span class="badge warn">📌 ${esc(r.alert)}</span>` : ''}${r.disc >= 1 ? ` <span class="badge ok">−${r.disc.toFixed(0)}% anunciado</span>` : ''}${r.savingPct >= 1 ? ` <span class="badge ok">−${r.savingPct.toFixed(0)}% vs 2º preço</span>` : ''}
               ${rivalHtml(r)}
             </div>`).join('')}
-          </div>` : '<p class="small muted">Marque pelo menos uma oferta para gerar a arte.</p>'}
+          </div>`) : '<p class="small muted">Marque pelo menos uma oferta para gerar a arte.</p>'}
           <label>Prompt para o Gemini (instruções em inglês, textos da arte em português; anexos: ${st.customRef ? 'layout personalizado' : 'layout aprovado'} + folha do mascote${st.format === 'carrossel' ? '; carrossel vem em blocos, cole um bloco por slide' : ''})</label>
           <textarea id="studio-gemini-prompt" rows="14">${esc(st.geminiPrompt)}</textarea>
           <div class="community-actions" style="margin-top:10px">
@@ -1639,6 +1682,11 @@ export function createInstagramStudio(ctx) {
             .map(([v, l]) => `<option value="${v}" ${st.queueMascot === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <button type="button" class="btn narrow" id="studio-queue-add" ${q.length >= 3 ? 'disabled' : ''}>➕ Adicionar à fila</button>
       </div>
+      <div style="margin:8px 0">
+        <label>Itens por slide</label>
+        <div>${ART_COUNTS.map((n) => `<button type="button" class="chip ${st.artCount === n ? 'on' : ''}" data-studio-art-count="${n}">${n} itens</button>`).join('')}</div>
+        <p class="small muted" style="margin:4px 0 0">Cada slide da fila nasce com essa quantidade de ofertas; título e legenda seguem o mesmo número.</p>
+      </div>
       <div class="community-actions" style="margin:8px 0">
         <button type="button" class="btn ghost narrow" id="studio-queue-preset">🎠 Preset: Lupi Natal + Faro Carnes + Olívia Hortifruti</button>
         <button type="button" class="btn ghost narrow" id="studio-queue-preset-day">📅 Preset do dia (calendário)</button>
@@ -1689,7 +1737,7 @@ export function createInstagramStudio(ctx) {
       st.format = slideTotal > 1 ? 'carrossel' : 'unico'
       st.titleVariant = (st.titleVariant || 0) + 1 + st.queueGenCount
       studioCache = { key: '', items: [], insights: [] }
-      const items = selectedItems(candidates())
+      const items = artItems(selectedItems(candidates()))
       if (!items.length) throw new Error(`sem ofertas vigentes em ${item.theme}`)
       const set = suggestSet(items, {
         title: st.customTitle, subtitle: st.customSubtitle, footer: st.footerText })
@@ -1702,7 +1750,7 @@ export function createInstagramStudio(ctx) {
       const prompt = buildGeminiPrompt(items, slideTotal > 1
         ? { slide: { role: 'draft', index: slideIdx, total: slideTotal, start: 0, end: items.length } }
         : {})
-      const caption = top14Caption(items)
+      const caption = top14Caption(items, { queueSlide: true })
       const payload = draftPayload(items, { prompt, caption })
       let draft
       if (item.draft_id) {
@@ -1948,10 +1996,11 @@ export function createInstagramStudio(ctx) {
     if (items.length) {
       const score = (i) => (i.oldPrice > i.price ? (i.oldPrice - i.price) / i.oldPrice : 0)
         + (i.rivalPrice > i.price ? 0.5 + (i.rivalPrice - i.price) / i.rivalPrice : 0)
-      return [...items].sort((a, b) => score(b) - score(a)).slice(0, 3).map((i) =>
+      const picked = [...items].sort((a, b) => score(b) - score(a)).slice(0, 3)
+      return { total: items.length, picked, lines: picked.map((i) =>
         `• ${i.product} ${i.qty}${i.unit} — ${money(i.price)} no ${i.market}` +
         (i.rivalPrice > i.price
-          ? ` (no ${i.rivalMarket}: ${money(i.rivalPrice)} · economiza ${money(i.rivalPrice - i.price)})` : ''))
+          ? ` (no ${i.rivalMarket}: ${money(i.rivalPrice)} · economiza ${money(i.rivalPrice - i.price)})` : '')) }
     }
     // Rascunho sem itens gravados: extrai da legenda salva só os trechos
     // com preço, preferindo os com rivalidade ("contra R$ ...").
@@ -1961,7 +2010,8 @@ export function createInstagramStudio(ctx) {
       c: c.replace(/^[\p{Emoji_Presentation}\s]+/u, '').replace(/[.;]$/, ''),
       score: (/contra|perde no|empatad/i.test(c) ? 2 : 0) + (idx === 0 ? -1 : 0),
     })).sort((a, b) => b.score - a.score)
-    return scored.slice(0, 3).map(({ c }) => `• ${c.length > 130 ? `${c.slice(0, 127)}…` : c}`)
+    return { total: 0, picked: [], lines: scored.slice(0, 3).map(({ c }) =>
+      `• ${c.length > 130 ? `${c.slice(0, 127)}…` : c}`) }
   }
   function carouselCaption(drafts) {
     // Exatamente 5 hashtags: cidade + categoria forte + 2 genéricas grandes + marca
@@ -1969,14 +2019,25 @@ export function createInstagramStudio(ctx) {
     const hashtags = captionHashtags({ themes: drafts.map((d) => d.theme || d.title || ''),
       mascot: drafts.map((d) => d.mascot).join('-'), date: drafts[0]?.art_date || '' })
     const blocks = drafts.map((d, i) => {
-      const validItems = (Array.isArray(d.items) ? d.items : []).filter((x) => x.validUntil)
+      const hl = carouselHighlights(d)
+      // Validade citada é sempre de item LISTADO neste bloco: nada de
+      // citar o primeiro a vencer da seleção inteira quando ele não
+      // está entre os destaques da legenda (correção de Jackson).
+      const validItems = hl.picked.filter((x) => x.validUntil)
         .sort((a, b) => String(a.validUntil).localeCompare(String(b.validUntil)))
-      const validity = validItems.length ? `⏳ primeira validade a vencer entre os ${d.items.length} itens: ${fmtDate(validItems[0].validUntil)} (${validItems[0].product} no ${validItems[0].market})`
-        : (String(d.caption || '').match(/at[ée] (\d{2}\/\d{2})/i)
-          ? `⏳ ofertas até ${RegExp.$1} — confira a validade de cada item` : '')
+      const validity = validItems.length
+        ? `⏳ primeira validade a vencer entre os destaques acima: ${fmtDate(validItems[0].validUntil)} (${validItems[0].product} no ${validItems[0].market})`
+        : ''
+      const total = hl.total || (Array.isArray(d.items) ? d.items.length : 0)
+      // Título salvo só entra se o número dele bate com os itens do
+      // slide; título de outra quantidade não contradiz a arte.
+      const titleNum = String(d.title || '').match(/(\d+)\s*(ofertas|itens|achados|preços)/i)
+      const titleOk = d.title && (!titleNum || Number(titleNum[1]) === total)
       return [
-        `${i + 1}/${drafts.length} ${MASCOT_LABEL[d.mascot] || d.mascot} · ${d.theme || ''} — ${d.title || ''}`,
-        ...carouselHighlights(d),
+        `${i + 1}/${drafts.length} ${MASCOT_LABEL[d.mascot] || d.mascot} · ${d.theme || ''}${total ? ` — ${total} ofertas neste slide` : ''}${titleOk ? ` · ${d.title}` : ''}`,
+        ...(hl.lines.length
+          ? [`⭐ Destaques deste slide (${hl.lines.length} de ${total || hl.lines.length}):`, ...hl.lines]
+          : []),
         validity,
       ].filter(Boolean).join('\n')
     })
@@ -2107,6 +2168,7 @@ export function createInstagramStudio(ctx) {
     st.customTime = d.art_time || ''
     st.selectedIds = Array.isArray(d.items) && d.items.length
       ? d.items.map((i) => i.id).filter(Boolean) : null
+    if (Array.isArray(d.items) && ART_COUNTS.includes(d.items.length)) st.artCount = d.items.length
     st.geminiPrompt = d.prompt || ''
     st.promptDirty = Boolean(d.prompt)
     st.caption = d.caption || ''
@@ -2126,7 +2188,7 @@ export function createInstagramStudio(ctx) {
   const currentItems = () => {
     const key = studioKey()
     if (studioCache.key !== key) studioCache = { key, items: candidates(), insights: [] }
-    return selectedItems(studioCache.items)
+    return postItems(selectedItems(studioCache.items))
   }
 
   // Título/subtítulo/rodapé crescem com o conteúdo: altura automática
@@ -2359,6 +2421,9 @@ export function createInstagramStudio(ctx) {
     document.querySelectorAll('[data-studio-format]').forEach((b) => {
       b.onclick = () => { st.format = b.dataset.studioFormat; refresh() }
     })
+    document.querySelectorAll('[data-studio-art-count]').forEach((b) => {
+      b.onclick = () => { st.artCount = Number(b.dataset.studioArtCount) || 10; refresh() }
+    })
     document.querySelectorAll('[data-studio-seasonal]').forEach((b) => {
       b.onclick = () => { st.themeSel = b.dataset.studioSeasonal; st.selectedIds = null; refresh() }
     })
@@ -2372,7 +2437,7 @@ export function createInstagramStudio(ctx) {
     }
     document.querySelectorAll('[data-studio-pick]').forEach((box) => {
       box.onchange = () => {
-        const ids = new Set(currentItems().map((r) => r.o.id))
+        const ids = new Set(selectedItems(candidates()).map((r) => r.o.id))
         if (box.checked) ids.add(box.dataset.studioPick)
         else ids.delete(box.dataset.studioPick)
         st.selectedIds = [...ids]

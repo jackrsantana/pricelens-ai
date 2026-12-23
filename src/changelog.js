@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-quantidade-itens-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T17:50:00-03:00',
+    when: '23/12 · 17:50',
+    icon: '🔢',
+    title: 'Estúdio: você escolhe quantos itens vão na arte',
+    desc: 'Novo seletor de 3, 5 ou 10 itens na Fila de geração e no editor do Estúdio: no post único e em cada slide da fila ele define quantas ofertas a arte mostra, e no carrossel paginado define quantas vão na capa, com o restante deslizando. Título, prévia, prompt e legenda seguem a mesma quantidade, e a legenda do carrossel não cita mais validade de item que não está listado: os destaques vêm rotulados e a primeira validade é calculada só entre eles. Nada fixo em 3.',
+  },
+  {
     id: 'estudio-preset-mascotes-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T17:40:00-03:00',
