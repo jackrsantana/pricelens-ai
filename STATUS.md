@@ -15,7 +15,11 @@ Quem subir código atualiza este arquivo no mesmo push.
   slide-N-<mascote>-<categoria>/ (1-layout, 2-mascote, 3-prompt com
   instrução de mesmo molde, numeração X/N, "deslize →" exceto no
   último, sem bolinhas falsas e sem sobreposição), legenda-carrossel.txt
-  combinando os slides (hashtags deduplicadas no fim) e leia-me.txt.
+  CURTA (ajuste de Jackson: chamada, bloco por slide com total e só
+  2-3 destaques com preço/rivalidade, validade, arrastar/site link
+  da bio, apoio BETA, hashtags; lista completa nos slides/site;
+  rascunho sem itens extrai destaques da legenda salva e rascunho
+  novo grava rival nos itens) e leia-me.txt.
   Os 3 conjuntos de hoje (Lupi/Faro/Olívia) já vêm pré-agrupados ao
   carregar; mexer na seleção desliga o pré-agrupamento. Changelog
   admin. Arquivos: src/instagram-studio.js, src/style.css,

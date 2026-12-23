@@ -1579,17 +1579,59 @@ export function createInstagramStudio(ctx) {
       d.prompt || '',
     ].join('\n')
   }
+  // Legenda única CURTA (ajuste de Jackson em 23/12): nada de listar
+  // todos os produtos das categorias. Chamada curta, um bloco por slide
+  // com total (no título) e só 2-3 destaques fortes com preço e
+  // rivalidade, validade, convite para arrastar e conferir no site pelo
+  // link da bio, apoio fase BETA e hashtags. Lista completa: slides/site.
+  function carouselHighlights(d) {
+    const items = Array.isArray(d.items) ? d.items.filter((i) => i && i.price) : []
+    if (items.length) {
+      const score = (i) => (i.oldPrice > i.price ? (i.oldPrice - i.price) / i.oldPrice : 0)
+        + (i.rivalPrice > i.price ? 0.5 + (i.rivalPrice - i.price) / i.rivalPrice : 0)
+      return [...items].sort((a, b) => score(b) - score(a)).slice(0, 3).map((i) =>
+        `• ${i.product} ${i.qty}${i.unit} — ${money(i.price)} no ${i.market}` +
+        (i.rivalPrice > i.price
+          ? ` (no ${i.rivalMarket}: ${money(i.rivalPrice)} · economiza ${money(i.rivalPrice - i.price)})` : ''))
+    }
+    // Rascunho sem itens gravados: extrai da legenda salva só os trechos
+    // com preço, preferindo os com rivalidade ("contra R$ ...").
+    const clauses = String(d.caption || '').replace(/\s+/g, ' ')
+      .split(/(?<=[.;])\s+|\s+—\s+/).map((c) => c.trim()).filter((c) => c.includes('R$'))
+    const scored = clauses.map((c, idx) => ({
+      c: c.replace(/^[\p{Emoji_Presentation}\s]+/u, '').replace(/[.;]$/, ''),
+      score: (/contra|perde no|empatad/i.test(c) ? 2 : 0) + (idx === 0 ? -1 : 0),
+    })).sort((a, b) => b.score - a.score)
+    return scored.slice(0, 3).map(({ c }) => `• ${c.length > 130 ? `${c.slice(0, 127)}…` : c}`)
+  }
   function carouselCaption(drafts) {
     const hashtags = new Set()
-    const parts = drafts.map((d, i) => {
-      const lines = String(d.caption || '').split('\n').filter((line) => {
-        if (/^\s*#/.test(line)) { line.split(/\s+/).forEach((h) => h && hashtags.add(h)); return false }
-        return true
-      })
-      return `— ${i + 1}/${drafts.length} ${MASCOT_LABEL[d.mascot] || d.mascot} · ${d.theme || ''} —\n${lines.join('\n').trim()}`
+    drafts.forEach((d) => String(d.caption || '').split(/\s+/)
+      .forEach((h) => { if (h.startsWith('#')) hashtags.add(h.replace(/[^#\wÀ-ÿ]/g, '')) }))
+    if (!hashtags.size) ['#PriceLensAI', '#SaoGotardo', '#Ofertas', '#Economia', '#Supermercado']
+      .forEach((h) => hashtags.add(h))
+    const blocks = drafts.map((d, i) => {
+      const valids = (Array.isArray(d.items) ? d.items : [])
+        .map((x) => x.validUntil).filter(Boolean).sort()
+      const validity = valids.length ? `⏳ válido até ${fmtDate(valids[0])}`
+        : (String(d.caption || '').match(/at[ée] (\d{2}\/\d{2})/i)
+          ? `⏳ ofertas até ${RegExp.$1} — confira a validade de cada item` : '')
+      return [
+        `${i + 1}/${drafts.length} ${MASCOT_LABEL[d.mascot] || d.mascot} · ${d.theme || ''} — ${d.title || ''}`,
+        ...carouselHighlights(d),
+        validity,
+      ].filter(Boolean).join('\n')
     })
-    return [`🎠 Deslize para o lado: ${drafts.length} conjuntos de ofertas num post só!`, '',
-      ...parts, '', [...hashtags].join(' ')].filter((x) => x !== undefined).join('\n').trim() + '\n'
+    return [
+      `🎠 ${drafts.length} conjuntos de ofertas num post só — deslize e compare! 🔎`,
+      '',
+      blocks.join('\n\n'),
+      '',
+      '👉 Arraste para ver todos os slides e confira a lista completa, com validade de cada oferta, no site pelo link da bio: @pricelens.ai',
+      '💛 Estamos em fase BETA: apoie pelo link da bio e ajude o PriceLens.AI a crescer.',
+      '',
+      [...hashtags].slice(0, 8).join(' '),
+    ].join('\n') + '\n'
   }
   const carouselZipName = (drafts) =>
     `pricelens-${drafts.map((d) => slugify(d.theme)).join('-')}-${draftStamp(drafts[0])}-carrossel.zip`
@@ -1686,6 +1728,8 @@ export function createInstagramStudio(ctx) {
         unit: r.o.unit, price: r.o.price, oldPrice: r.o.oldPrice || null,
         market: marketName(r.o.marketId), validUntil: r.valid || '',
         condition: r.condition || '', alert: r.alert || '',
+        rivalMarket: rivalBest(r) ? marketName(rivalBest(r).marketId) : '',
+        rivalPrice: rivalBest(r) ? rivalBest(r).price : null,
       })),
       status: 'rascunho',
       updated_at: new Date().toISOString(),
