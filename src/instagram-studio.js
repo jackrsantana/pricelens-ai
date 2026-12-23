@@ -923,9 +923,9 @@ export function createInstagramStudio(ctx) {
         (rival ? ` (separate labeled comparison at card bottom: Comparativo: ${shortMarket(rival.marketId)} ${money(rival.price)}${rival.valid && rival.valid !== r.valid ? `, rival valid until ${fmtDate(rival.valid)}` : ''})` : '')
     }).join('; ')
     return `Dark charcoal, gold and orange promotional Instagram flyer for PriceLens.AI in Sao Gotardo MG, ` +
-      `fixed PriceLens.AI logo, 3D mascot ${(MASCOT_NAME[st.mascot] || 'Lupi').toUpperCase()} framed inside a clean bordered container with zero cropping, ` +
+      `fixed PriceLens.AI logo, 3D mascot ${(MASCOT_NAME[st.mascot] || 'Lupi').toUpperCase()} identical to the attached official character sheet front view (${MASCOT_IDENTITY[st.mascot] || MASCOT_IDENTITY.lupi}), never a generic robot, framed inside a clean bordered container with zero cropping, ` +
       `${st.layout === 'pilha' ? 'STACK' : 'GRID'} layout, theme ${st.themeSel}, headline '${title}', ` +
-      `date/time '${fmtDate(baseDate())} ${artTime()}', crisp cards showing real prices and equivalent competitor price comparison badges, ` +
+      `date/time '${fmtDate(baseDate())} ${artTime()}', crisp cards showing real prices, competitor comparison ONLY as a small labeled 'Comparativo:' line at the card bottom, NO pill/badge repeating a rival market or price, NO 'Oferta ativa', 'Oferta válida' or 'Preço Exclusivo' text anywhere, ` +
       `${st.customRef?.dataUrl ? 'diagramming inspired by the attached new layout reference, keeping PriceLens.AI logo, mascot and graphite/gold/orange palette, ' : ''}subtle AI-assisted badge, high legibility, no watermark clutter${st.format === 'carrossel' ? ', CAROUSEL format: cover slide plus slides with up to 5 cards each, same template on every slide' : ''}. All artwork text in Portuguese verbatim. Exact offers (never invent prices): ${offers || 'none selected'} --ar 4:5`
   }
   const suggestPreviewTitle = (items) =>
@@ -947,7 +947,7 @@ export function createInstagramStudio(ctx) {
   // anexada como segunda referência, na vista de frente.
   const MASCOT_NAME = { lupi: 'Lupi', faro: 'Faro', olivia: 'Olívia' }
   const MASCOT_IDENTITY = {
-    lupi: 'yellow magnifying-glass rim, round smiling black face, tilted orange discount tag as a hat, small black arms and yellow feet. FORBIDDEN: glasses, any hat other than the tag, clothes, hair or any new accessory',
+    lupi: 'Lupi IS a magnifying glass character, NOT a robot: one big round yellow magnifying-glass rim as the head/body, round smiling black face inside the lens, tilted orange discount tag worn as a hat, tiny black arms, small yellow feet and the magnifying-glass handle as a short tail/leg. FORBIDDEN: robot or android body, metallic/plastic armor, antenna, visor screen face, holding a scanner or any tool, name plate/plaque with the word LUPI, glasses, any hat other than the tag, clothes, hair or any new accessory',
     faro: 'orange fox with cream belly and muzzle, round yellow magnifying-glass glasses, black shopping bag with orange discount tag. FORBIDDEN: hat, clothes, glasses of another color/shape or any new accessory',
     olivia: 'owl with navy-blue and cream feathers, orange bows on head and chest, navy-blue dress with white lace, brown crossbody bag, yellow magnifying glass on one wing and orange discount tag on the other. FORBIDDEN: graduation cap or any hat, crown, glasses, different clothes or any new accessory — she wears NOTHING on her head besides the orange bows',
   }
@@ -960,7 +960,7 @@ export function createInstagramStudio(ctx) {
     const subtitle = st.customSubtitle.trim() || `${st.themeSel} conferido nos folhetos vigentes de São Gotardo`
     const criteriaLabels = activeCriteria().map((c) => TOP_CRITERIA[c]?.label).filter(Boolean)
     const reference = st.referenceFormat.trim() ||
-      'attached approved reference artwork: black background with golden glow, logo at the top left, giant golden 3D headline, subtitle band, dark cards with golden frames in 2 columns, gold/silver/bronze medals on the first 3, orange pill badge, confetti only on the edges and footer on a dark band'
+      'attached approved reference artwork: black background with golden glow, logo at the top left, giant golden 3D headline, subtitle band, dark cards with golden frames in 2 columns, gold/silver/bronze medals on the first 3, confetti only on the edges and footer on a dark band'
     const footer = st.footerText.trim() || [
       'Sistema em fase BETA • Apoie o projeto no link da bio e ajude a manter no ar',
       '@pricelens.ai • tinyurl.com/pricelens-ai',
@@ -990,11 +990,11 @@ export function createInstagramStudio(ctx) {
       else bits.push(`no previous price in the flyer: do NOT invent a "De:" price and do NOT create a discount badge; large current price "${money(r.o.price)}" in the same place and size as the other cards`)
       if (r.condition) bits.push(`MANDATORY CONDITION ON THE CARD, highlighted next to the price, verbatim in Portuguese: "${r.condition}" — this price is NOT a single-unit price; never show it without the condition`)
       if (r.alert) bits.push(`OBSERVATION FRAME ON THE CARD (small readable frame, never overlapping the price), verbatim in Portuguese: "📌 ${r.alert}" — do not invent weight/quantity the flyer does not state`)
-      // Selo que é o próprio preço duplicava a etiqueta laranja e quebrava
-      // o padrão: badge só quando é desconto/métrica diferente do preço.
-      if (r.badge && r.badge !== money(r.o.price) && !(r.o.oldPrice > r.o.price && r.badge === `-${Math.round(r.disc)}%`)) {
-        bits.push(`orange card badge text: "${r.badge}"`)
-      }
+      // Sem badge/pill no card (23/12): o Gemini copiava o pill da
+      // referência e repetia mercado+preço do rival em destaque,
+      // confundindo com o preço principal. Único selo permitido é o
+      // desconto % quando há preço antigo; comparativo só na linhazinha
+      // rotulada no rodapé do card.
       if (r.why && whyCount[r.why] === 1 && !r.why.startsWith('de R$')) bits.push(`small reason line (this card only), verbatim in Portuguese: "${r.why}"`)
       if (rivalLine(r)) bits.push(`SEPARATE COMPARISON line at the very BOTTOM of the card, visually separated from the highlighted market/validity/price block above it, much smaller, overlapping nothing, verbatim in Portuguese: "${rivalLine(r)}" — it is labeled "Comparativo:" and names ONLY the rival market(s); any validity inside it belongs to that rival, never to the highlighted market`)
       bits.push('illustrative product image with a small "IA" badge at the TOP RIGHT corner of the image, identical on every card')
@@ -1025,6 +1025,7 @@ export function createInstagramStudio(ctx) {
       `- ${st.mascotDesc.trim() || MASCOT_DESC[st.mascot] || MASCOT_DESC.lupi}.`,
       `- Mandatory official traits: ${mascotIdentity}.`,
       '- The mascot is the character from attachment 2, front view, whole, with no cropping and with margin from the edges, in the same place and size as in the current artwork. Do not change clothes, add accessories, or change the character colors or proportions.',
+      '- If attachment 2 (official mascot sheet) is NOT attached to this conversation, STOP and ask for it instead of generating: never invent a generic mascot, robot or look-alike from the name alone.',
       ...(st.mascotPose.trim() ? [`- Requested pose/scene: ${st.mascotPose.trim()} — only the pose changes; clothes, accessories and traits stay official as above.`] : []),
       '',
       'VERBATIM TEXT (Portuguese in the artwork):',
@@ -1037,6 +1038,8 @@ export function createInstagramStudio(ctx) {
       '- With a previous price: small struck-through "De: R$ X", large current price in yellow and orange discount badge at the card top right.',
       '- Without a previous price: same layout, same place and same size for the current price, never inventing a "De:" price, a discount badge or an orange tag repeating the price.',
       '- Small "IA" badge always at the TOP RIGHT corner of the product image, identical on every card.',
+      '- NO pill, badge, tag or highlighted box anywhere on the card repeating a rival market name or rival price (no "Dalila R$ 26,99"-style pill): the rival appears ONLY in the small labeled "Comparativo:" line at the card bottom. The only badge allowed on a card is the orange discount percentage when a previous price exists.',
+      '- NEVER write "Oferta ativa", "Oferta válida", "Preço Exclusivo" or any status/exclusivity label on any card: every offer in this artwork is current by definition, and no such text is specified in the items below. Do not copy such labels from the reference artwork either.',
       ...(items.some((r) => rivalLine(r)) ? ['- Card with a COMPARISON indicated in the item: the comparison is a SEPARATE, labeled ("Comparativo:") much smaller line at the very BOTTOM of the card, visually separated from the highlighted market + validity + price block, naming only the rival market(s) exactly as written. The highlighted validity stays glued to the highlighted market above the price, never under the comparison. A card with no comparison indicated gets NO such line and no other-market price may be invented.'] : []),
       '- NO text overlapping text, borders or any element; no text leaking out of the card; strong contrast; decoration never behind logo, price, validity or link; numbers centered inside badges and medals.',
       '- Prices, discounts, markets, quantities and validities EXACTLY as listed below: never invent, round or change any number.',
@@ -1069,6 +1072,7 @@ export function createInstagramStudio(ctx) {
       '[ ] Validity on every card glued to the highlighted market right above/next to the large price (or "validade não especificada no folheto" where indicated), never below the comparison line, and the condition written wherever the price is conditioned.',
       ...(items.some((r) => rivalLine(r)) ? ['[ ] Comparison line only on the indicated cards, labeled "Comparativo:", separate at the card bottom, much smaller than the highlighted price, naming only rival markets, with no overlap and verbatim values; no validity ambiguity between highlight and rival.'] : []),
       '[ ] "IA" badge at the top right of every product image; no overlap; nothing cropped.',
+      '[ ] No pill/badge/tag repeating a rival market or price on any card, and no "Oferta ativa", "Oferta válida" or "Preço Exclusivo" text anywhere.',
       '[ ] Footer complete and verbatim, with @pricelens.ai and tinyurl.com/pricelens-ai readable.',
       '[ ] Every artwork text is in Portuguese verbatim; no English instruction text leaked into the artwork.',
       '',

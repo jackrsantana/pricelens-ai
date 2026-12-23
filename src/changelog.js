@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-sem-badge-rival-mascote-2026-12-22',
+    audience: 'admin',
+    at: '2026-12-22T23:59:00-03:00',
+    when: '22/12 · 23:59',
+    icon: '🔎',
+    title: 'Estúdio: sem badge do rival, sem "oferta ativa", mascote travado',
+    desc: 'O prompt não pede mais badge/pill no card (o Gemini repetia mercado e preço do rival em destaque, confundindo com o preço principal): comparativo só na linhazinha rotulada no rodapé do card, único selo é o desconto % com preço antigo. Proibidos também "Oferta ativa/válida" e "Preço Exclusivo" na arte. Identidade do Lupi reforçada no prompt (lupazinha, nunca robô genérico nem placa com nome) e, sem a folha oficial do mascote anexada, o Gemini deve parar e pedir o anexo em vez de inventar personagem.',
+  },
+  {
     id: 'estudio-validade-colada-destaque-2026-12-22',
     audience: 'admin',
     at: '2026-12-22T23:58:00-03:00',
