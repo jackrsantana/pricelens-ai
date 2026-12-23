@@ -108,7 +108,7 @@ async function load() {
 }
 
 // ---------- helpers ----------
-const $ = (s, el = document) => el.querySelector(s)
+const $ = (s, el = document) => el.querySelectores
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 // Origem do folheto só vira link se for URL de verdade. A vigia às vezes grava
 // um identificador solto (ex.: imagem enviada pelo Jackson, sem post); sem
@@ -120,6 +120,15 @@ const todayISO = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao
 const dateOnly = (v) => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[1]}-${m[2]}-${m[3]}` : '' }
 const fmtDate = (iso) => { const d = dateOnly(iso); return d ? d.split('-').reverse().join('/') : '—' }
 const marketName = (id) => S.markets.find((m) => m.id === id)?.name || 'Mercado removido'
+// Plural correto, sem "(s)": pl(1,'oferta','ofertas') = "1 oferta".
+const pl = (n, sing, plur) => `${n} ${Number(n) === 1 ? sing : plur}`
+const plw = (n, sing, plur) => (Number(n) === 1 ? sing : plur)
+// Comparação nomeada dos dois lados: mercado, preço e validade de cada um,
+// com o critério escrito. Estatística sem rival identificado não informa
+// nada (correção de 23/12: "contra R$ 112,90" sem dizer de quem era).
+const validityOf = (o) => normalizeValidity(o?.validUntil, o?.createdAt)
+const validityLabel = (o) => { const v = validityOf(o); return v ? `válido até ${fmtDate(v)}` : 'sem validade no folheto' }
+const comparedDetail = (g) => `${g.product} ${g.qty}${g.unit}: ${money(g.best.price)} no ${marketName(g.best.marketId)} (${validityLabel(g.best)}) contra o 2º menor preço, ${money(g.rival.price)} no ${marketName(g.rival.marketId)} (${validityLabel(g.rival)}) — mesmo produto e quantidade, marca pode variar; diferença de ${money(g.saving)} (${g.savingPct.toFixed(0)}% abaixo do 2º colocado)`
 
 // ---------- regiões/cidades ----------
 // São Gotardo é a cidade ativa; Rio Paranaíba e Matutina entram como
@@ -284,6 +293,13 @@ function sanitizeStateDates() {
 const isValid = (o) => { const d = normalizeValidity(o.validUntil, o.createdAt); return !d || d >= todayISO() }
 const unitPrice = (o) => (o.qty ? o.price / o.qty : o.price)
 const unitLabel = (o) => (o.unit === 'un' ? '/un' : `/${o.unit}`)
+// Preço por kg/L normalizado: "por g/ml" arredonda a centavos e iguala
+// produtos diferentes (correção de 23/12). Comparação entre embalagens
+// de tamanhos/unidades diferentes usa sempre esta base.
+const unitPriceNorm = (o) => unitPrice(o) * (o.unit === 'g' || o.unit === 'ml' ? 1000 : 1)
+const unitPriceLabel = (o) => o.unit === 'g' ? `${money(unitPriceNorm(o))}/kg`
+  : o.unit === 'ml' ? `${money(unitPriceNorm(o))}/L`
+  : `${unitPriceLabel(o)}`
 const groupKey = (o) => comparisonKey(o)
 // Salvaguarda (21/12): preço com condição (pack/clube) ou alerta de
 // peso/quantidade nunca entra em comparação de avulso nem em preço por
@@ -308,7 +324,7 @@ const queueFlagged = (q) => (q?.offers || []).filter((o) => isFlagged(o))
 const queueFlagHTML = (q) => {
   const flagged = queueFlagged(q)
   if (!flagged.length) return ''
-  return `<br><span class="badge warn">📌 ${flagged.length} item(ns) com observação — sobem com a observação escrita na oferta, fora da comparação de avulso</span>
+  return `<br><span class="badge warn">📌 ${pl(flagged.length,'item','itens')} com observação — sobem com a observação escrita na oferta, fora da comparação de avulso</span>
   <span class="small" style="display:block;margin-top:4px">${flagged.map((o) =>
     `• <b>${esc(o.product || 'item')}</b>${o.brand ? ' ' + esc(o.brand) : ''}: ${esc(offerCondition(o) || offerAlert(o))}`).join('<br>')}</span>`
 }
@@ -398,9 +414,10 @@ function priceVerdictCalc(o) {
   const minRec = prior.length ? [...prior].sort((a, b) => a.price - b.price)[0] : null
   const median = medianOf(prices)
   const avg = prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : 0
+  const priorDates = prior.map((h) => dateOnly(h.recordedAt)).filter(Boolean).sort()
   const base = { prior, all, count: prior.length, minRec, median, avg,
     evidence: prior.length
-      ? `${prior.length} registro(s) anterior(es) · menor ${money(minRec.price)} em ${fmtDate(minRec.recordedAt)} · mediana ${money(median)}`
+      ? `${pl(prior.length,'registro anterior','registros anteriores')} deste produto + quantidade em ${pl(new Set(prior.map((h) => h.marketId)).size,'mercado','mercados')}${priorDates.length ? `, de ${fmtDate(priorDates[0])} a ${fmtDate(priorDates[priorDates.length - 1])}` : ''} · menor ${money(minRec.price)} no ${marketName(minRec.marketId)} em ${fmtDate(minRec.recordedAt)} · mediana de ${money(median)}`
       : 'nenhum registro anterior deste produto + quantidade' }
   if (prior.length < 3) {
     return { ...base, label: 'Histórico ainda curto', cls: 'info',
@@ -414,17 +431,17 @@ function priceVerdictCalc(o) {
     return { ...base, label: 'Menor preço já visto', cls: 'ok',
       text: `É o menor preço registrado para este produto + quantidade (${base.evidence}).` }
   }
-  if (discountPct(o) >= 10 && o.price <= median) {
+  if (median > o.price && ((median - o.price) / median) * 100 >= 10) {
     return { ...base, label: 'Desconto real', cls: 'ok',
-      text: `Desconto de ${discountPct(o).toFixed(0)}% e preço atual abaixo da mediana histórica (${money(median)}).` }
+      text: `Preço atual ${(((median - o.price) / median) * 100).toFixed(0)}% abaixo da mediana histórica de ${money(median)} (${base.evidence}). O desconto anunciado no folheto é outro número: −${discountPct(o).toFixed(0)}% sobre o “de”.` }
   }
   if (o.price < median * 0.95) {
-    return { ...base, label: 'Abaixo da média histórica', cls: 'ok',
+    return { ...base, label: 'Abaixo da mediana histórica', cls: 'ok',
       text: `Preço atual abaixo da mediana de ${money(median)} dos registros anteriores.` }
   }
   if (minRec.price < o.price) {
     return { ...base, label: `Já esteve mais barato em ${fmtDate(minRec.recordedAt)}`, cls: 'warn',
-      text: `O menor registro foi ${money(minRec.price)} em ${fmtDate(minRec.recordedAt)}${minRec.marketName ? ' no ' + minRec.marketName : ''}.` }
+      text: `O menor registro foi ${money(minRec.price)} no ${marketName(minRec.marketId)} em ${fmtDate(minRec.recordedAt)} (${base.evidence}).` }
   }
   return { ...base, label: 'Preço dentro do histórico', cls: 'info', text: base.evidence }
 }
@@ -437,12 +454,17 @@ const verdictBadge = (o) => {
   return `<span class="badge ${v.cls} verdict-click" role="button" tabindex="0"
     ${target ? `data-history-flyer="${target}" title="Ver o folheto de ${fmtDate(v.minRec.recordedAt)} (${money(v.minRec.price)})"` : `data-history="${o.id}" title="Olívia, a analista: ${esc(v.evidence)}"`}>🦉 ${esc(v.label)} ›</span>`
 }
-// Desconto "real": contra a mediana histórica quando há base; senão o anunciado.
-function realDiscountPct(o) {
+// Desconto contra a mediana histórica quando há base (>= 3 registros),
+// mesmo se o resultado for negativo (preço acima da mediana). Sem base,
+// é o desconto anunciado no folheto. O rótulo segue a FONTE do número,
+// nunca só a existência de histórico (correção de 23/12).
+function discountSource(o) {
   const v = priceVerdict(o)
-  if (v.count >= 3 && v.median > o.price) return ((v.median - o.price) / v.median) * 100
-  return discountPct(o)
+  if (v.count >= 3 && v.median > 0)
+    return { pct: ((v.median - o.price) / v.median) * 100, kind: 'historico', median: v.median, count: v.count }
+  return { pct: discountPct(o), kind: 'anunciado', median: 0, count: v.count }
 }
+const realDiscountPct = (o) => discountSource(o).pct
 
 // ---------- base "oferta fantasma" (interno, sem ranking público ainda) ----------
 // Estrutura para o futuro ranking: mede, a partir do price_history, quantas
@@ -474,23 +496,46 @@ function ghostOfferScore(o) {
     score: samePromo / hist.length + (oldPracticed ? 0 : 0.5) }
 }
 
+// Classificação por palavra inteira (token), não por pedaço de palavra:
+// "ovo" não pode casar dentro de "novo", nem "sal" dentro de "salsicha".
+// Ordem importa: o específico vem antes do genérico (água sanitária é
+// Limpeza, não Bebidas; leite condensado é Mercearia, não Laticínios;
+// batata frita congelada não é Hortifruti). Lista ampla para "Outros"
+// não virar a maior categoria (34% em 23/12 era falha de classificação).
 const CATEGORIES = [
-  ['Hortifruti', ['banana', 'maca', 'laranja', 'tomate', 'cebola', 'batata', 'alface', 'cenoura', 'limao', 'mamao', 'abacaxi', 'uva', 'morango', 'pimentao', 'alho', 'abobora', 'mandioca', 'melancia', 'manga', 'pera', 'couve', 'brocolis']],
-  ['Carnes e frios', ['carne', 'frango', 'peixe', 'linguica', 'presunto', 'queijo', 'bacon', 'salsicha', 'mortadela', 'file', 'costela', 'picanha', 'acem', 'patinho', 'tilapia', 'salmao', 'camarao', 'pernil', 'lombo']],
-  ['Mercearia', ['arroz', 'feijao', 'macarrao', 'farinha', 'acucar', 'cafe', 'oleo', 'azeite', 'sal', 'molho', 'extrato', 'milho', 'ervilha', 'atum', 'sardinha', 'biscoito', 'bolacha', 'chocolate', 'leite condensado', 'creme de leite', 'fermento', 'aveia', 'granola']],
-  ['Laticínios e ovos', ['leite', 'iogurte', 'manteiga', 'margarina', 'requeijao', 'ovo', 'ovos', 'nata', 'coalhada']],
-  ['Bebidas', ['refrigerante', 'suco', 'cerveja', 'vinho', 'agua', 'energetico', 'cha', 'coca', 'vodka', 'whisky', 'espumante']],
-  ['Limpeza', ['detergente', 'sabao', 'amaciante', 'desinfetante', 'agua sanitaria', 'esponja', 'papel higienico', 'alcool', 'limpador', 'veja', 'omo']],
-  ['Higiene', ['shampoo', 'sabonete', 'creme dental', 'desodorante', 'fralda', 'absorvente', 'escova', 'condicionador', 'protetor solar']],
-  ['Padaria e congelados', ['pao', 'bolo', 'pizza', 'lasanha congelada', 'sorvete', 'hamburguer', 'nuggets', 'batata frita', 'croissant', 'rosca']],
+  ['Pet', ['racao', 'petisco para caes', 'petisco para gatos', 'areia sanitaria', 'areia para gatos', 'sache para gatos', 'sache para caes', 'antipulgas', 'coleira']],
+  ['Limpeza', ['agua sanitaria', 'papel higienico', 'detergente', 'sabao em po', 'sabao liquido', 'sabao', 'amaciante', 'desinfetante', 'esponja', 'alcool', 'limpador', 'multiuso', 'veja', 'omo', 'cloro', 'lustra moveis', 'inseticida', 'repelente', 'saco de lixo', 'vassoura', 'rodo', 'pano de chao', 'flanela', 'lava roupas', 'tira manchas', 'alvejante', 'desengordurante', 'limpa vidros', 'cera liquida']],
+  ['Higiene', ['creme dental', 'pasta de dente', 'escova de dente', 'fio dental', 'enxaguante bucal', 'shampoo', 'condicionador', 'sabonete', 'desodorante', 'fralda', 'absorvente', 'protetor solar', 'hidratante', 'perfume', 'colonia', 'barbeador', 'lamina de barbear', 'creme de barbear', 'algodao', 'cotonete', 'lenco umedecido', 'lenco de papel', 'papel toalha', 'tintura', 'esmalte', 'maquiagem', 'batom', 'mascara capilar', 'oleo corporal', 'talco', 'antisseptico']],
+  ['Padaria e congelados', ['batata frita', 'lasanha congelada', 'pao de forma', 'pao frances', 'pao de queijo', 'pao', 'bolo', 'pizza', 'sorvete', 'picole', 'acai', 'hamburguer', 'nuggets', 'empanado', 'croissant', 'rosca', 'panetone', 'chocotone', 'torta', 'salgadinho congelado', 'coxinha', 'esfiha', 'pastel congelado', 'polpa de fruta', 'ervilha congelada', 'milho congelado', 'legumes congelados', 'mandioca congelada', 'queijo coalho', 'chocolate ao leite', 'chocolate meio amargo', 'barra de chocolate', 'ovo de pascoa']],
+  ['Carnes e frios', ['picanha', 'contra file', 'file mignon', 'file de frango', 'peito de frango', 'coxa', 'sobrecoxa', 'asa de frango', 'frango', 'carne moida', 'carne', 'acem', 'patinho', 'coxao', 'lagarto', 'musculo', 'costela', 'cupim', 'alcatra', 'maminha', 'fraldinha', 'bife', 'linguica', 'salsicha', 'presunto', 'apresuntado', 'mortadela', 'salame', 'bacon', 'pernil', 'lombo', 'paleta', 'bisteca', 'copa lombo', 'charque', 'carne seca', 'peixe', 'tilapia', 'salmao', 'camarao', 'atum fresco', 'sardinha fresca', 'figado', 'mocoto', 'rabada', 'bucho', 'toucinho', 'panceta', 'joelho', 'orelha', 'pe de porco', 'coracao', 'moela', 'asa', 'tulipa', 'file']],
+  ['Laticínios e ovos', ['leite condensado', 'creme de leite', 'leite em po', 'leite', 'iogurte', 'bebida lactea', 'manteiga', 'margarina', 'requeijao', 'queijo', 'mussarela', 'mucarela', 'parmesao', 'provolone', 'gorgonzola', 'ricota', 'cream cheese', 'nata', 'coalhada', 'chantilly', 'ovo', 'ovos', 'duzia de ovos', 'bandeja de ovos']],
+  ['Hortifruti', ['banana', 'maca', 'laranja', 'limao', 'tangerina', 'mexerica', 'ponkan', 'abacaxi', 'mamao', 'melancia', 'melao', 'manga', 'pera', 'uva', 'morango', 'kiwi', 'pessego', 'ameixa', 'goiaba', 'maracuja', 'abacate', 'coco', 'tomate', 'cebola', 'alho', 'batata doce', 'batata', 'cenoura', 'beterraba', 'abobora', 'abobrinha', 'mandioca', 'aipim', 'inhame', 'cara', 'chuchu', 'pepino', 'pimentao', 'berinjela', 'jilo', 'quiabo', 'vagem', 'milho verde', 'alface', 'couve', 'brocolis', 'couve flor', 'repolho', 'rucula', 'agriao', 'espinafre', 'cheiro verde', 'salsinha', 'cebolinha', 'coentro', 'hortela', 'gengibre', 'cogumelo', 'champignon']],
+  ['Bebidas', ['refrigerante', 'coca cola', 'coca', 'guarana', 'suco', 'nectar', 'cerveja', 'vinho', 'espumante', 'champagne', 'vodka', 'whisky', 'gin', 'cachaca', 'tequila', 'energetico', 'isotonico', 'agua mineral', 'agua de coco', 'agua', 'cha', 'cafe soluvel', 'achocolatado', 'toddy', 'nescau', 'leite fermentado', 'yakult', 'kombucha', 'sidra', 'licor', 'aperitivo']],
+  ['Mercearia', ['arroz', 'feijao', 'macarrao', 'espaguete', 'penne', 'fusilli', 'farinha', 'fuba', 'acucar', 'adocante', 'cafe', 'oleo de soja', 'oleo', 'azeite', 'vinagre', 'sal', 'molho de tomate', 'molho', 'extrato de tomate', 'massa de tomate', 'milho', 'ervilha', 'palmito', 'azeitona', 'atum', 'sardinha', 'conserva', 'picles', 'maionese', 'ketchup', 'mostarda', 'temperos', 'tempero', 'caldo', 'fermento', 'aveia', 'granola', 'cereal', 'amendoim', 'castanha', 'nozes', 'passas', 'pipoca', 'canjica', 'quirera', 'lentilha', 'grao de bico', 'soja', 'tapioca', 'polvilho', 'amido', 'gelatina', 'pudim', 'biscoito', 'bolacha', 'wafer', 'chocolate', 'bombom', 'bala', 'chiclete', 'pirulito', 'doce de leite', 'goiabada', 'geleia', 'mel', 'creme de avela', 'pasta de amendoim', 'barra de cereal', 'salgadinho', 'chips', 'torrada', 'farofa', 'creme de milho']],
+  ['Utilidades e casa', ['pilha', 'bateria', 'lampada', 'vela', 'fosforo', 'isqueiro', 'guardanapo', 'copo descartavel', 'prato descartavel', 'talher descartavel', 'papel aluminio', 'filme pvc', 'saco plastico', 'marmita', 'panela', 'frigideira', 'copo', 'prato', 'talher', 'faca', 'garfo', 'colher', 'pote', 'vasilha', 'balde', 'bacia', 'cabide', 'toalha', 'lencol', 'travesseiro', 'cobertor', 'chinelo', 'sandalia', 'meia', 'cueca', 'calcinha', 'camiseta', 'bermuda', 'calca', 'vestido', 'brinquedo', 'caderno', 'caneta', 'lapis', 'cola', 'tesoura', 'fita adesiva']],
 ]
 const _catCache = new Map()
 function categoryOf(product) {
   const key = String(product || '')
   if (_catCache.has(key)) return _catCache.get(key)
-  const p = canonicalProduct(product)
+  const tokens = canonicalProduct(product).split(/[^a-z0-9]+/).filter(Boolean)
   let cat = 'Outros'
-  for (const [c, words] of CATEGORIES) if (words.some((w) => p.includes(w))) { cat = c; break }
+  outer: for (const [c, words] of CATEGORIES) {
+    for (const w of words) {
+      const wt = w.split(' ')
+      for (let i = 0; i + wt.length <= tokens.length; i++) {
+        // última palavra da chave pode vir no plural ("bananas", "ovos"):
+        // prefixo só com 4+ letras e resto curto, para não casar palavra
+        // diferente que só começa igual.
+        const hit = wt.every((t, j) => {
+          const tok = tokens[i + j]
+          if (tok === t) return true
+          return j === wt.length - 1 && t.length >= 4 && tok.startsWith(t) && tok.length - t.length <= 2
+        })
+        if (hit) { cat = c; break outer }
+      }
+    }
+  }
   _catCache.set(key, cat)
   return cat
 }
@@ -510,9 +555,14 @@ function groups(onlyValid = true) {
   const value = [...map.values()].map((offers) => {
     const sorted = [...offers].sort((a, b) => a.price - b.price)
     const best = sorted[0], worst = sorted[sorted.length - 1]
-    return { product: best.product, qty: best.qty, unit: best.unit, offers: sorted, best, worst,
-      saving: worst.price - best.price,
-      savingPct: worst.price ? ((worst.price - best.price) / worst.price) * 100 : 0,
+    // Rival é o 2º menor preço, de OUTRO mercado (pedido de 23/12):
+    // comparação é 1º contra 2º colocado, não contra o mais caro, que
+    // inflava a "economia". Sem segundo mercado, rival = o próprio best
+    // e a economia é zero (nada de comparar consigo mesmo).
+    const rival = sorted.find((o) => o.marketId !== best.marketId) || best
+    return { product: best.product, qty: best.qty, unit: best.unit, offers: sorted, best, worst, rival,
+      saving: Math.max(0, rival.price - best.price),
+      savingPct: rival.price ? (Math.max(0, rival.price - best.price) / rival.price) * 100 : 0,
       markets: new Set(sorted.map((o) => o.marketId)).size }
   }).sort((a, b) => b.savingPct - a.savingPct)
   _groupsCache = { key: ck, value }
@@ -526,7 +576,9 @@ function wishMatches(w) {
   return regionOffers().filter((o) => isValid(o) && isComparable(o) && canonicalProduct(o.product, o.brand, o.qty, o.unit).includes(term)
     && (!w.qty || Number(o.qty) === Number(w.qty))
     && (!w.maxPrice || o.price <= Number(w.maxPrice)))
-    .sort((a, b) => a.price - b.price)
+    // Sem quantidade fixada, o menor preço ABSOLUTO premiava embalagem
+    // pequena: ordena pelo preço por kg/L/unidade normalizado.
+    .sort((a, b) => (w.qty ? a.price - b.price : unitPriceNorm(a) - unitPriceNorm(b) || a.price - b.price))
 }
 let loadingCount = 0
 let loadingShownAt = 0
@@ -721,7 +773,7 @@ function infiniteFooter(kind, shown, total) {
   if (shown < total) return `<div class="infinite-sentinel" data-infinite="${kind}" data-shown="${shown}" data-total="${total}" role="status">
     <span>Carregando mais ofertas… <b>${shown} de ${total}</b></span></div>`
   return total > (kind === 'best' ? BEST_BATCH : OFFERS_BATCH)
-    ? `<div class="infinite-end">Tudo carregado: ${total} item(ns) no total.</div>` : ''
+    ? `<div class="infinite-end">Tudo carregado: ${pl(total,'item','itens')} no total.</div>` : ''
 }
 // Pílula flutuante do Faro: fixa acima da barra inferior (mobile) para o
 // usuário realmente ver a animação enquanto o próximo lote entra.
@@ -777,7 +829,7 @@ function ensureStudio() {
     studio = createInstagramStudio({
       getOffers: () => regionOffers(), getMarkets: () => regionMarkets(), marketName, money, esc,
       todayISO, fmtDate, isValid, normalizeValidity, addDays: (n) => addDays(n),
-      groups, categoryOf, discountPct, priceVerdict, ghostOfferScore, toast,
+      groups, categoryOf, discountPct, priceVerdict, ghostOfferScore, toast, pl,
       getSb: () => sb, isAdmin,
       render: () => render(),
     })
@@ -1660,7 +1712,7 @@ function header() {
     ${profileMenu()}
   </header>
   ${alerts.length ? `<div class="notice"><b>Desejo encontrado!</b> ${alerts.map(({ w, m }) =>
-    `${esc(w.term)} por ${money(m[0].price)} no ${esc(marketName(m[0].marketId))}`).join(' · ')}
+    `${esc(m[0].product)} ${m[0].qty}${esc(m[0].unit)} por ${money(m[0].price)} no ${esc(marketName(m[0].marketId))} (${esc(validityLabel(m[0]))}; ${pl(m.length,'oferta casando','ofertas casando')} em ${pl(new Set(m.map((o) => o.marketId)).size,'mercado','mercados')})`).join(' · ')}
     <button class="linkbtn" data-go="lista">Ver lista e desejos ›</button></div>` : ''}
   <div id="geo-alert"></div>`
 }
@@ -1709,7 +1761,7 @@ function vLanding() {
       <h1>Onde está <span class="grad">mais barato</span> em ${esc(regionLabel())}?</h1>
       <p>O PriceLens.AI compara os folhetos dos mercados da cidade, mostra o ranking de economia
       e a Olívia confere no histórico se a oferta é de verdade ou só de fachada.
-      ${valid ? `Agora são <b>${valid} ofertas vigentes</b> em ${regionMarkets().length} mercado(s) de ${esc(regionLabel())}.`
+      ${valid ? `Agora são <b>${valid} ofertas vigentes</b> em ${pl(regionMarkets().length,'mercado','mercados')} de ${esc(regionLabel())}.`
         : regionById(currentRegion).active ? ''
         : `<b>${esc(regionLabel())} está em breve</b> — ainda sem ofertas por aqui.`}</p>
       ${regionSelectorHTML('landing-region')}
@@ -1799,7 +1851,7 @@ function chartDonut(data) {
   let acc = 0
   const segs = data.map((d, i) => {
     const frac = d.value / total
-    const seg = `<circle class="chart-hit" tabindex="0" data-chart-tip="${chartTip(d, (v) => v + ' oferta(s)')}" cx="90" cy="90" r="${R}" fill="none" stroke="${CHART_COLORS[i % CHART_COLORS.length]}"
+    const seg = `<circle class="chart-hit" tabindex="0" data-chart-tip="${chartTip(d, (v) => pl(v, 'oferta', 'ofertas'))}" cx="90" cy="90" r="${R}" fill="none" stroke="${CHART_COLORS[i % CHART_COLORS.length]}"
       stroke-width="30" stroke-dasharray="${(frac * C).toFixed(1)} ${C.toFixed(1)}"
       stroke-dashoffset="${(-acc * C).toFixed(1)}" transform="rotate(-90 90 90)">
       <title>${esc(d.label)}: ${d.value} (${(frac * 100).toFixed(0)}%)</title></circle>`
@@ -1809,7 +1861,7 @@ function chartDonut(data) {
     <svg class="chart-donut" viewBox="0 0 180 180" role="img" aria-label="Gráfico de rosca">${segs}
       <text x="90" y="86" class="chart-donut-num">${total}</text>
       <text x="90" y="106" class="chart-donut-lbl">ofertas</text></svg>
-    <ul class="chart-legend">${data.map((d, i) => `<li class="chart-hit" tabindex="0" data-chart-tip="${chartTip(d, (v) => v + ' oferta(s)')}">
+    <ul class="chart-legend">${data.map((d, i) => `<li class="chart-hit" tabindex="0" data-chart-tip="${chartTip(d, (v) => pl(v, 'oferta', 'ofertas'))}">
       <span class="legend-dot" style="background:${CHART_COLORS[i % CHART_COLORS.length]}"></span>
       ${esc(d.label)} <b>${d.value}</b> <span class="muted">(${(d.value / total * 100).toFixed(0)}%)</span></li>`).join('')}
     </ul></div>`
@@ -1837,63 +1889,83 @@ function chartLine(points, fmt = (v) => v) {
     <text x="${right}" y="${base + 20}" class="chart-lbl chart-lbl-end">${esc(points[points.length - 1].label)}</text></svg>`
 }
 function dashboardChartsHTML(valid, comp, wins, catSaving, byCat) {
-  // Ofertas vigentes por mercado (barras)
+  // Regra (23/12): estatística nomeia os dois lados e o critério, ou sai.
+  // Economia é sempre 1º menor preço contra o 2º menor, de outro mercado,
+  // mesmo produto + quantidade entre ofertas vigentes.
   const byMarket = regionMarkets().map((m) => {
     const list = valid.filter((o) => o.marketId === m.id)
     const disc = list.filter((o) => discountPct(o) >= 1)
-    const exp = list.filter((o) => { const v = normalizeValidity(o.validUntil, o.createdAt); return v && v <= addDays(2) }).length
+    const exp = list.filter((o) => { const v = validityOf(o); return v && v <= addDays(2) }).length
+    const topDisc = disc.length ? disc.reduce((a, o) => discountPct(o) > discountPct(a) ? o : a) : null
     return { label: m.name, value: list.length,
-      detail: `${m.name}: ${list.length} oferta(s) vigente(s) (${valid.length ? (list.length / valid.length * 100).toFixed(0) : 0}% do total) · ${disc.length} com desconto anunciado${disc.length ? ` (média −${(disc.reduce((a, o) => a + discountPct(o), 0) / disc.length).toFixed(0)}%, maior −${Math.max(...disc.map(discountPct)).toFixed(0)}% em ${disc.reduce((a, o) => discountPct(o) > discountPct(a) ? o : a).product})` : ''} · ${exp} vencendo em até 2 dias · mais barato em ${wins[m.id] || 0} de ${comp.length} produto(s) comparado(s) · ${new Set(list.map((o) => categoryOf(o.product))).size} categoria(s) coberta(s).` }
+      detail: `${m.name}: ${pl(list.length, 'oferta vigente', 'ofertas vigentes')} (${valid.length ? (list.length / valid.length * 100).toFixed(0) : 0}% das ${pl(valid.length, 'oferta vigente', 'ofertas vigentes')} de ${regionLabel()}) · ${pl(disc.length, 'oferta', 'ofertas')} com desconto anunciado no folheto${disc.length ? ` (média de −${(disc.reduce((a, o) => a + discountPct(o), 0) / disc.length).toFixed(0)}% sobre o “de” anunciado; maior: −${discountPct(topDisc).toFixed(0)}% em ${topDisc.product} ${topDisc.qty}${topDisc.unit}, de ${money(topDisc.oldPrice)} por ${money(topDisc.price)})` : ''} · ${pl(exp, 'oferta vencendo', 'ofertas vencendo')} hoje ou em até 2 dias · é o mais barato em ${wins[m.id] || 0} de ${pl(comp.length, 'produto comparado', 'produtos comparados')} entre mercados · cobre ${pl(new Set(list.map((o) => categoryOf(o.product))).size, 'categoria', 'categorias')}.` }
   }).filter((d) => d.value > 0).sort((a, b) => b.value - a.value)
-  // Vencendo nos próximos 7 dias, por dia (barras de urgência)
-  const expDays = Array.from({ length: 8 }, (_, i) => {
+  // Vencendo hoje + próximos 6 dias = janela de 7 dias, título e conta batendo.
+  const expDays = Array.from({ length: 7 }, (_, i) => {
     const d = addDays(i)
-    const list = valid.filter((o) => normalizeValidity(o.validUntil, o.createdAt) === d)
+    const list = valid.filter((o) => validityOf(o) === d)
     const top = [...list].sort((a, b) => discountPct(b) - discountPct(a)).slice(0, 3)
-      .map((o) => `${o.product} ${money(o.price)} (${marketShort(marketName(o.marketId))})`).join(' · ')
+      .map((o) => `${o.product} ${o.qty}${o.unit} ${money(o.price)} no ${marketShort(marketName(o.marketId))}`).join(' · ')
     return { label: i === 0 ? 'hoje' : fmtDate(d).slice(0, 5), value: list.length,
-      detail: `${i === 0 ? 'Hoje' : fmtDate(d)}: ${list.length} oferta(s) vencem em ${new Set(list.map((o) => o.marketId)).size} mercado(s) · ${list.filter((o) => discountPct(o) >= 10).length} com desconto anunciado de 10% ou mais${top ? ` · destaques: ${top}` : ''} · depois desta data o preço só volta se o mercado republicar.` }
+      detail: `${i === 0 ? 'Hoje' : fmtDate(d)}: ${pl(list.length, 'oferta vence', 'ofertas vencem')} em ${pl(new Set(list.map((o) => o.marketId)).size, 'mercado', 'mercados')} · ${pl(list.filter((o) => discountPct(o) >= 10).length, 'oferta', 'ofertas')} com desconto anunciado de 10% ou mais sobre o “de” do folheto${top ? ` · destaques: ${top}` : ''} · depois desta data o preço só volta se o mercado republicar.` }
   })
   const expTotal = expDays.reduce((a, d) => a + d.value, 0)
-  // Desconto médio anunciado por dia, do histórico (linha/área)
+  // Desconto médio ANUNCIADO por dia, do histórico: base é o "de → por"
+  // impresso no folheto, com n de ofertas e de mercados nomeados.
   const byDay = {}
   for (const h of historyRecords()) {
     if (!(h.oldPrice > h.price)) continue
     const d = dateOnly(h.recordedAt); if (!d) continue
-    ;(byDay[d] = byDay[d] || []).push(((h.oldPrice - h.price) / h.oldPrice) * 100)
+    ;(byDay[d] = byDay[d] || []).push(h)
   }
   const discountTrend = Object.entries(byDay).sort().slice(-14)
-    .map(([d, vals]) => ({ label: fmtDate(d).slice(0, 5), value: vals.reduce((a, b) => a + b, 0) / vals.length,
-      detail: `${fmtDate(d)}: desconto médio anunciado de ${(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(0)}% em ${vals.length} oferta(s) com “de → por” · mediana −${medianOf(vals).toFixed(0)}% · maior −${Math.max(...vals).toFixed(0)}% · ${vals.filter((v) => v >= 20).length} oferta(s) acima de 20% · confira no histórico se é desconto de verdade antes de decidir.` }))
-  const catData = Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 8)
-    .map(([label, value]) => ({ label, value,
-      detail: `${label}: ${value} oferta(s) vigente(s), ${(value / Math.max(1, valid.length) * 100).toFixed(0)}% do total · em ${new Set(valid.filter((o) => categoryOf(o.product) === label).map((o) => o.marketId)).size} mercado(s)${catSaving[label] ? ` · economia potencial de ${money(catSaving[label])} comparando mercados` : ' · ainda sem economia comparada nesta categoria'}${(() => { const g = comp.find((x) => categoryOf(x.product) === label); return g ? ` · maior diferença: ${g.product} ${g.qty}${g.unit}, ${money(g.best.price)} no ${marketName(g.best.marketId)} contra ${money(g.worst.price)} (${g.savingPct.toFixed(0)}%)` : '' })()}.` }))
+    .map(([d, recs]) => {
+      const vals = recs.map((h) => ((h.oldPrice - h.price) / h.oldPrice) * 100)
+      const top = recs.reduce((a, h) => ((h.oldPrice - h.price) / h.oldPrice) > ((a.oldPrice - a.price) / a.oldPrice) ? h : a)
+      return { label: fmtDate(d).slice(0, 5), value: vals.reduce((a, b) => a + b, 0) / vals.length,
+        detail: `${fmtDate(d)}: desconto médio anunciado de ${(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(0)}%, média do “de → por” impresso em ${pl(recs.length, 'oferta registrada', 'ofertas registradas')} de ${pl(new Set(recs.map((h) => h.marketId)).size, 'mercado', 'mercados')} neste dia · mediana de −${medianOf(vals).toFixed(0)}% · maior anunciado: −${(((top.oldPrice - top.price) / top.oldPrice) * 100).toFixed(0)}% em ${top.product} no ${marketName(top.marketId)} (de ${money(top.oldPrice)} por ${money(top.price)}) · desconto anunciado não é desconto comprovado: confira o histórico do produto no site antes de decidir.` }
+    })
+  // Rosca: top 7 + "Demais categorias" agrupadas, para o total do centro e
+  // todos os % usarem a MESMA base (todas as ofertas vigentes).
+  const catSorted = Object.entries(byCat).sort((a, b) => b[1] - a[1])
+  const catTop = catSorted.slice(0, 7), catRest = catSorted.slice(7)
+  const catDetail = (label, value) => {
+    const gs = comp.filter((g) => categoryOf(g.product) === label)
+    const g = gs[0]
+    return `${label}: ${pl(value, 'oferta vigente', 'ofertas vigentes')}, ${(value / Math.max(1, valid.length) * 100).toFixed(0)}% das ${pl(valid.length, 'oferta vigente', 'ofertas vigentes')} · em ${pl(new Set(valid.filter((o) => categoryOf(o.product) === label).map((o) => o.marketId)).size, 'mercado', 'mercados')}${catSaving[label] ? ` · economia somada de ${money(catSaving[label])} nos ${pl(gs.length, 'produto comparado', 'produtos comparados')} da categoria, somando a diferença do 1º para o 2º menor preço de cada um (premissa: comprar 1 unidade de cada produto comparado, sempre no mercado mais barato)` : ' · nenhum produto desta categoria está em 2 mercados ao mesmo tempo, então não há economia comparada aqui'}${g ? ` · maior diferença percentual: ${comparedDetail(g)}` : ''}.`
+  }
+  const catData = catTop.map(([label, value]) => ({ label, value, detail: catDetail(label, value) }))
+  if (catRest.length) {
+    const restValue = catRest.reduce((a, [, v]) => a + v, 0)
+    catData.push({ label: 'Demais categorias', value: restValue,
+      detail: `Demais categorias somadas (${catRest.map(([l, v]) => `${l}: ${v}`).join(' · ')}): ${pl(restValue, 'oferta vigente', 'ofertas vigentes')}, ${(restValue / Math.max(1, valid.length) * 100).toFixed(0)}% das ${pl(valid.length, 'oferta vigente', 'ofertas vigentes')}. Agrupadas só para a rosca caber na tela; cada categoria continua separada nos filtros de ofertas.` })
+  }
   const savingTotal = Object.values(catSaving).reduce((a, v) => a + v, 0)
   const savingData = Object.entries(catSaving).sort((a, b) => b[1] - a[1]).slice(0, 6)
     .map(([label, value]) => {
       const gs = comp.filter((g) => categoryOf(g.product) === label)
-      const top = gs[0]
-      return { label, value, detail: `${label}: ${money(value)} de economia somada (${savingTotal ? (value / savingTotal * 100).toFixed(0) : 0}% do total) em ${gs.length} produto(s) comparado(s)${top ? ` — maior: ${top.product} ${top.qty}${top.unit}, ${money(top.saving)} (${top.savingPct.toFixed(0)}%) no ${marketName(top.best.marketId)}` : ''}.` }
+      const top = [...gs].sort((a, b) => b.saving - a.saving)[0]
+      return { label, value, detail: `${label}: ${money(value)} de economia somada (${savingTotal ? (value / savingTotal * 100).toFixed(0) : 0}% da economia somada de todas as categorias) nos ${pl(gs.length, 'produto comparado', 'produtos comparados')} da categoria — soma da diferença do 1º para o 2º menor preço de cada produto, na premissa de comprar 1 unidade de cada um no mercado mais barato${top ? ` · maior economia individual: ${comparedDetail(top)}` : ''}.` }
     })
   const winsData = regionMarkets().map((m) => ({ label: m.name, value: wins[m.id] || 0,
-      detail: `${m.name}: mais barato em ${wins[m.id] || 0} de ${comp.length} produto(s) comparado(s) (${comp.length ? ((wins[m.id] || 0) / comp.length * 100).toFixed(0) : 0}%) · economia somada onde vence: ${money(comp.filter((g) => g.best.marketId === m.id).reduce((a, g) => a + g.saving, 0))} · ${valid.filter((o) => o.marketId === m.id).length} oferta(s) vigente(s) no total · vencer em muitos itens não garante a cesta mais barata: confira a Lista.` }))
-    .filter((d) => d.value > 0).sort((a, b) => b.value - a.value)
+      detail: `${m.name}: é o mais barato em ${wins[m.id] || 0} de ${pl(comp.length, 'produto comparado', 'produtos comparados')} entre mercados (${comp.length ? ((wins[m.id] || 0) / comp.length * 100).toFixed(0) : 0}% dos comparados) · economia somada onde vence: ${money(comp.filter((g) => g.best.marketId === m.id).reduce((a, g) => a + g.saving, 0))}, somando a diferença para o 2º menor preço de cada produto que ele vence · ${pl(valid.filter((o) => o.marketId === m.id).length, 'oferta vigente', 'ofertas vigentes')} no total · vencer em muitos itens não garante a cesta mais barata: confira a Lista.` }))
+    .sort((a, b) => b.value - a.value)
   return `<div class="dash-charts">
     ${chartCard('📊 Ofertas vigentes por mercado', 'Onde há mais folheto ativo agora — mercado com pouca oferta pode estar sem folheto novo cadastrado.',
       byMarket.length ? chartBars(byMarket) : chartEmpty('Nenhuma oferta vigente ainda.'))}
-    ${chartCard('🍩 Ofertas por categoria', 'Participação de cada categoria nas ofertas vigentes.',
+    ${chartCard('🍩 Ofertas por categoria', 'Participação de cada categoria nas ofertas vigentes. Toque numa fatia para ver a maior diferença da categoria, com os dois mercados nomeados.',
       catData.length ? chartDonut(catData) : chartEmpty('Sem ofertas vigentes para montar a rosca ainda.'))}
-    ${chartCard('📈 Desconto médio anunciado por dia', 'Média do “de → por” dos folhetos registrados. Desconto anunciado alto não é garantia: a Olívia confere contra o histórico.',
+    ${chartCard('📈 Desconto médio anunciado por dia', 'Média do “de → por” impresso nos folhetos registrados em cada dia. Desconto anunciado alto não é garantia: no site está o histórico completo de preços de todos os produtos, dos folhetos coletados desde janeiro de 2026, com varredura diária.',
       chartLine(discountTrend, (v) => v.toFixed(0) + '%'),
-      discountTrend.length >= 2 ? `Último dia registrado: ${discountTrend[discountTrend.length - 1].value.toFixed(0)}% de desconto médio anunciado.` : '')}
-    ${chartCard('⏰ Vencendo nos próximos 7 dias', 'Quantas ofertas vencem em cada dia — planeje a compra antes de perder o preço.',
+      discountTrend.length >= 2 ? `Último dia registrado (${discountTrend[discountTrend.length - 1].label}): ${discountTrend[discountTrend.length - 1].value.toFixed(0)}% de desconto médio anunciado.` : '')}
+    ${chartCard('⏰ Vencendo nos próximos 7 dias', 'Quantas ofertas vencem em cada dia, de hoje até daqui a 6 dias — planeje a compra antes de perder o preço.',
       expTotal ? chartBars(expDays) : chartEmpty('Nenhuma oferta vencendo nos próximos 7 dias. 🎉'),
-      expTotal ? `${expTotal} oferta(s) vencem nesta janela.` : '')}
-    ${chartCard('💰 Economia por categoria', 'Quanto você economiza somando a melhor escolha em cada produto comparado, por categoria.',
+      expTotal ? `${pl(expTotal, 'oferta vence', 'ofertas vencem')} nesta janela de 7 dias.` : '')}
+    ${chartCard('💰 Economia por categoria', 'Soma, por categoria, da diferença do 1º para o 2º menor preço de cada produto comparado — premissa: 1 unidade de cada produto, sempre no mercado mais barato.',
       savingData.length ? chartHBars(savingData, (v) => money(v))
         : chartEmpty('Quando o mesmo produto existir em dois mercados, a economia por categoria aparece aqui.'))}
-    ${chartCard('🏆 Placar: mais barato em quantos produtos', 'Em quantos produtos comparados cada mercado tem o menor preço.',
-      winsData.length ? chartHBars(winsData, (v) => `${v} produto(s)`)
+    ${chartCard('🏆 Placar: mais barato em quantos produtos', `Em quantos dos ${pl(comp.length, 'produto comparado', 'produtos comparados')} (mesmo produto + quantidade em 2 ou mais mercados) cada mercado tem o menor preço.`,
+      winsData.length ? chartHBars(winsData, (v) => pl(v, 'produto', 'produtos'))
         : chartEmpty('Ainda não há produto comparado entre dois mercados para montar o placar.'))}
   </div>`
 }
@@ -1939,7 +2011,7 @@ function economicIntel() {
   })
   const counts = {}
   rows.forEach((r) => { counts[r.cls] = (counts[r.cls] || 0) + 1 })
-  const drops = rows.filter((r) => r.prior >= 3 && r.vsMedianPct >= 5)
+  const drops = rows.filter((r) => r.cls === 'Nova mínima histórica' || r.cls === 'Abaixo do habitual')
     .sort((a, b) => b.vsMedianPct - a.vsMedianPct).slice(0, 8)
   const recurring = rows.filter((r) => r.cls === 'Promoção recorrente')
     .sort((a, b) => b.recurrence - a.recurrence || b.announced - a.announced).slice(0, 8)
@@ -1952,7 +2024,7 @@ function economicIntel() {
     e.n++; e.markets.add(h.marketId); e.products.add(groupKey(h)) })
   const monthData = Object.entries(months).sort().slice(-8)
     .map(([m, e]) => ({ label: `${m.slice(5)}/${m.slice(2, 4)}`, value: e.n,
-      detail: `${m.slice(5)}/${m.slice(0, 4)}: ${e.n} registro(s) de preço · ${e.products.size} produto(s) distinto(s) · ${e.markets.size} mercado(s) · é esta base que permite dizer se um desconto é de verdade.` }))
+      detail: `${m.slice(5)}/${m.slice(0, 4)}: ${pl(e.n,'registro','registros')} de preço · ${pl(e.products.size,'produto distinto','produtos distintos')} · ${pl(e.markets.size,'mercado','mercados')} · é esta base que permite dizer se um desconto é de verdade.` }))
   const tracked = new Set(hist.map((h) => groupKey(h))).size
   const value = { rows, counts, drops, recurring, recurringByMarket, monthData,
     records: hist.length, tracked,
@@ -1968,7 +2040,7 @@ function economicIntelHTML() {
     'Nova mínima histórica': 'preço abaixo de tudo que o próprio mercado já cobrou: oportunidade forte, vale antecipar a compra',
     'Abaixo do habitual': 'pelo menos 10% abaixo da mediana do próprio mercado: desconto real, boa hora de comprar',
     'Preço habitual': 'perto da mediana histórica do mercado: nem pechincha nem abuso, compre se precisar',
-    'Promoção recorrente': 'desconto anunciado, mas o preço é o habitual do mercado na maioria dos registros: compare pelo preço final, não pelo percentual',
+    'Promoção recorrente': 'desconto anunciado de 10% ou mais, mas o preço atual está dentro de ±5% do preço cobrado em pelo menos metade dos registros anteriores no mesmo mercado: compare pelo preço final, não pelo percentual',
     'Acima do habitual': 'acima da mediana do próprio mercado: se der, espere ou compare em outro mercado',
     'Histórico insuficiente': 'menos de 3 registros anteriores no mesmo mercado: o sistema ainda não sabe dizer se é desconto de verdade, e prefere admitir a chutar',
   }
@@ -1977,48 +2049,51 @@ function economicIntelHTML() {
     const ex = e.rows.filter((r) => r.cls === c).slice(0, 3)
       .map((r) => `${r.o.product} ${r.o.qty}${r.o.unit} ${money(r.o.price)} (${marketShort(marketName(r.o.marketId))})`).join(' · ')
     return { label: c, value: e.counts[c],
-      detail: `${c}: ${e.counts[c]} oferta(s) vigente(s), ${(e.counts[c] / totalClass * 100).toFixed(0)}% do total · o que significa: ${MEANING[c]}${ex ? ` · exemplos: ${ex}` : ''}.` }
+      detail: `${c}: ${pl(e.counts[c],'oferta vigente','ofertas vigentes')} de ${pl(totalClass,'oferta vigente classificada','ofertas vigentes classificadas')} (${(e.counts[c] / totalClass * 100).toFixed(0)}%) · o que significa: ${MEANING[c]}${ex ? ` · exemplos: ${ex}` : ''}.` }
   })
   const recMarketData = Object.entries(e.recurringByMarket).sort((a, b) => b[1] - a[1])
-    .map(([label, value]) => ({ label, value,
-      detail: `${label}: ${value} promoção(ões) recorrente(s) — desconto anunciado, mas preço igual ao habitual do mercado na maioria dos registros.` }))
+    .map(([label, value]) => {
+      const base = e.rows.filter((r) => marketName(r.o.marketId) === label && r.prior >= 3).length
+      return { label, value,
+        detail: `${label}: ${pl(value,'promoção recorrente','promoções recorrentes')} de ${pl(base,'oferta vigente','ofertas vigentes')} com histórico suficiente neste mercado (${base ? (value / base * 100).toFixed(0) : 0}%) — desconto anunciado de 10% ou mais, mas preço dentro de ±5% do cobrado em pelo menos metade dos registros anteriores.` }
+    })
   const rowHTML = (r, right) => `
     <button class="dash-row" data-history="${r.o.id}"><div class="row">
       <span><b>${esc(r.o.product)}</b> ${r.o.qty}${esc(r.o.unit)}
       <span class="muted small">${esc(marketName(r.o.marketId))}</span><br>
       <span class="small"><b class="price" style="font-size:1rem">${money(r.o.price)}</b>
-      <span class="muted">mediana no mercado ${money(r.median)} · ${r.prior} registro(s) anterior(es)</span></span></span>
+      <span class="muted">mediana de ${money(r.median)} em ${pl(r.prior,'registro anterior','registros anteriores')} no mesmo mercado · ${esc(validityLabel(r.o))}</span></span></span>
       <span class="narrow" style="font-weight:800">${right}</span>
     </div></button>`
   return `<section class="dash-sec"><h2>🧠 Inteligência econômica</h2>
   <p class="muted small">Cada oferta vigente comparada com o histórico dela mesma no mesmo mercado — é assim que a gente separa desconto de verdade de promoção que vive se repetindo. Sem histórico suficiente, o sistema diz que não sabe, em vez de chutar.</p>
   <div class="grid kpis">
     <div class="card kpi"><span class="lbl">Registros de preço</span><span class="num">${e.records}</span>
-      <span class="lbl">${e.tracked} produto(s) acompanhado(s) no histórico</span></div>
+      <span class="lbl">${pl(e.tracked,'produto acompanhado','produtos acompanhados')} no histórico</span></div>
     <div class="card kpi"><span class="lbl">Oportunidades reais</span><span class="num">${e.opportunities}</span>
-      <span class="lbl">nova mínima ou abaixo do habitual, com base histórica</span></div>
+      <span class="lbl">de ${pl(totalClass,'oferta vigente','ofertas vigentes')}: nova mínima ou pelo menos 10% abaixo da mediana do próprio mercado</span></div>
     <div class="card kpi"><span class="lbl">Promoções recorrentes</span><span class="num">${e.counts['Promoção recorrente'] || 0}</span>
-      <span class="lbl">desconto anunciado, mas preço igual ao habitual do mercado</span></div>
+      <span class="lbl">de ${pl(totalClass,'oferta vigente','ofertas vigentes')}: desconto anunciado, preço dentro de ±5% do habitual</span></div>
     <div class="card kpi"><span class="lbl">Sem base ainda</span><span class="num">${e.counts['Histórico insuficiente'] || 0}</span>
-      <span class="lbl">oferta(s) com menos de 3 registros anteriores no mercado</span></div>
+      <span class="lbl">de ${pl(totalClass,'oferta vigente','ofertas vigentes')} com menos de 3 registros anteriores no mesmo mercado</span></div>
   </div>
   <div class="dash-charts">
     ${chartCard('🎯 Classificação das ofertas vigentes', 'Contra o histórico do próprio mercado: oportunidade, habitual ou promoção recorrente.',
       classData.length ? chartDonut(classData) : chartEmpty('Sem ofertas vigentes para classificar ainda.'))}
-    ${chartCard('🗂️ Registros de preço por mês', 'A base que alimenta a análise — folheto antigo importado entra no mês da vigência dele.',
+    ${chartCard('🗂️ Registros de preço por mês', 'A base que alimenta a análise, pelo mês de registro do preço. O mês atual ainda está parcial, então não compare a barra dele com meses fechados.',
       e.monthData.length ? chartBars(e.monthData) : chartEmpty('Nenhum registro de preço ainda.'))}
-    ${chartCard('🔁 Promoções recorrentes por mercado', 'Onde o “desconto” mais se repete no mesmo preço habitual.',
-      recMarketData.length ? chartHBars(recMarketData, (v) => `${v} oferta(s)`)
+    ${chartCard('🔁 Promoções recorrentes por mercado', 'Onde o “desconto” mais se repete no preço habitual. Toque para ver a taxa sobre as ofertas com histórico suficiente de cada mercado, porque contagem bruta pune quem tem mais folheto cadastrado.',
+      recMarketData.length ? chartHBars(recMarketData, (v) => `${pl(v,'oferta','ofertas')}`)
         : chartEmpty('Nenhuma promoção recorrente detectada com base suficiente — ou ainda falta histórico para afirmar.'))}
   </div>
   <div class="dash-grid">
-    ${e.drops.length ? `<section class="dash-sec"><h2>📉 Quedas reais contra o habitual</h2>
+    ${e.drops.length ? `<section class="dash-sec"><h2>📉 Quedas reais contra o habitual</h2><p class="small muted">Só nova mínima histórica ou pelo menos 10% abaixo da mediana do próprio mercado, com 3 ou mais registros anteriores.</p>
     <div class="card">${e.drops.map((r) => rowHTML(r,
       `<span style="color:var(--green)">−${r.vsMedianPct.toFixed(0)}% vs mediana</span>`)).join('')}
       <p class="small muted">Toque num produto para ver a evolução completa do preço.</p></div></section>` : ''}
     ${e.recurring.length ? `<section class="dash-sec"><h2>🔁 Promoção que vive se repetindo</h2>
     <div class="card">${e.recurring.map((r) => rowHTML(r,
-      `<span style="color:var(--orange,#ff7a1a)">−${r.announced.toFixed(0)}% anunciado · ${(r.recurrence * 100).toFixed(0)}% das vezes neste preço</span>`)).join('')}
+      `<span style="color:var(--orange,#ff7a1a)">−${r.announced.toFixed(0)}% anunciado · preço dentro de ±5% do atual em ${Math.round(r.recurrence * r.prior)} de ${pl(r.prior,'registro anterior','registros anteriores')}</span>`)).join('')}
       <p class="small muted">Não é acusação: é o histórico mostrando que o preço atual é o habitual daquele mercado, mesmo com desconto no folheto. Compare pelo preço, não pelo percentual.</p></div></section>` : ''}
   </div></section>`
 }
@@ -2037,7 +2112,7 @@ function vInicioVisitante() {
   const avgPct = comp.length ? comp.reduce((a, g) => a + g.savingPct, 0) / comp.length : 0
   return `
   <h1>Dashboard</h1>
-  <p class="muted">PriceLens.AI · onde está mais barato em ${esc(regionLabel())} hoje — ${valid.length} oferta(s) vigente(s) em ${regionMarkets().length} mercado(s)${comp.length ? `, economia média de ${avgPct.toFixed(0)}% nos produtos comparados` : ''}.</p>
+  <p class="muted">PriceLens.AI · onde está mais barato em ${esc(regionLabel())} hoje — ${pl(valid.length,'oferta vigente','ofertas vigentes')} em ${pl(regionMarkets().length,'mercado','mercados')}${comp.length ? `, diferença média de ${avgPct.toFixed(0)}% do 1º para o 2º menor preço nos ${pl(comp.length,'produto comparado','produtos comparados')}` : ''}.</p>
   ${regionSelectorHTML('dash-region')}
   ${!regionHasMarkets() ? regionEmptyHTML() : `
   ${visitorGateHTML()}
@@ -2045,15 +2120,15 @@ function vInicioVisitante() {
   <div class="grid kpis">
     <div class="card hot kpi"><span class="lbl">Ofertas vigentes agora</span>
       <span class="num">${valid.length}</span>
-      <span class="lbl">em ${regionMarkets().length} mercado(s) da cidade</span></div>
-    <div class="card kpi"><span class="lbl">Maior economia</span>
+      <span class="lbl">em ${pl(regionMarkets().length,'mercado','mercados')} da cidade</span></div>
+    <div class="card kpi"><span class="lbl">Maior diferença vs 2º preço</span>
       <span class="num">${comp.length ? comp[0].savingPct.toFixed(0) + '%' : '—'}</span>
-      <span class="lbl">${comp.length ? `${esc(comp[0].product)} ${comp[0].qty}${esc(comp[0].unit)} no ${esc(marketName(comp[0].best.marketId))}` : 'sem comparação ainda'}</span></div>
+      <span class="lbl">${comp.length ? `${esc(comp[0].product)} ${comp[0].qty}${esc(comp[0].unit)}: ${money(comp[0].best.price)} no ${esc(marketName(comp[0].best.marketId))} contra ${money(comp[0].rival.price)} no ${esc(marketName(comp[0].rival.marketId))}` : 'sem comparação ainda'}</span></div>
     <div class="card kpi"><span class="lbl">Economia potencial</span>
       <span class="num">${comp.length ? money(potentialSaving()) : '—'}</span>
-      <span class="lbl">comprando cada produto no mercado mais barato</span></div>
+      <span class="lbl">soma da diferença para o 2º menor preço, 1 unidade de cada produto comparado no mercado mais barato</span></div>
   </div>
-  <section class="dash-sec"><h2>Principais ofertas de hoje</h2>
+  <section class="dash-sec"><h2>Principais ofertas de hoje</h2><p class="small muted">Ordenadas pela maior vantagem percentual de cada oferta: diferença para o 2º menor preço entre mercados ou queda contra a mediana histórica, o que for maior. O critério de cada uma está no card.</p>
   ${aiDisclaimerHTML()}
   ${featured.length ? `<div class="offergrid">${featured.map((o) => offerCard(o, gmap)).join('')}</div>`
     : emptyBox('Nenhuma oferta vigente ainda', 'Assim que um folheto for cadastrado, as ofertas aparecem aqui com recorte e preço.', 'Criar conta grátis', 'conta')}
@@ -2062,7 +2137,7 @@ function vInicioVisitante() {
     <div class="card visitor-locked">
       <ul>
         <li>🏆 Ranking completo de economia entre os mercados</li>
-        <li>🦉 Histórico de preços e o veredito da Olívia (oferta de verdade ou de fachada?)</li>
+        <li>🦉 Histórico completo de preços de todos os produtos desde jan/2026, com varredura diária, e o veredito da Olívia (oferta de verdade ou de fachada?)</li>
         <li>🗞️ Folhetos completos, página por página, com zoom no recorte</li>
         <li>🛒 Lista de compras e desejos com aviso quando o preço cair</li>
         <li>📲 Aplicativo instalável e notificações no celular</li>
@@ -2071,26 +2146,26 @@ function vInicioVisitante() {
     </div>
   </section>
   `}
-  <footer>PriceLens.AI · preços dos mercados de ${esc(regionLabel())}, MG — confira sempre a validade da oferta.</footer>`
+  <footer>PriceLens.AI · preços dos mercados de ${esc(regionLabel())}, MG — confira sempre a validade da oferta. Histórico completo no site: preços de todos os produtos desde jan/2026, com varredura diária, economia de verdade pro bolso de São Gotardo.</footer>`
 }
 function insights() {
   const out = []
   const comp = comparedGroups()
   if (comp.length) {
-    const top = comp[0]
-    out.push(`Maior economia agora: <b>${esc(top.product)} ${top.qty}${esc(top.unit)}</b> — ${money(top.saving)} (${top.savingPct.toFixed(0)}%) comprando no ${esc(marketName(top.best.marketId))} em vez do ${esc(marketName(top.worst.marketId))}.`)
-    out.push(`Somando a melhor escolha em ${comp.length} produto(s) comparado(s), a economia potencial é de <b>${money(potentialSaving())}</b> por compra.`)
+    const top = [...comp].sort((a, b) => b.saving - a.saving)[0]
+    out.push(`Maior economia em reais por embalagem agora: <b>${esc(top.product)} ${top.qty}${esc(top.unit)}</b> — ${money(top.best.price)} no ${esc(marketName(top.best.marketId))} (${esc(validityLabel(top.best))}) contra o 2º menor preço, ${money(top.rival.price)} no ${esc(marketName(top.rival.marketId))} (${esc(validityLabel(top.rival))}): ${money(top.saving)} a menos (${top.savingPct.toFixed(0)}% abaixo do 2º colocado), mesmo produto e quantidade.`)
+    out.push(`Somando a diferença do 1º para o 2º menor preço nos ${pl(comp.length,'produto comparado','produtos comparados')}, a economia somada é de <b>${money(potentialSaving())}</b> — premissa: comprar 1 unidade de cada produto comparado, sempre no mercado mais barato. Não é a economia de uma cesta específica; para a sua cesta, use a Lista.`)
   }
   const wins = marketWins()
   const leader = Object.entries(wins).sort((a, b) => b[1] - a[1])[0]
-  if (leader && leader[1] > 0) out.push(`O <b>${esc(marketName(leader[0]))}</b> é o mais barato em ${leader[1]} produto(s) comparado(s) — vale começar a lista por ele.`)
+  if (leader && leader[1] > 0) out.push(`O <b>${esc(marketName(leader[0]))}</b> é o mais barato em ${leader[1]} de ${pl(comp.length,'produto comparado','produtos comparados')} entre mercados — vale começar a lista por ele, conferindo item a item.`)
   const expiring = regionOffers().filter((o) => isValid(o) && o.validUntil && o.validUntil <= addDays(3))
-  if (expiring.length) out.push(`${expiring.length} oferta(s) vencem em até 3 dias. Aproveite enquanto estão vigentes.`)
+  if (expiring.length) out.push(`${pl(expiring.length,'oferta vence','ofertas vencem')} em até 3 dias. Aproveite enquanto estão vigentes.`)
   const intel = economicIntel()
-  if (intel.opportunities) out.push(`<b>${intel.opportunities} oportunidade(s) real(is)</b> contra o histórico do próprio mercado: nova mínima ou preço abaixo do habitual, com base de registros anteriores.`)
-  if (intel.counts['Promoção recorrente']) out.push(`<b>${intel.counts['Promoção recorrente']} promoção(ões) recorrente(s)</b>: desconto anunciado, mas o preço é o habitual daquele mercado na maioria dos registros. Compare pelo preço, não pelo percentual.`)
+  if (intel.opportunities) out.push(`<b>${pl(intel.opportunities,'oportunidade real','oportunidades reais')}</b> contra o histórico do próprio mercado: nova mínima ou preço abaixo do habitual, com base de registros anteriores.`)
+  if (intel.counts['Promoção recorrente']) out.push(`<b>${pl(intel.counts['Promoção recorrente'],'promoção recorrente','promoções recorrentes')}</b>: desconto anunciado, mas o preço é o habitual daquele mercado na maioria dos registros. Compare pelo preço, não pelo percentual.`)
   const expired = regionOffers().filter((o) => !isValid(o)).length
-  if (expired) out.push(`${expired} oferta(s) já venceram e saíram das contas do comparativo.`)
+  if (expired) out.push(`${pl(expired,'oferta já venceu','ofertas já venceram')} e ${expired === 1 ? 'saiu' : 'saíram'} das contas do comparativo (só oferta vigente entra na comparação).`)
   if (!out.length) out.push('Quando houver folhetos de pelo menos dois mercados, os insights de economia aparecem aqui, calculados só com os preços cadastrados — sem número inventado.')
   return out
 }
@@ -2114,10 +2189,12 @@ function insightsSummary() {
     cidade: `${regionLabel()}, MG`, data: todayISO(),
     ofertasVigentes: valid.length, mercados: regionMarkets().length,
     produtosComparados: comp.length, economiaPotencial: Number(potentialSaving().toFixed(2)),
+    criterioEconomia: 'diferença do 1º menor preço para o 2º menor preço de outro mercado, mesmo produto + quantidade entre ofertas vigentes; economiaPotencial soma essa diferença em todos os produtos comparados, premissa de 1 unidade de cada um no mercado mais barato',
     comparados: comp.slice(0, 30).map((g) => ({
       produto: `${g.product} ${g.qty}${g.unit}`, categoria: categoryOf(g.product),
       menorPreco: g.best.price, mercadoMenor: marketName(g.best.marketId),
-      maiorPreco: g.worst.price, mercadoMaior: marketName(g.worst.marketId),
+      segundoPreco: g.rival.price, mercadoSegundo: marketName(g.rival.marketId),
+      validadeSegundo: normalizeValidity(g.rival.validUntil, g.rival.createdAt) || null,
       economia: Number(g.saving.toFixed(2)), economiaPct: Number(g.savingPct.toFixed(1)),
       mercadosComparados: g.markets, validadeMenor: normalizeValidity(g.best.validUntil, g.best.createdAt) || null,
     })),
@@ -2129,8 +2206,10 @@ function insightsSummary() {
       return d && d <= addDays(7) }).sort((a, b) => a.price - b.price)).slice(0, 20).map((o) => ({
       produto: `${o.product} ${o.qty}${o.unit}`, mercado: marketName(o.marketId),
       preco: o.price, vence: normalizeValidity(o.validUntil, o.createdAt) })),
-    maisBaratas: dedupeOffers([...valid].sort((a, b) => a.price - b.price)).slice(0, 15).map((o) => ({
-      produto: `${o.product} ${o.qty}${o.unit}`, mercado: marketName(o.marketId), preco: o.price })),
+    maioresEconomias: [...comp].sort((a, b) => b.saving - a.saving).slice(0, 15).map((g) => ({
+      produto: `${g.product} ${g.qty}${g.unit}`, menorPreco: g.best.price, mercadoMenor: marketName(g.best.marketId),
+      segundoPreco: g.rival.price, mercadoSegundo: marketName(g.rival.marketId),
+      economia: Number(g.saving.toFixed(2)), economiaPct: Number(g.savingPct.toFixed(1)) })),
     inteligenciaEconomica: (() => { const e = economicIntel(); return {
       registrosHistoricos: e.records, produtosAcompanhados: e.tracked,
       classificacao: e.counts,
@@ -2199,11 +2278,13 @@ function vInicio() {
   const maxSave = Math.max(1, ...comp.map((g) => g.saving))
   const byCat = {}
   valid.forEach((o) => { const c = categoryOf(o.product); byCat[c] = (byCat[c] || 0) + 1 })
-  const expiringAll = valid.filter((o) => o.validUntil && o.validUntil <= addDays(7))
-    .sort((a, b) => a.validUntil.localeCompare(b.validUntil) || a.price - b.price)
-  const expiring = dedupeOffers(expiringAll).slice(0, 6)
+  const expiringAll = dedupeOffers(valid.filter((o) => { const v = validityOf(o); return v && v <= addDays(6) })
+    .sort((a, b) => validityOf(a).localeCompare(validityOf(b)) || a.price - b.price))
+  const expiring = expiringAll.slice(0, 6)
   const expiringCount = expiringAll.length
   const leader = Object.entries(wins).sort((a, b) => b[1] - a[1])[0]
+  const leaderTies = leader && leader[1] > 0
+    ? Object.entries(wins).filter(([id, n]) => n === leader[1] && id !== leader[0]) : []
   const catSaving = {}
   comp.forEach((g) => { const c = categoryOf(g.product); catSaving[c] = (catSaving[c] || 0) + g.saving })
   const gmap = new Map(groups(true).map((g) => [groupKey(g.best), g]))
@@ -2216,36 +2297,36 @@ function vInicio() {
   const avgPct = comp.length ? comp.reduce((a, g) => a + g.savingPct, 0) / comp.length : 0
   return `
   <h1>Dashboard</h1>
-  <p class="muted">PriceLens.AI · mesmo produto, mesma quantidade, qualquer marca: onde está mais barato em ${esc(regionLabel())} hoje — ${valid.length} oferta(s) vigente(s) em ${regionMarkets().length} mercado(s)${comp.length ? `, economia média de ${avgPct.toFixed(0)}% nos produtos comparados` : ''}.</p>
+  <p class="muted">PriceLens.AI · mesmo produto, mesma quantidade, qualquer marca: onde está mais barato em ${esc(regionLabel())} hoje — ${pl(valid.length,'oferta vigente','ofertas vigentes')} em ${pl(regionMarkets().length,'mercado','mercados')}${comp.length ? `, diferença média de ${avgPct.toFixed(0)}% do 1º para o 2º menor preço nos ${pl(comp.length,'produto comparado','produtos comparados')}` : ''}.</p>
   ${regionSelectorHTML('dash-region')}
   ${!regionHasMarkets() ? regionEmptyHTML() : `
   ${betaCardHTML()}
-  ${isAdmin() && suggestionsState.newCount > 0 ? `<div class="notice">💡 <b>${suggestionsState.newCount} sugestão(ões) nova(s)</b> da comunidade aguardando leitura.
+  ${isAdmin() && suggestionsState.newCount > 0 ? `<div class="notice">💡 <b>${pl(suggestionsState.newCount,'sugestão nova','sugestões novas')}</b> da comunidade aguardando leitura.
     <button class="linkbtn" data-go="conta">Ver no painel ›</button></div>` : ''}
-  ${isAdmin() && reportsState.newCount > 0 ? `<div class="notice">⚠ <b>${reportsState.newCount} oferta(s) reportada(s)</b> como divergente(s) aguardando revisão.
+  ${isAdmin() && reportsState.newCount > 0 ? `<div class="notice">⚠ <b>${pl(reportsState.newCount,'oferta reportada','ofertas reportadas')}</b> como divergentes aguardando revisão.
     <button class="linkbtn" data-go="conta">Revisar no painel ›</button></div>` : ''}
-  ${isAdmin() && queueState.newCount > 0 ? `<div class="notice">🗞️ <b>${queueState.newCount} folheto(s) novo(s)</b> da vigia automática aguardando sua revisão — nada subiu para o site ainda.
+  ${isAdmin() && queueState.newCount > 0 ? `<div class="notice">🗞️ <b>${pl(queueState.newCount,'folheto novo','folhetos novos')}</b> da vigia automática aguardando sua revisão — nada subiu para o site ainda.
     <button class="linkbtn" data-go="novo">Revisar folhetos ›</button></div>` : ''}
   <div class="grid kpis">
     <button class="card hot kpi" data-kpi="melhores"><span class="lbl">Economia potencial</span>
       <span class="num">${comp.length ? money(potentialSaving()) : '—'}</span>
-      <span class="lbl">${comp.length} produto(s) comparado(s) entre mercados</span>
+      <span class="lbl">soma vs 2º menor preço nos ${pl(comp.length,'produto comparado','produtos comparados')}, 1 unidade de cada no mais barato</span>
       <span class="kpi-link">Ver o comparativo ›</span></button>
-    <button class="card kpi" data-kpi="melhor-mercado"><span class="lbl">Melhor mercado agora</span>
+    <button class="card kpi" data-kpi="melhor-mercado"><span class="lbl">Mais vitórias no comparativo</span>
       <span class="num small-num">${leader ? esc(marketName(leader[0])) : '—'}</span>
-      <span class="lbl">${leader ? `mais barato em ${leader[1]} produto(s)` : 'sem comparação ainda'}</span>
+      <span class="lbl">${leader && leader[1] > 0 ? `mais barato em ${leader[1]} de ${pl(comp.length,'produto comparado','produtos comparados')}${leaderTies.length ? ` (empate com ${leaderTies.map(([id]) => esc(marketName(id))).join(', ')})` : ''} — não é a cesta mais barata, confira a Lista` : 'sem comparação ainda'}</span>
       <span class="kpi-link">Ver mercados ›</span></button>
-    <button class="card kpi" data-kpi="maior-economia"><span class="lbl">Maior economia</span>
+    <button class="card kpi" data-kpi="maior-economia"><span class="lbl">Maior diferença vs 2º preço</span>
       <span class="num">${comp.length ? comp[0].savingPct.toFixed(0) + '%' : '—'}</span>
-      <span class="lbl">${comp.length ? `${esc(comp[0].product)} ${comp[0].qty}${esc(comp[0].unit)} no ${esc(marketName(comp[0].best.marketId))}` : 'nenhum produto comparado'}</span>
+      <span class="lbl">${comp.length ? `${esc(comp[0].product)} ${comp[0].qty}${esc(comp[0].unit)}: ${money(comp[0].best.price)} no ${esc(marketName(comp[0].best.marketId))} contra ${money(comp[0].rival.price)} no ${esc(marketName(comp[0].rival.marketId))}` : 'nenhum produto comparado'}</span>
       <span class="kpi-link">Ver o ranking ›</span></button>
     <button class="card kpi" data-kpi="vencendo"><span class="lbl">Vencendo em 7 dias</span>
       <span class="num">${expiringCount}</span>
-      <span class="lbl">oferta(s) para aproveitar já</span>
+      <span class="lbl">ofertas para aproveitar já</span>
       <span class="kpi-link">Ver ofertas ›</span></button>
     <button class="card kpi" data-kpi="ofertas"><span class="lbl">Ofertas vigentes</span>
       <span class="num">${valid.length}</span>
-      <span class="lbl">em ${regionMarkets().length} mercado(s)</span>
+      <span class="lbl">em ${pl(regionMarkets().length,'mercado','mercados')}</span>
       <span class="kpi-link">Ver ofertas ›</span></button>
     <button class="card kpi" data-kpi="folhetos"><span class="lbl">Folhetos guardados</span>
       <span class="num">${regionFlyers().length}</span>
@@ -2263,7 +2344,7 @@ function vInicio() {
     ${aiInsightsHTML()}</section>
   </div>
 
-  <section class="dash-sec"><h2>Ofertas em destaque agora</h2>
+  <section class="dash-sec"><h2>Ofertas em destaque agora</h2><p class="small muted">Ordenadas pela maior vantagem percentual de cada oferta: diferença para o 2º menor preço entre mercados ou queda contra a mediana histórica, o que for maior.</p>
   ${aiDisclaimerHTML()}
   ${featured.length ? `<div class="offergrid">${featured.map((o) => offerCard(o, gmap)).join('')}</div>
     <div class="row" style="margin-top:12px"><button class="btn ghost narrow" data-go="ofertas">Ver todas as ${valid.length} ofertas vigentes ›</button>
@@ -2277,22 +2358,22 @@ function vInicio() {
   ${economicIntelHTML()}
 
   <div class="dash-grid">
-  ${(() => { const deals = dedupeOffers(valid.filter((o) => discountPct(o) >= 1 || realDiscountPct(o) >= 5)
+  ${(() => { const deals = dedupeOffers(valid.filter((o) => { const d = discountSource(o); return d.kind === 'historico' && d.pct >= 5 })
       .sort((a, b) => realDiscountPct(b) - realDiscountPct(a) || a.price - b.price)).slice(0, 8)
-    return deals.length ? `<section class="dash-sec"><h2>Maiores descontos reais</h2>
+    return deals.length ? `<section class="dash-sec"><h2>Maiores quedas comprovadas vs histórico</h2><p class="small muted">Só entra quem está pelo menos 5% abaixo da mediana histórica do produto + quantidade (mínimo de 3 registros anteriores). Desconto apenas anunciado no folheto não entra aqui.</p>
     <div class="card">${deals.map((o) => { const v = priceVerdict(o); return `
       <button class="dash-row" data-history="${o.id}"><div class="row">
         <span><b>${esc(o.product)}</b> ${o.qty}${esc(o.unit)} <span class="muted small">${esc(marketName(o.marketId))}</span><br>
         <span class="small">${oldPriceHTML(o)}<b class="price" style="font-size:1rem">${money(o.price)}</b>
         ${discountBadge(o)} ${verdictBadge(o)} ${flagBadges(o)}</span></span>
-        <span class="narrow" style="color:var(--green);font-weight:800">−${realDiscountPct(o).toFixed(0)}%${v.count >= 3 ? ' vs histórico' : ' anunciado'}</span>
+        <span class="narrow" style="color:var(--green);font-weight:800">−${realDiscountPct(o).toFixed(0)}% vs mediana de ${money(v.median)} (${pl(v.count,'registro','registros')})</span>
       </div></button>` }).join('')}
       <p class="small muted">Toque num produto para ver o gráfico do histórico e conferir se a oferta é de verdade.</p></div></section>` : '' })()}
 
-  <section class="dash-sec"><h2>Maiores economias por produto</h2>
-  ${comp.length ? `<div class="card">${comp.slice(0, 8).map((g) => `
+  <section class="dash-sec"><h2>Maiores economias por produto</h2><p class="small muted">Diferença do 1º para o 2º menor preço, mesmo produto + quantidade entre ofertas vigentes.</p>
+  ${comp.length ? `<div class="card">${[...comp].sort((a, b) => b.saving - a.saving).slice(0, 8).map((g) => `
     <button class="dash-row" data-kpi="melhores"><div class="row"><span><b>${esc(g.product)}</b> ${g.qty}${esc(g.unit)}
-      <span class="muted small">melhor: ${esc(marketName(g.best.marketId))} ${money(g.best.price)}</span></span>
+      <span class="muted small">1º: ${esc(marketName(g.best.marketId))} ${money(g.best.price)} · 2º: ${esc(marketName(g.rival.marketId))} ${money(g.rival.price)}</span></span>
       <span class="narrow" style="color:var(--green);font-weight:800">−${money(g.saving)} (${g.savingPct.toFixed(0)}%)</span></div>
     <div class="barwrap"><div class="bar" style="width:${Math.max(4, (g.saving / maxSave) * 100)}%"></div></div></button>`).join('')}</div>`
   : emptyBox('Nenhum produto comparado ainda', 'Quando o mesmo produto, na mesma quantidade, existir em dois mercados, a economia aparece aqui.', 'Cadastrar ofertas', 'novo', 'anim:olivia-balanca-precos')}
@@ -2300,16 +2381,16 @@ function vInicio() {
   </section>
   <section class="dash-sec"><h2>Placar dos mercados</h2>
   ${regionMarkets().length ? `<div class="card"><table class="resp-table">
-    <tr><th>Mercado</th><th>Ofertas vigentes</th><th>Mais barato em</th><th>Folhetos</th></tr>
+    <tr><th>Mercado</th><th>Ofertas vigentes</th><th>Mais barato em (de ${comp.length} comparados)</th><th>Folhetos</th></tr>
     ${regionMarkets().map((m) => `<tr><td class="wide" data-label="Mercado"><b>${esc(m.name)}</b></td>
       <td data-label="Ofertas vigentes">${valid.filter((o) => o.marketId === m.id).length}</td>
-      <td data-label="Mais barato em">${wins[m.id] || 0} produto(s)</td>
+      <td data-label="Mais barato em">${pl(wins[m.id] || 0,'produto','produtos')}</td>
       <td data-label="Folhetos">${S.flyers.filter((f) => f.marketId === m.id).length}</td></tr>`).join('')}
     </table></div>`
   : emptyBox('Nenhum mercado cadastrado', 'Envie o folheto de um mercado que eu leio nome e endereço dele, ou cadastre na mão.', 'Enviar folheto', 'novo')}
 
   </section>
-  ${expiring.length ? `<section class="dash-sec"><h2>Vencendo em breve</h2><div class="card"><table class="resp-table">
+  ${expiring.length ? `<section class="dash-sec"><h2>Vencendo em breve</h2><p class="small muted">Mostrando ${expiring.length} de ${pl(expiringCount,'oferta','ofertas')} que vencem hoje ou nos próximos 6 dias, deduplicadas por produto + mercado, da validade mais próxima para a mais distante.</p><div class="card"><table class="resp-table">
     <tr><th>Produto</th><th>Mercado</th><th>Preço</th><th>Vence</th></tr>
     ${expiring.map((o) => `<tr><td class="wide" data-label="Produto">${esc(o.product)} ${o.qty}${esc(o.unit)} ${flagBadges(o)}</td><td data-label="Mercado">${esc(marketName(o.marketId))}</td>
       <td data-label="Preço">${money(o.price)}</td><td data-label="Vence"><span class="badge warn">${fmtDate(o.validUntil)}</span></td></tr>`).join('')}
@@ -2319,16 +2400,16 @@ function vInicio() {
   <div class="card">${Object.entries(catSaving).sort((a, b) => b[1] - a[1]).map(([c, v]) => `
     <button class="cat-row" data-kpi-cat="${esc(c)}"><span>${esc(c)}</span><span class="narrow" style="color:var(--green);font-weight:800">−${money(v)}</span></button>
     <div class="barwrap"><div class="bar" style="width:${(v / Math.max(...Object.values(catSaving))) * 100}%"></div></div>`).join('')}
-    <p class="small muted">Toque numa categoria para ver as melhores ofertas dela.</p></div></section>` : ''}
+    <p class="small muted">Soma da diferença do 1º para o 2º menor preço dos produtos comparados de cada categoria, 1 unidade de cada um no mercado mais barato. Toque numa categoria para ver as melhores ofertas dela.</p></div></section>` : ''}
 
   ${Object.keys(byCat).length ? `<section class="dash-sec"><h2>Ofertas vigentes por categoria</h2>
   <div class="card">${Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([c, n]) => `
-    <div class="row" style="margin:7px 0"><span>${esc(c)}</span><span class="narrow muted">${n} oferta(s)</span></div>
+    <div class="row" style="margin:7px 0"><span>${esc(c)}</span><span class="narrow muted">${pl(n,'oferta','ofertas')} (${valid.length ? (n / valid.length * 100).toFixed(0) : 0}% das vigentes)</span></div>
     <div class="barwrap"><div class="bar" style="width:${(n / valid.length) * 100}%"></div></div>`).join('')}</div></section>` : ''}
   </div>
 
   `}
-  <footer>PriceLens.AI · preços dos mercados de ${esc(regionLabel())}, MG — confira sempre a validade da oferta.<br>
+  <footer>PriceLens.AI · preços dos mercados de ${esc(regionLabel())}, MG — confira sempre a validade da oferta. Histórico completo no site: preços de todos os produtos desde jan/2026, com varredura diária, economia de verdade pro bolso de São Gotardo.<br>
   ${isAdmin() ? '<button class="linkbtn" id="clear-all">Limpar todos os dados</button>' : ''}</footer>`
 }
 
@@ -2368,13 +2449,14 @@ function vMelhores() {
   <div class="grid cards best-kpis">
     <div class="card hot"><div class="lbl">Economia potencial somada</div>
       <div class="num">${compared.length ? money(potentialSaving()) : '—'}</div>
-      <div class="lbl">comprando cada produto no mercado mais barato</div></div>
-    ${stat('Produtos comparados', compared.length, `de ${allGroups.length} produto(s) vigente(s)`)}
-    ${stat('Economia média', compared.length ? avgPct.toFixed(0) + '%' : '—', 'diferença média entre maior e menor preço')}
-    ${stat('Maior economia', compared.length ? money(compared[0].saving) : '—',
-      compared.length ? `${esc(compared[0].product)} ${compared[0].qty}${esc(compared[0].unit)} (${compared[0].savingPct.toFixed(0)}%)` : 'aguardando 2 mercados')}
-    ${stat('⏰ Vencendo em 48h', compared.length ? exp48 : '—',
-      'produto(s) comparado(s) com a melhor oferta vencendo hoje/amanhã — decidir já')}
+      <div class="lbl">soma da diferença do 1º para o 2º menor preço, 1 unidade de cada produto comparado no mercado mais barato</div></div>
+    ${stat('Produtos comparados', compared.length, `de ${pl(allGroups.length,'produto + quantidade vigente','produtos + quantidades vigentes')} sem condição/alerta`)}
+    ${stat('Diferença média vs 2º preço', compared.length ? avgPct.toFixed(0) + '%' : '—', `média da diferença do 1º para o 2º menor preço nos ${pl(compared.length,'produto comparado','produtos comparados')}`)}
+    ${(() => { const t = [...compared].sort((a, b) => b.saving - a.saving)[0]
+      return stat('Maior economia vs 2º preço', t ? money(t.saving) : '—',
+        t ? `${esc(t.product)} ${t.qty}${esc(t.unit)}: ${money(t.best.price)} no ${esc(marketName(t.best.marketId))} contra ${money(t.rival.price)} no ${esc(marketName(t.rival.marketId))} (${t.savingPct.toFixed(0)}%)` : 'aguardando 2 mercados') })()}
+    ${stat('⏰ Melhor preço vencendo já', compared.length ? exp48 : '—',
+      `produtos comparados cuja melhor oferta vence até ${fmtDate(addDays(2))} — decidir já`)}
   </div>
   ${!compared.length && allGroups.length ? `<div class="notice">Por enquanto há ofertas de um mercado só, então ainda não dá para comparar entre mercados. Abaixo está o melhor preço atual de cada produto; cadastre o folheto de outro mercado que o ranking de economia liga sozinho.</div>` : ''}
   <label>Buscar produto ou marca</label>
@@ -2389,7 +2471,7 @@ function vMelhores() {
       <option value="valor" ${ui.bestSort === 'valor' ? 'selected' : ''}>Maior economia R$</option>
       <option value="preco" ${ui.bestSort === 'preco' ? 'selected' : ''}>Menor preço</option>
       <option value="mercados" ${ui.bestSort === 'mercados' ? 'selected' : ''}>Mais mercados comparados</option>
-      <option value="desconto" ${ui.bestSort === 'desconto' ? 'selected' : ''}>Maior desconto (histórico)</option>
+      <option value="desconto" ${ui.bestSort === 'desconto' ? 'selected' : ''}>Maior queda vs mediana histórica</option>
       <option value="vencendo" ${ui.bestSort === 'vencendo' ? 'selected' : ''}>Vencendo primeiro</option></select></div>
     <div><label>Quantidade (Top)</label><select id="best-count">
       ${[[0,'Todos'],[5,'Top 5'],[10,'Top 10'],[15,'Top 15'],[20,'Top 20']].map(([v,l]) =>
@@ -2400,18 +2482,18 @@ function vMelhores() {
     <div class="card" style="margin-bottom:12px">
       <div class="row"><span><span class="badge info">#${gi + 1}</span> <b>${esc(g.product)}</b> ${g.qty}${esc(g.unit)}
         <span class="badge info">${esc(categoryOf(g.product))}</span>
-        <span class="badge warn">${g.markets} mercado(s)</span></span>
+        <span class="badge warn">${pl(g.markets,'mercado','mercados')}</span></span>
         <span class="narrow">${discountBadge(g.best)} ${verdictBadge(g.best)}
-        ${g.markets >= 2 ? `<span class="badge ok">−${g.savingPct.toFixed(0)}% · economize ${money(g.saving)}</span>` : ''}
+        ${g.markets >= 2 ? `<span class="badge ok">−${g.savingPct.toFixed(0)}% vs 2º preço · economize ${money(g.saving)}</span>` : ''}
         <button class="chip" data-history="${g.best.id}">Histórico</button></span></div>
       <div class="best-stats">
         <div><span class="lbl">Menor preço</span><span>${oldPriceHTML(g.best)}<b class="price">${money(g.best.price)}</b></span>
           <span class="small muted">${esc(marketName(g.best.marketId))}${g.best.brand ? ' · ' + esc(g.best.brand) : ''}</span></div>
-        <div><span class="lbl">Maior preço</span><b>${money(g.worst.price)}</b>
-          <span class="small muted">${esc(marketName(g.worst.marketId))}${g.worst.brand ? ' · ' + esc(g.worst.brand) : ''}</span></div>
-        <div><span class="lbl">Economia</span><b style="color:var(--green)">${g.markets >= 2 ? money(g.saving) + ' (' + g.savingPct.toFixed(0) + '%)' : '—'}</b>
-          <span class="small muted">por embalagem</span></div>
-        <div><span class="lbl">Preço por ${esc(g.unit)}</span><b>${money(unitPrice(g.best))}${unitLabel(g.best)}</b>
+        <div><span class="lbl">2º menor preço</span><b>${g.markets >= 2 ? money(g.rival.price) : '—'}</b>
+          <span class="small muted">${g.markets >= 2 ? `${esc(marketName(g.rival.marketId))}${g.rival.brand ? ' · ' + esc(g.rival.brand) : ''} · ${esc(validityLabel(g.rival))}` : 'sem segundo mercado'}</span></div>
+        <div><span class="lbl">Economia vs 2º preço</span><b style="color:var(--green)">${g.markets >= 2 ? money(g.saving) + ' (' + g.savingPct.toFixed(0) + '%)' : '—'}</b>
+          <span class="small muted">por embalagem, 1º contra 2º colocado</span></div>
+        <div><span class="lbl">Preço por ${g.unit === 'g' ? 'kg' : g.unit === 'ml' ? 'L' : esc(g.unit)}</span><b>${unitPriceLabel(g.best)}</b>
           <span class="small muted">no menor preço</span></div>
         <div><span class="lbl">Validade</span><b>${fmtDate(normalizeValidity(g.best.validUntil, g.best.createdAt))}</b>
           <span class="small muted">da melhor oferta</span></div>
@@ -2420,10 +2502,10 @@ function vMelhores() {
         <img class="crop" loading="lazy" decoding="async" src="${g.best.crop}" alt="Recorte do folheto"></button>` : ''}
       <table class="resp-table" style="margin-top:8px"><tr><th>Mercado</th><th>Marca</th><th>Preço</th><th>Desconto</th><th>Por ${esc(g.unit)}</th><th>Dif. p/ menor</th><th>Validade</th><th></th></tr>
       ${g.offers.map((o, i) => `<tr>
-        <td class="wide" data-label="Mercado"><b>${esc(marketName(o.marketId))}</b>${i === 0 ? ' <span class="badge ok">menor</span>' : ''}</td><td data-label="Marca">${esc(o.brand || '—')}</td>
+        <td class="wide" data-label="Mercado"><b>${esc(marketName(o.marketId))}</b>${o.id === g.best.id ? ' <span class="badge ok">1º · menor</span>' : o.id === g.rival.id && g.markets >= 2 ? ' <span class="badge warn">2º menor</span>' : ''}</td><td data-label="Marca">${esc(o.brand || '—')}</td>
         <td data-label="Preço" class="${i === 0 ? 'price' : ''}" style="${i === 0 ? 'font-size:1.1rem' : ''}">${oldPriceHTML(o)}${money(o.price)}</td>
-        <td data-label="Desconto">${discountPct(o) >= 1 ? `<span class="badge discount">−${discountPct(o).toFixed(0)}%</span>` : '—'} ${verdictBadge(o)}</td>
-        <td data-label="Por ${esc(g.unit)}">${money(unitPrice(o))}${unitLabel(o)}</td>
+        <td data-label="Desconto">${discountPct(o) >= 1 ? `<span class="badge discount">−${discountPct(o).toFixed(0)}% anunciado</span>` : '—'} ${verdictBadge(o)}</td>
+        <td data-label="Por ${esc(g.unit)}">${unitPriceLabel(o)}</td>
         <td data-label="Dif. p/ menor">${o.price > g.best.price ? '+' + money(o.price - g.best.price) : '—'}</td>
         <td data-label="Validade">${fmtDate(normalizeValidity(o.validUntil, o.createdAt))}</td>
         <td class="wide"><div class="table-actions"><button class="chip" data-add-list="${o.id}">+ Lista</button>
@@ -2441,7 +2523,7 @@ function vMelhores() {
 function offerCard(o, gmap) {
   const g = gmap.get(groupKey(o))
   const isBest = g && g.best.id === o.id
-  const saving = g && g.markets >= 2 && isBest ? g.worst.price - o.price : 0
+  const saving = g && g.markets >= 2 && isBest ? Math.max(0, g.rival.price - o.price) : 0
   const cheaper = g && g.markets >= 2 && !isBest && g.best.price < o.price ? g.best : null
   return `<div class="card offer-card">
     ${o.crop ? `<button class="preview" data-view-offer="${o.id}" title="Ver no folheto">
@@ -2449,7 +2531,7 @@ function offerCard(o, gmap) {
       : `<button class="preview empty-preview" data-view-offer="${o.id}"><span>Ver no folheto</span></button>`}
     <div style="margin-top:8px"><button class="linkbtn" style="padding:0;color:var(--text)" data-history="${o.id}" title="Ver histórico de preço"><b>${esc(o.product)}</b> ${o.qty}${esc(o.unit)}</button> ${o.brand ? `<span class="muted">· ${esc(o.brand)}</span>` : ''}</div>
     <div>${oldPriceHTML(o)}<span class="price ${isValid(o) ? '' : 'red'}">${money(o.price)}</span> ${discountBadge(o)}</div>
-    <div class="small muted">${isComparable(o) ? `${money(unitPrice(o))}${unitLabel(o)} · ` : ''}${esc(marketName(o.marketId))}</div>
+    <div class="small muted">${isComparable(o) ? `${unitPriceLabel(o)} · ` : ''}${esc(marketName(o.marketId))}</div>
     ${observationHTML(o)}
     ${g && g.markets >= 2 ? `<div class="compare-frame"><b>⚔️ Comparativo</b>${g.offers.map((x) => `
       <div class="compare-row ${x.id === g.best.id ? 'best' : ''}"><span>${x.id === g.best.id ? '🏆 ' : ''}${esc(marketName(x.marketId))}</span>
@@ -2457,7 +2539,7 @@ function offerCard(o, gmap) {
     <div class="small" style="margin:6px 0">
       ${isValid(o) ? '<span class="badge ok">vigente</span>' : '<span class="badge exp">vencida</span>'}
       ${o.validUntil ? `<span class="badge warn">até ${fmtDate(o.validUntil)}</span>` : ''}
-      ${saving > 0 ? `<span class="badge ok">menor preço · economize ${money(saving)} vs. o mais caro</span>` : ''}
+      ${saving > 0 ? `<span class="badge ok">menor preço · ${money(saving)} abaixo do 2º menor, ${money(g.rival.price)} no ${esc(marketName(g.rival.marketId))}</span>` : ''}
       ${cheaper ? `<span class="badge warn">há mais barato: ${money(cheaper.price)} no ${esc(marketName(cheaper.marketId))}</span>` : ''}
       ${verdictBadge(o)}
       <span class="badge info">${esc(categoryOf(o.product))}</span></div>
@@ -2475,7 +2557,7 @@ function vOfertas() {
   if (ui.offersMarket) list = list.filter((o) => o.marketId === ui.offersMarket)
   if (ui.onlyDiscount) list = list.filter((o) => discountPct(o) >= 1)
   if (ui.offersQ) list = list.filter((o) => norm(o.product + ' ' + (o.brand || '')).includes(norm(ui.offersQ)))
-  const savingOf = (o) => { const g = gmap.get(groupKey(o)); return g && g.markets >= 2 && g.best.id === o.id ? g.worst.price - o.price : 0 }
+  const savingOf = (o) => { const g = gmap.get(groupKey(o)); return g && g.markets >= 2 && g.best.id === o.id ? Math.max(0, g.rival.price - o.price) : 0 }
   if (ui.offersSort === 'economia') list.sort((a, b) => savingOf(b) - savingOf(a))
   if (ui.offersSort === 'preco') list.sort((a, b) => a.price - b.price)
   if (ui.offersSort === 'nome') list.sort((a, b) => a.product.localeCompare(b.product))
@@ -2491,19 +2573,19 @@ function vOfertas() {
   <p class="muted">Todas as ofertas cadastradas em ${esc(regionLabel())}, com o recorte do folheto, o preço por unidade e a economia de cada uma.</p>
   ${isAdmin() && allOffers.some((o) => o.flyerId && !o.crop) ? `<div class="pair-grid">
     <div class="card" style="border-color:var(--orange)">
-      <h3 style="margin-top:0">✂️ ${allOffers.filter((o) => o.flyerId && !o.crop).length} oferta(s) sem recorte de imagem</h3>
+      <h3 style="margin-top:0">✂️ ${pl(allOffers.filter((o) => o.flyerId && !o.crop).length,'oferta','ofertas')} sem recorte de imagem</h3>
       <p class="small muted">São ofertas já no site cuja foto recortada do produto não foi gerada (ex.: folheto que veio da vigia). Dá para reprocessar a partir das páginas guardadas, sem reler o folheto.</p>
       <button class="btn" data-go="folhetos" style="min-height:48px">Ir para Folhetos e reprocessar recortes ›</button>
     </div>
     ${aiDisclaimerHTML()}
   </div>` : aiDisclaimerHTML()}
   <div class="grid cards offers-kpis">
-    ${stat('Ofertas no total', allOffers.length, `em ${regionMarkets().length} mercado(s) de ${regionLabel()}`, 'todas')}
-    ${stat('Vigentes', valid.length, 'entrando no comparativo e na lista agora', 'vigentes')}
+    ${stat('Ofertas no total', allOffers.length, `em ${pl(new Set(allOffers.map((o) => o.marketId)).size,'mercado','mercados')} com oferta cadastrada, de ${pl(regionMarkets().length,'mercado','mercados')} de ${regionLabel()}`, 'todas')}
+    ${stat('Vigentes', valid.length, 'dentro da validade hoje; com condição/alerta ficam fora do comparativo', 'vigentes')}
     ${stat('Vencidas', expired.length, 'fora das contas até atualizar o folheto', 'vencidas')}
-    ${stat('Produtos na grade', gmap.size, 'produto + quantidade, independente da marca', 'grade')}
+    ${stat('Produtos na grade', gmap.size, 'produto + quantidade vigente sem condição/alerta, independente da marca', 'grade')}
     ${(() => { const in48 = valid.filter((o) => { const v = normalizeValidity(o.validUntil, o.createdAt); return v && v <= new Date(Date.parse(todayISO() + 'T12:00:00Z') + 2 * 864e5).toISOString().slice(0, 10) }).length
-      return stat('Vencendo em 48h', in48, in48 ? 'aproveite ou renove o folheto' : 'nenhuma oferta vigente vencendo', 'validade') })()}
+      return stat('Vencendo já', in48, in48 ? `ofertas vigentes vencendo até ${fmtDate(addDays(2))}` : 'nenhuma oferta vigente vencendo até ' + fmtDate(addDays(2)), 'validade') })()}
   </div>
   <label>Buscar produto ou marca</label>
   <input id="offers-q" placeholder="Ex.: leite, arroz..." value="${esc(ui.offersQ)}">
@@ -2511,11 +2593,11 @@ function vOfertas() {
     <option value="">Todos os mercados</option>
     ${regionMarkets().map((m) => `<option value="${m.id}" ${ui.offersMarket === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
     <div><label>Ordenar</label><select id="offers-sort">
-      ${[['economia', 'Maior economia'], ['desconto', 'Maior desconto'], ['preco', 'Menor preço'], ['nome', 'Nome'], ['validade', 'Validade']].map(([v, l]) =>
+      ${[['economia', 'Maior economia vs 2º preço'], ['desconto', 'Maior queda vs mediana histórica'], ['preco', 'Menor preço'], ['nome', 'Nome'], ['validade', 'Validade']].map(([v, l]) =>
         `<option value="${v}" ${ui.offersSort === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
   <div class="row" style="margin-top:12px">
     <label class="check narrow" style="margin:0"><input type="checkbox" id="only-valid" ${ui.onlyValid ? 'checked' : ''}> Só vigentes</label>
-    <label class="check narrow" style="margin:0"><input type="checkbox" id="only-discount" ${ui.onlyDiscount ? 'checked' : ''}> Só com desconto</label>
+    <label class="check narrow" style="margin:0"><input type="checkbox" id="only-discount" ${ui.onlyDiscount ? 'checked' : ''}> Só com desconto anunciado no folheto</label>
     <span class="narrow"><button class="chip ${ui.offersMode === 'grade' ? 'on' : ''}" data-mode="grade">Grade</button>
     <button class="chip ${ui.offersMode === 'lista' ? 'on' : ''}" data-mode="lista">Lista</button></span>
   </div>
@@ -2530,8 +2612,8 @@ function vOfertas() {
         ${list.slice(0, ui.offersLimit).map((o) => `<tr><td class="wide">${o.crop ? `<button class="preview mini" data-view-offer="${o.id}"><img class="crop" loading="lazy" decoding="async" src="${o.crop}" alt="Recorte"></button>` : ''}</td>
           <td class="wide" data-label="Produto"><b>${esc(o.product)}</b> ${o.qty}${esc(o.unit)} ${o.brand ? `<span class="muted">${esc(o.brand)}</span>` : ''} ${flagBadges(o)}</td>
           <td data-label="Mercado">${esc(marketName(o.marketId))}</td><td data-label="Preço">${oldPriceHTML(o)}${money(o.price)}</td>
-          <td data-label="Desconto">${discountPct(o) >= 1 ? `<span class="badge discount">−${discountPct(o).toFixed(0)}%</span>` : '—'} ${verdictBadge(o)}</td>
-          <td data-label="Por unidade">${isComparable(o) ? money(unitPrice(o)) + unitLabel(o) : '—'}</td>
+          <td data-label="Desconto">${discountPct(o) >= 1 ? `<span class="badge discount">−${discountPct(o).toFixed(0)}% anunciado</span>` : '—'} ${verdictBadge(o)}</td>
+          <td data-label="Por unidade">${isComparable(o) ? unitPriceLabel(o) : '—'}</td>
           <td data-label="Economia">${savingOf(o) > 0 ? money(savingOf(o)) : '—'}</td>
           <td data-label="Validade">${isValid(o) ? fmtDate(o.validUntil) : '<span class="badge exp">vencida</span>'}</td>
           <td class="wide"><div class="table-actions"><button class="chip" data-add-list="${o.id}">+ Lista</button>
@@ -2561,7 +2643,7 @@ function flyerAuditReport() {
   const byFlyer = new Map(regionFlyers().map((f) => [f.id, regionOffers().filter((o) => o.flyerId === f.id)]))
   const label = (f) => `${marketName(f.marketId)} · ${f.title || 'Folheto'} · ${fmtDate(f.validFrom)} a ${fmtDate(f.validUntil)}`
   const zero = regionFlyers().filter((f) => !(byFlyer.get(f.id) || []).length)
-  lines.push(zero.length ? `⚠️ ${zero.length} folheto(s) com ZERO ofertas (candidatos a releitura): ${zero.map(label).join(' | ')}`
+  lines.push(zero.length ? `⚠️ ${pl(zero.length,'folheto','folhetos')} com ZERO ofertas (candidatos a releitura): ${zero.map(label).join(' | ')}`
     : '✅ Nenhum folheto com zero ofertas.')
   // duplicados: mesmo mercado + validade + nº de páginas
   const seenF = new Map(); const dupF = []
@@ -2569,27 +2651,27 @@ function flyerAuditReport() {
     const k = `${f.marketId}|${f.validFrom || ''}|${f.validUntil || ''}|${f.pages?.length || 0}`
     if (seenF.has(k)) dupF.push(f); else seenF.set(k, f)
   }
-  lines.push(dupF.length ? `⚠️ ${dupF.length} folheto(s) possivelmente duplicado(s) (mesmo mercado, validade e páginas): ${dupF.map(label).join(' | ')}`
+  lines.push(dupF.length ? `⚠️ ${pl(dupF.length,'folheto','folhetos')} possivelmente duplicados (mesmo mercado, validade e páginas): ${dupF.map(label).join(' | ')}`
     : '✅ Nenhum folheto duplicado detectado.')
   const seenO = new Map(); let dupO = 0
   for (const o of regionOffers()) {
     const k = `${groupKey(o)}|${o.marketId}|${o.price}`
     if (seenO.has(k)) dupO++; else seenO.set(k, 1)
   }
-  lines.push(dupO ? `⚠️ ${dupO} oferta(s) repetida(s) (mesmo produto, mercado e preço).`
+  lines.push(dupO ? `⚠️ ${pl(dupO,'oferta repetida','ofertas repetidas')} (mesmo produto, mercado e preço).`
     : '✅ Nenhuma oferta repetida.')
   const expiredActive = regionFlyers().filter((f) => f.validUntil && normalizeValidity(f.validUntil, f.createdAt) < today
     && (byFlyer.get(f.id) || []).some((o) => isValid(o)))
-  lines.push(expiredActive.length ? `⚠️ ${expiredActive.length} folheto(s) vencido(s) ainda com oferta(s) vigente(s): ${expiredActive.map(label).join(' | ')}`
+  lines.push(expiredActive.length ? `⚠️ ${pl(expiredActive.length,'folheto vencido','folhetos vencidos')} ainda com ofertas vigentes: ${expiredActive.map(label).join(' | ')}`
     : '✅ Nenhum folheto vencido com ofertas vigentes.')
   const reread = regionFlyers().filter((f) => {
     const offers = byFlyer.get(f.id) || []
     return offers.length && offers.filter((o) => !o.crop).length > offers.length / 2
   })
-  lines.push(reread.length ? `🔎 ${reread.length} folheto(s) candidato(s) a releitura (maioria das ofertas sem recorte): ${reread.map(label).join(' | ')}`
+  lines.push(reread.length ? `🔎 ${pl(reread.length,'folheto candidato','folhetos candidatos')} a releitura (maioria das ofertas sem recorte): ${reread.map(label).join(' | ')}`
     : '✅ Nenhum candidato óbvio a releitura.')
   const ghosts = regionOffers().filter(isValid).map((o) => ({ o, g: ghostOfferScore(o) })).filter((r) => r.g)
-  lines.push(`👻 Base "oferta fantasma" (interno, sem denúncia pública): ${ghosts.length} oferta(s) com histórico suficiente para análise futura.`)
+  lines.push(`👻 Base "oferta fantasma" (interno, sem denúncia pública): ${pl(ghosts.length,'oferta','ofertas')} com histórico suficiente para análise futura.`)
   return lines
 }
 
@@ -2664,7 +2746,7 @@ function showExistingFlyerModal(flyer) {
   const { modal, close } = openCommunityModal(`
     ${communityHead('📄 Este folheto já existe no PriceLens.AI', 'Não importei nem extraí nada — é o mesmo arquivo de um folheto já cadastrado.')}
     <p class="small"><b>${esc(marketName(flyer.marketId))}</b> · ${esc(flyer.title || 'Folheto')}<br>
-    Validade ${fmtDate(flyer.validFrom)} a ${fmtDate(flyer.validUntil)} · ${(flyer.pages || []).length} página(s) · ${offers} oferta(s) já no site.</p>
+    Validade ${fmtDate(flyer.validFrom)} a ${fmtDate(flyer.validUntil)} · ${pl((flyer.pages || []).length,'página','páginas')} · ${pl(offers,'oferta','ofertas')} já no site.</p>
     <div style="display:grid;gap:8px;margin-top:14px">
       <button class="btn" data-existing-flyer>Ver o folheto existente ›</button>
       ${validSourceUrl(flyer.sourceUrl) ? `<a class="btn ghost" href="${esc(validSourceUrl(flyer.sourceUrl))}" target="_blank" rel="noopener">Ver post original no Instagram ›</a>` : ''}
@@ -2683,9 +2765,9 @@ function dupBannerHTML(rows) {
   const validUntil = $('#rev-valid')?.value || review?.validGuess || ''
   const a = analyzeDuplicates(rows, marketId, validUntil)
   const parts = []
-  if (pendingHashDup) parts.push(`📄 Este arquivo é idêntico a página(s) do folheto já enviado de <b>${esc(marketName(pendingHashDup.flyer.marketId))}</b> (${esc(pendingHashDup.flyer.title || 'Folheto')}, validade ${fmtDate(pendingHashDup.flyer.validFrom)} a ${fmtDate(pendingHashDup.flyer.validUntil)}).`)
-  if (a.exact.length) parts.push(`⚠️ <b>${a.exact.length} de ${rows.length} oferta(s) já existem</b> neste mercado com mesmo produto, quantidade, preço, preço anterior e validade${a.bestFlyer ? ` (principalmente no folheto de ${fmtDate(a.bestFlyer.validFrom)} a ${fmtDate(a.bestFlyer.validUntil)})` : ''}. Ao salvar, você escolhe: só as novas, substituir o folheto anterior ou salvar mesmo assim. Nada é apagado sozinho.`)
-  if (a.internal) parts.push(`⚠️ ${a.internal} linha(s) repetida(s) dentro desta própria leitura.`)
+  if (pendingHashDup) parts.push(`📄 Este arquivo é idêntico a páginas do folheto já enviado de <b>${esc(marketName(pendingHashDup.flyer.marketId))}</b> (${esc(pendingHashDup.flyer.title || 'Folheto')}, validade ${fmtDate(pendingHashDup.flyer.validFrom)} a ${fmtDate(pendingHashDup.flyer.validUntil)}).`)
+  if (a.exact.length) parts.push(`⚠️ <b>${a.exact.length} de ${pl(rows.length,'oferta já existe','ofertas já existem')}</b> neste mercado com mesmo produto, quantidade, preço, preço anterior e validade${a.bestFlyer ? ` (principalmente no folheto de ${fmtDate(a.bestFlyer.validFrom)} a ${fmtDate(a.bestFlyer.validUntil)})` : ''}. Ao salvar, você escolhe: só as novas, substituir o folheto anterior ou salvar mesmo assim. Nada é apagado sozinho.`)
+  if (a.internal) parts.push(`⚠️ ${pl(a.internal,'linha repetida','linhas repetidas')} dentro desta própria leitura.`)
   return parts.length ? `<div class="notice err" style="text-align:left">${parts.join('<br>')}</div>` : ''
 }
 function openDuplicateModal(analysis, hashDup, totalRows) {
@@ -2693,8 +2775,8 @@ function openDuplicateModal(analysis, hashDup, totalRows) {
     const target = hashDup?.flyer || analysis.bestFlyer
     const { modal, close } = openCommunityModal(`
       ${communityHead('⚠️ Folheto/ofertas já incluídos?', 'A conferência automática encontrou duplicidade. Nada foi salvo nem apagado ainda — você decide.')}
-      ${hashDup ? `<p class="small">📄 O arquivo enviado é <b>idêntico</b> a ${hashDup.matched} página(s) do folheto de <b>${esc(marketName(hashDup.flyer.marketId))}</b> (${esc(hashDup.flyer.title || 'Folheto')}, ${fmtDate(hashDup.flyer.validFrom)} a ${fmtDate(hashDup.flyer.validUntil)}).</p>` : ''}
-      ${analysis.exact.length ? `<p class="small">⚠️ <b>${analysis.exact.length} de ${totalRows} oferta(s)</b> já existem neste mercado com mesmo produto + quantidade, preço atual, preço anterior e validade.</p>
+      ${hashDup ? `<p class="small">📄 O arquivo enviado é <b>idêntico</b> a ${pl(hashDup.matched,'página','páginas')} do folheto de <b>${esc(marketName(hashDup.flyer.marketId))}</b> (${esc(hashDup.flyer.title || 'Folheto')}, ${fmtDate(hashDup.flyer.validFrom)} a ${fmtDate(hashDup.flyer.validUntil)}).</p>` : ''}
+      ${analysis.exact.length ? `<p class="small">⚠️ <b>${analysis.exact.length} de ${pl(totalRows,'oferta','ofertas')}</b> já existem neste mercado com mesmo produto + quantidade, preço atual, preço anterior e validade.</p>
       <p class="small muted">${analysis.exact.slice(0, 6).map((o) => `${esc(o.product)} ${o.qty}${esc(o.unit)} · ${money(o.price)}`).join('<br>')}${analysis.exact.length > 6 ? `<br>… e mais ${analysis.exact.length - 6}` : ''}</p>` : ''}
       <div style="display:grid;gap:8px;margin-top:14px">
         ${analysis.exact.length && analysis.exact.length < totalRows ? '<button class="btn" data-dup-choice="new">Salvar só as ofertas novas</button>' : ''}
@@ -2738,7 +2820,7 @@ async function recheckFlyerReport(f) {
     if (f.validUntil && normalizeValidity(o.validUntil, o.createdAt) !== normalizeValidity(f.validUntil, f.createdAt))
       issues.push(`${tag}: validade da oferta (${fmtDate(o.validUntil)}) difere da do folheto (${fmtDate(f.validUntil)})`)
     const dups = (exactSeen.get(offerDupKey(o, o.marketId, o.validUntil)) || []).filter((x) => x.id !== o.id)
-    if (dups.length) issues.push(`${tag}: duplicada exata (${dups.length} outra(s) igual(is) neste mercado)`)
+    if (dups.length) issues.push(`${tag}: duplicada exata (${pl(dups.length,'outra igual','outras iguais')} neste mercado)`)
   }
   // mesmo arquivo em outro folheto (hash gravado ou página em base64)
   const myHashes = new Set()
@@ -2754,10 +2836,10 @@ async function recheckFlyerReport(f) {
       if (h && myHashes.has(h)) { lines.push(`⚠️ Página idêntica à do folheto de ${marketName(other.marketId)} (${other.title || 'Folheto'}, ${fmtDate(other.validFrom)} a ${fmtDate(other.validUntil)}).`); break }
     }
   }
-  lines.unshift(`${offers.length} oferta(s) · ${offers.filter((o) => o.crop).length} com recorte · ${offers.filter((o) => boxOf(o)).length} com caixa válida · ${(f.pages || []).length} página(s) · validade ${fmtDate(f.validFrom)} a ${fmtDate(f.validUntil)}`)
+  lines.unshift(`${pl(offers.length,'oferta','ofertas')} · ${offers.filter((o) => o.crop).length} com recorte · ${offers.filter((o) => boxOf(o)).length} com caixa válida · ${pl((f.pages || []).length,'página','páginas')} · validade ${fmtDate(f.validFrom)} a ${fmtDate(f.validUntil)}`)
   if (!offers.length) lines.push('⚠️ Folheto com ZERO ofertas: candidato a releitura.')
   if (issues.length) {
-    lines.push(`⚠️ ${issues.length} divergência(s) para conferir (nada foi corrigido automaticamente):`)
+    lines.push(`⚠️ ${pl(issues.length,'divergência','divergências')} para conferir (nada foi corrigido automaticamente):`)
     lines.push(...issues.slice(0, 12).map((i) => '• ' + i))
     if (issues.length > 12) lines.push(`… e mais ${issues.length - 12} (veja a lista de ofertas do folheto)`)
   } else if (offers.length) lines.push('✅ Nenhuma divergência estrutural: preços, validades, páginas, caixas e recortes consistentes.')
@@ -2780,11 +2862,11 @@ function queueHighlightHTML() {
   const items = [...queueState.items].sort((a, b) =>
     String(a.valid_until || '9999').localeCompare(String(b.valid_until || '9999')))
   return `<div class="card hot" style="margin-top:14px;border-color:var(--orange)">
-    <h3 style="margin-top:0">🗞️ ${items.length} folheto(s) identificado(s) pela vigia — aguardando sua revisão</h3>
+    <h3 style="margin-top:0">🗞️ ${pl(items.length,'folheto identificado','folhetos identificados')} pela vigia — aguardando sua revisão</h3>
     <p class="small muted">A vigia baixou as páginas e extraiu as ofertas. <b>Nada subiu para o site.</b> Revisar é rápido: conferir produto, preço e recorte, e salvar.</p>
     ${items.map((q) => `<div class="alert-item">
       <span><b>${esc(q.market_name || 'Mercado não identificado')}</b><br>
-      <span class="small muted">${(q.offers || []).length} oferta(s) extraída(s) · ${q.valid_until ? 'válido até ' + fmtDate(q.valid_until) : 'sem validade lida'} · ${(q.pages || []).length} página(s)</span>${queueFlagHTML(q)}</span>
+      <span class="small muted">${pl((q.offers || []).length,'oferta extraída','ofertas extraídas')} · ${q.valid_until ? 'válido até ' + fmtDate(q.valid_until) : 'sem validade lida'} · ${pl((q.pages || []).length,'página','páginas')}</span>${queueFlagHTML(q)}</span>
       ${validSourceUrl(q.source_url) ? `<a class="small" href="${esc(validSourceUrl(q.source_url))}" target="_blank" rel="noopener">Ver post original ›</a>` : ''}
     </div>`).join('')}
     <button class="btn" data-go="novo" style="min-height:52px">Revisar e subir para o site ›</button>
@@ -2818,37 +2900,37 @@ function adminReportSections() {
     String(a.valid_until || '9999').localeCompare(String(b.valid_until || '9999'))) : []
 
   const feito = [
-    `${regionFlyers().length} folheto(s) de ${regionLabel()} no site (na base), com ${flyerOffers.length} oferta(s) vindas de folheto.`,
-    `${valid.length} oferta(s) vigente(s) agora, em ${marketsValid.length} mercado(s): ` +
+    `${pl(regionFlyers().length,'folheto','folhetos')} de ${regionLabel()} no site (na base), com ${pl(flyerOffers.length,'oferta','ofertas')} vindas de folheto.`,
+    `${pl(valid.length,'oferta vigente','ofertas vigentes')} agora, em ${pl(marketsValid.length,'mercado','mercados')}: ` +
       (marketsValid.length ? marketsValid.map((m) => `${m.name} (${m.n})`).join(', ') : 'nenhum') + '.',
     flyerOffers.length
-      ? `${withCrop} de ${flyerOffers.length} oferta(s) de folheto com recorte de imagem (${Math.round(withCrop / flyerOffers.length * 100)}%).`
+      ? `${withCrop} de ${pl(flyerOffers.length,'oferta','ofertas')} de folheto com recorte de imagem (${Math.round(withCrop / flyerOffers.length * 100)}%).`
       : 'Sem dado de recortes: nenhuma oferta de folheto na base.',
   ]
   const falta = []
   if (!queueReady) falta.push('Fila da vigia: sem dado neste momento (ainda carregando ou falhou ao carregar).')
   else if (queue.length) falta.push(...queue.map((q) =>
-    `Revisar e subir para o site: ${q.market_name || 'mercado não identificado'} — ${(q.offers || []).length} oferta(s) extraída(s), ${q.valid_until ? 'válido até ' + fmtDate(q.valid_until) : 'sem validade lida'}.`))
+    `Revisar e subir para o site: ${q.market_name || 'mercado não identificado'} — ${pl((q.offers || []).length,'oferta extraída','ofertas extraídas')}, ${q.valid_until ? 'válido até ' + fmtDate(q.valid_until) : 'sem validade lida'}.`))
   else falta.push('Nenhum folheto aguardando revisão na fila da vigia.')
   if (missingByFlyer.length) falta.push(...missingByFlyer.map(({ f, n }) =>
-    `Reprocessar recortes: ${marketName(f.marketId)} — ${n} oferta(s) sem imagem (botão no card laranja desta tela).`))
+    `Reprocessar recortes: ${marketName(f.marketId)} — ${pl(n,'oferta','ofertas')} sem imagem (botão no card laranja desta tela).`))
   if (marketsNoValid.length) falta.push(
-    `Mercado(s) cadastrado(s) sem oferta vigente: ${marketsNoValid.join(', ')} — pode estar sem folheto novo no site.`)
+    `Mercados cadastrados sem oferta vigente: ${marketsNoValid.join(', ')} — pode estar sem folheto novo no site.`)
   const atencao = []
   if (expToday.length) atencao.push(`Vence HOJE (${fmtDate(today)}): ${expToday.map((f) => marketName(f.marketId)).join(', ')}.`)
   if (expTomorrow.length) atencao.push(`Vence amanhã (${fmtDate(tomorrow)}): ${expTomorrow.map((f) => marketName(f.marketId)).join(', ')}.`)
   if (noValidity.length) atencao.push(
-    `${noValidity.length} oferta(s) sem validade registrada (${noValidityByMarket.join(', ')}) — elas não vencem sozinhas até corrigir a validade.`)
+    `${pl(noValidity.length,'oferta','ofertas')} sem validade registrada (${noValidityByMarket.join(', ')}) — elas não vencem sozinhas até corrigir a validade.`)
   const zeroFlyers = regionFlyers().filter((f) => !regionOffers().some((o) => o.flyerId === f.id))
   if (zeroFlyers.length) atencao.push(
-    `${zeroFlyers.length} folheto(s) no site com ZERO ofertas: ${zeroFlyers.map((f) => marketName(f.marketId)).join(', ')} — candidato(s) a releitura.`)
+    `${pl(zeroFlyers.length,'folheto','folhetos')} no site com ZERO ofertas: ${zeroFlyers.map((f) => marketName(f.marketId)).join(', ')} — candidatos a releitura.`)
   if (!atencao.length) atencao.push('Nada vencendo hoje/amanhã, nenhuma oferta sem validade e nenhum folheto zerado.')
   const cobertura = [
     regionMarkets().length
-      ? `${marketsValid.length} de ${regionMarkets().length} mercado(s) de ${regionLabel()} com oferta vigente (${Math.round(marketsValid.length / regionMarkets().length * 100)}%).`
+      ? `${marketsValid.length} de ${pl(regionMarkets().length,'mercado','mercados')} de ${regionLabel()} com oferta vigente (${Math.round(marketsValid.length / regionMarkets().length * 100)}%).`
       : 'Sem dado: nenhum mercado cadastrado.',
     queueReady
-      ? `Fila da vigia: ${queue.length} folheto(s) aguardando revisão, ${queue.reduce((a, q) => a + (q.offers || []).length, 0)} oferta(s) extraída(s) no total.`
+      ? `Fila da vigia: ${pl(queue.length,'folheto','folhetos')} aguardando revisão, ${pl(queue.reduce((a, q) => a + (q.offers || []).length, 0),'oferta extraída','ofertas extraídas')} no total.`
       : 'Fila da vigia: sem dado neste momento.',
     'Mercados monitorados pela vigia sem folheto vigente: sem dado no sistema (a vigia roda fora do app; o que ela encontra aparece na fila acima).',
   ]
@@ -2896,7 +2978,7 @@ function vFolhetos() {
   <h1>Folhetos enviados</h1>
   ${regionSelectorHTML('dash-region')}
   ${!regionHasMarkets() ? regionEmptyHTML('folhetos') + (isAdmin() ? '<div class="row" style="justify-content:center;margin-top:12px"><button class="btn narrow" data-go="novo">+ Enviar folheto de ' + esc(regionLabel()) + '</button></div>' : '') : `
-  <p class="muted">Todos os <b>${regionFlyers().length} folheto(s) de ${esc(regionLabel())} guardado(s)</b> no PriceLens.AI estão listados abaixo (use a busca/filtro para estreitar). Cada foto ou página de PDF com as suas ofertas, o mercado associado e a validade. Toque na imagem para ampliar.</p>
+  <p class="muted">Todos os <b>${pl(regionFlyers().length,'folheto','folhetos')} de ${pl(esc(regionLabel()),'guardado','guardados')}</b> no PriceLens.AI estão listados abaixo (use a busca/filtro para estreitar). Cada foto ou página de PDF com as suas ofertas, o mercado associado e a validade. Toque na imagem para ampliar.</p>
   ${isAdmin() ? '<button class="btn" data-go="novo" style="max-width:340px">+ Enviar folheto</button>' : ''}
   <div class="pair-grid">
   ${queueHighlightHTML()}
@@ -2907,24 +2989,24 @@ function vFolhetos() {
       <h3 style="margin-top:0">✂️ Ofertas sem recorte de imagem</h3>
       <p class="small muted">Estes folhetos têm oferta no site sem a foto recortada do produto. Toque no botão para <b>reprocessar os recortes</b> a partir das páginas já guardadas — não precisa reler nem reenviar o folheto.</p>
       ${missing.map(({ f, n }) => `<div class="alert-item">
-        <span><b>${esc(marketName(f.marketId))}</b><br><span class="small muted">${n} oferta(s) sem recorte · validade ${fmtDate(f.validFrom)} a ${fmtDate(f.validUntil)}</span></span>
+        <span><b>${esc(marketName(f.marketId))}</b><br><span class="small muted">${pl(n,'oferta','ofertas')} sem recorte · validade ${fmtDate(f.validFrom)} a ${fmtDate(f.validUntil)}</span></span>
         <button class="btn narrow" data-recrop-flyer="${f.id}" style="min-height:48px">✂️ Reprocessar recortes das imagens</button>
       </div>`).join('')}
     </div>`
   })() : ''}
   </div>
   <div class="grid cards" style="margin-top:14px">
-    ${stat('Folhetos guardados', regionFlyers().length, 'fotos e páginas de PDF')}
-    ${stat('Ofertas vindas de folheto', regionOffers().filter((o) => o.flyerId).length, 'salvas a partir das leituras')}
-    ${stat('Mercados com folheto', new Set(regionFlyers().map((f) => f.marketId)).size, `de ${regionMarkets().length} mercado(s) cadastrado(s)`)}
-    ${stat('Recortes gerados', chk.withCrop, `de ${regionOffers().filter((o) => o.flyerId).length} oferta(s) de folheto`)}
+    ${stat('Folhetos guardados', regionFlyers().length, 'de todo o período, vigentes e vencidos')}
+    ${stat('Ofertas vindas de folheto', regionOffers().filter((o) => o.flyerId).length, 'salvas a partir das leituras, de todo o período')}
+    ${stat('Mercados com folheto guardado', new Set(regionFlyers().map((f) => f.marketId)).size, `de ${pl(regionMarkets().length,'mercado cadastrado','mercados cadastrados')}, contando folheto de qualquer época`)}
+    ${stat('Recortes gerados', chk.withCrop, `de ${pl(regionOffers().filter((o) => o.flyerId).length,'oferta','ofertas')} de folheto`)}
   </div>
   ${adminReportHTML()}
   ${isAdmin() ? `  <div class="card" style="margin-top:14px">
     <h3 style="margin-top:0">Verificação de consistência</h3>
     <p class="small muted">Confere recortes, contagens, duplicidades e endereços. O que não tem evidência é sinalizado aqui, sem inventar dado.</p>
-    <p class="small" style="margin:.3em 0">${chk.noPage} oferta(s) sem página de origem · ${chk.dup} duplicada(s) provável(is) ·
-    ${chk.noAddress} mercado(s) sem endereço · ${chk.withCrop} recorte(s) pronto(s)</p>
+    <p class="small" style="margin:.3em 0">${pl(chk.noPage,'oferta','ofertas')} sem página de origem · ${pl(chk.dup,'duplicada provável','duplicadas prováveis')} ·
+    ${pl(chk.noAddress,'mercado','mercados')} sem endereço · ${pl(chk.withCrop,'recorte pronto','recortes prontos')}</p>
     <button class="btn ghost small" id="audit-flyers">Conferir folhetos</button>
     <button class="btn ghost small" id="verify-flyers">Verificar e corrigir tudo</button>
     <span id="verify-result" class="small"></span>
@@ -2945,10 +3027,10 @@ function vFolhetos() {
       const valid = offers.filter(isValid).length
       return `<div class="card" style="margin-bottom:14px">
         <h3>${esc(marketName(f.marketId))}</h3>
-        <p class="small muted" style="margin:.2em 0">${esc(f.title || 'Folheto')} · ${f.pages?.length || 0} página(s)<br>
+        <p class="small muted" style="margin:.2em 0">${esc(f.title || 'Folheto')} · ${pl(f.pages?.length || 0,'página','páginas')}<br>
         Validade: ${fmtDate(f.validFrom)} a ${fmtDate(f.validUntil)}<br>
         ${f.addressRead ? `Endereço lido: ${esc(f.addressRead)}<br>` : 'Sem endereço legível no folheto.<br>'}
-        ${offers.length} oferta(s) lida(s) · ${offers.filter((o) => o.crop).length} com recorte · ${valid} vigente(s)</p>
+        ${pl(offers.length,'oferta lida','ofertas lidas')} · ${offers.filter((o) => o.crop).length} com recorte · ${pl(valid,'vigente','vigentes')}</p>
         ${f.pages?.length ? `<div class="small muted" style="margin-top:6px">Páginas do folheto (toque para ampliar):</div>
         <div class="grid c3">${f.pages.map((p, pi) =>
           `<img class="thumb" style="height:110px" loading="lazy" decoding="async" src="${p.image}" alt="Página ${pi + 1}" data-zoom>`).join('')}</div>` : ''}
@@ -3018,10 +3100,10 @@ function vMercados() {
   </div>` : ''}
   <div id="market-form"></div>
   <div class="grid cards" style="margin-top:14px">
-    ${stat('Mercados cadastrados', markets.length, `comparados entre si em ${regionLabel()}`)}
+    ${stat('Mercados cadastrados', markets.length, `em ${regionLabel()}; ${pl(new Set(valid.map((o) => o.marketId)).size,'mercado','mercados')} com oferta vigente agora`)}
     ${stat('Com localização', `${withGps} de ${markets.length}`, 'para o aviso ao chegar no mercado')}
-    ${stat('Ofertas vigentes', valid.length, 'entrando no comparativo agora')}
-    ${stat('Itens pendentes na lista', S.list.length, 'para comprar')}
+    ${stat('Ofertas vigentes', valid.length, 'dentro da validade hoje; com condição/alerta ficam fora do comparativo')}
+    ${stat('Itens na sua lista', S.list.length, 'somando todos os mercados')}
   </div>
   <div class="card" style="margin-top:14px">
     <h3 style="margin-top:0">Aviso ao chegar no mercado</h3>
@@ -3044,9 +3126,9 @@ function vMercados() {
           Cidade: ${esc(m.city || regionLabel(marketRegion(m)))} · MG<br>
           Endereço: ${esc(m.address || 'não informado')}<br>
           Localização: ${m.lat ? '<span class="badge ok">configurada</span>' : '<span class="badge warn">não configurada</span>'}<br>
-          Ofertas: ${mOffers.length} vigente(s) · ${mFlyers.length} folheto(s)<br>
-          Placar: ${wins[m.id] ? `mais barato em ${wins[m.id]} produto(s)` : 'sem comparação ainda'}<br>
-          Sua lista aqui: ${pending ? `${pending} item(ns) pendente(s)` : 'nenhum item pendente'}</p>
+          Ofertas: ${pl(mOffers.length,'vigente','vigentes')} agora · ${pl(mFlyers.length,'folheto guardado','folhetos guardados')} de todo o período<br>
+          Placar: ${comparedGroups().length ? `mais barato em ${wins[m.id] || 0} de ${pl(comparedGroups().length,'produto comparado','produtos comparados')} entre mercados` : 'ainda sem produto comparado entre mercados'}<br>
+          Sua lista aqui: ${pending ? `${pl(pending,'item','itens')} da lista neste mercado` : 'nenhum item da lista neste mercado'}</p>
         ${marketContactHTML(m)}
         ${mFlyers.length ? `<div class="grid c3">${mFlyers.flatMap((f) => (f.pages || []).slice(0, 1)).map((p) =>
           `<img class="thumb" style="height:80px" src="${p.image}" alt="Folheto" data-zoom>`).join('')}</div>` : ''}
@@ -3152,7 +3234,7 @@ function vLista() {
           ${w.note ? `<span class="muted small">· ${esc(w.note)}</span>` : ''}</span>
           <button class="chip narrow" data-del-wish="${w.id}">Remover</button></div>
         ${m.length ? `<p class="small" style="margin:.4em 0"><b>Em oferta:</b> ${money(m[0].price)} no ${esc(marketName(m[0].marketId))}
-          (${esc(m[0].product)} ${m[0].qty}${esc(m[0].unit)}) até ${fmtDate(m[0].validUntil)}
+          (${esc(m[0].product)} ${m[0].qty}${esc(m[0].unit)}, ${unitPriceLabel(m[0])}) ${esc(validityLabel(m[0]))} · ${pl(m.length,'oferta casando','ofertas casando')} em ${pl(new Set(m.map((o) => o.marketId)).size,'mercado','mercados')}${w.qty ? '' : ', ordenadas pelo menor preço por kg/L'}
           <button class="chip" data-add-list="${m[0].id}">+ Lista</button></p>
           ${m[0].crop ? `<button class="preview" data-view-offer="${m[0].id}"><img class="crop" loading="lazy" decoding="async" src="${m[0].crop}" alt="Recorte"></button>` : ''}`
         : '<p class="small muted" style="margin:.4em 0">Nenhuma oferta vigente casando ainda. Fico de olho nos próximos folhetos.</p>'}
@@ -3167,7 +3249,7 @@ function vLista() {
     ${A.items.map(({ item, offer, best, saving }) => `
       <div class="radio-card">
         <div class="row"><span><b>${esc(offer.product)}</b> ${offer.qty}${esc(offer.unit)}
-          <span class="muted small">${esc(marketName(offer.marketId))} · ${money(offer.price)}</span></span>
+          <span class="muted small">${esc(marketName(offer.marketId))} · ${money(offer.price)} · ${esc(validityLabel(offer))}</span></span>
           <span class="narrow row" style="gap:5px">
             <button class="chip narrow" data-list-dec="${item.id}">−</button>
             <b class="narrow">${item.amount}</b>
@@ -3175,7 +3257,7 @@ function vLista() {
             <button class="chip narrow" data-list-del="${item.id}">Excluir</button></span></div>
         ${best.id !== offer.id
           ? `<p class="small" style="margin:.4em 0;color:var(--green)">Mais barato no <b>${esc(marketName(best.marketId))}</b>:
-             ${money(best.price)} — economize ${money(saving)}
+             ${money(best.price)} (${esc(validityLabel(best))}) — economize ${money(saving)} por unidade contra o preço atual da lista
              <button class="chip" data-list-swap="${item.id}:${best.id}">Trocar</button></p>`
           : '<p class="small muted" style="margin:.4em 0">Já é o menor preço entre os mercados.</p>'}
       </div>`).join('')}
@@ -3196,7 +3278,7 @@ function vLista() {
   </div>
 
   <h2>Adicionar das ofertas vigentes</h2>
-  <p class="muted small">Mesmo produto, mesma quantidade, qualquer marca. O preço mostrado é o menor entre os mercados; toque em + para entrar na lista.</p>
+  <p class="muted small">Mesmo produto, mesma quantidade, qualquer marca. O preço mostrado é o menor entre os mercados, ordenado pela maior diferença para o 2º menor preço. Mostrando ${Math.min(40, addable.length)} de ${pl(addable.length,'produto vigente','produtos vigentes')}; use a busca para estreitar. Toque em + para entrar na lista.</p>
   <input id="list-q" placeholder="Buscar produto..." value="${esc(ui.listQ)}">
   <div style="margin-top:12px">
   ${addable.length ? `<div class="offergrid">${addable.slice(0, 40).map((o) => `
@@ -3228,7 +3310,7 @@ const CEIA = [
 function bestOfferFor(term) {
   const t = canonicalProduct(term)
   return regionOffers().filter((o) => isValid(o) && canonicalProduct(o.product, o.brand, o.qty, o.unit).includes(t))
-    .filter(isComparable).sort((a, b) => unitPrice(a) - unitPrice(b))[0] || null
+    .filter(isComparable).sort((a, b) => unitPriceNorm(a) - unitPriceNorm(b))[0] || null
 }
 function ingredientRow(term, qtyKg, have) {
   const offer = bestOfferFor(term)
@@ -3241,18 +3323,19 @@ function recipeCard(r, people) {
   const total = missing.reduce((a, x) => a + (x.cost || 0), 0)
   const noPrice = missing.filter((x) => !x.offer).length
   return `<div class="card" style="margin-bottom:12px">
-    <h3 style="margin-top:0">${esc(r.name)} <span class="muted small">para ${people} pessoa(s)</span></h3>
+    <h3 style="margin-top:0">${esc(r.name)} <span class="muted small">para ${pl(people,'pessoa','pessoas')}</span></h3>
     <table class="resp-table"><tr><th>Ingrediente</th><th>Quantidade</th><th>Melhor oferta vigente</th><th>Custo aprox.</th><th></th></tr>
     ${rows.map((x) => `<tr><td class="wide" data-label="Ingrediente">${esc(x.term)}${x.have ? ' <span class="badge ok">você tem</span>' : ''}</td>
-      <td data-label="Quantidade">${x.qtyKg >= 1 ? x.qtyKg.toFixed(2) + ' kg' : Math.round(x.qtyKg * 1000) + ' g'}</td>
-      <td data-label="Melhor oferta vigente">${x.offer ? `${money(x.offer.price)} · ${esc(marketName(x.offer.marketId))} (${esc(x.offer.product)} ${x.offer.qty}${esc(x.offer.unit)})`
+      <td data-label="Quantidade">${x.term === 'ovos' ? pl(Math.round(x.qtyKg),'ovo','ovos') : x.qtyKg >= 1 ? x.qtyKg.toFixed(2) + ' kg' : Math.round(x.qtyKg * 1000) + ' g'}</td>
+      <td data-label="Melhor oferta vigente">${x.offer ? `${money(x.offer.price)} · ${esc(marketName(x.offer.marketId))} (${esc(x.offer.product)} ${x.offer.qty}${esc(x.offer.unit)}, ${unitPriceLabel(x.offer)}, ${esc(validityLabel(x.offer))})`
                      : '<span class="badge warn">sem oferta vigente</span>'}</td>
       <td data-label="Custo aprox.">${x.have ? '—' : x.cost !== null ? money(x.cost) : '—'}</td>
       <td>${!x.have && x.offer ? `<button class="chip" data-add-list="${x.offer.id}">+ Lista</button>` : ''}
           ${!x.have && !x.offer ? `<button class="chip" data-wish-term="${esc(x.term)}">Desejo</button>` : ''}</td></tr>`).join('')}
     </table>
-    <p class="small" style="margin:.5em 0"><b>Custo do que falta: ${money(total)}</b>
-    ${noPrice ? `<span class="muted">(+ ${noPrice} ingrediente(s) sem oferta vigente, sem preço inventado)</span>` : ''}</p>
+    <p class="small" style="margin:.5em 0"><b>Custo proporcional do que falta: ${money(total)}</b>
+    <span class="muted">pela melhor oferta vigente por kg/L de cada ingrediente, só a fração usada na receita; comprar a embalagem inteira pode custar mais</span>
+    ${noPrice ? `<span class="muted">(+ ${pl(noPrice,'ingrediente','ingredientes')} sem oferta vigente, fora da conta, sem preço inventado)</span>` : ''}</p>
   </div>`
 }
 function vCeia() {
@@ -3263,7 +3346,7 @@ function vCeia() {
   <p class="muted">A ceia clássica é um cardápio fixo cujos preços se atualizam sozinhos com as ofertas vigentes. Nas receitas dinâmicas, você pede uma receita específica, informa para quantas pessoas e o que já tem em casa, e eu proponho pratos novos cruzando cada ingrediente com as ofertas atuais${ui.noBeefFish ? '. Sem carne bovina nem peixe, como você prefere' : ''}.</p>
   <div class="row" style="align-items:center">
     <button class="chip narrow" id="people-dec">−</button>
-    <b class="narrow">${people} pessoa(s)</b>
+    <b class="narrow">${pl(people,'pessoa','pessoas')}</b>
     <button class="chip narrow" id="people-inc">+</button>
   </div>
   <div class="tabs">
@@ -3271,7 +3354,7 @@ function vCeia() {
     <button class="${ui.recipeTab === 'ceia' ? 'on' : ''}" data-recipe-tab="ceia">Ceia clássica para ${people}</button>
   </div>
   ${ui.recipeTab === 'ceia' ? `
-    <div class="card"><h3 style="margin-top:0">Ceia clássica para ${people} pessoa(s)</h3>
+    <div class="card"><h3 style="margin-top:0">Ceia clássica para ${pl(people,'pessoa','pessoas')}</h3>
     <p class="small muted">Quantidades ajustadas por pessoa e cruzadas com a melhor oferta vigente de cada item.</p>
     ${recipeCard({ name: 'Cardápio da ceia', rows: CEIA.map(([label, term, q]) =>
       ({ ...ingredientRow(term, q * people, false), term: label })) }, people)}
@@ -3279,7 +3362,7 @@ function vCeia() {
   : `
   <div class="card">
     <h3 style="margin-top:0">Pedir uma receita nova</h3>
-    <p class="small muted">Propostas geradas na hora para ${people} pessoa(s), cruzando os ingredientes com ${validCount} oferta(s) vigente(s) dos mercados cadastrados. Ingrediente sem oferta aparece como “sem oferta vigente”, sem preço inventado, e pode entrar na lista de desejos para eu te avisar.</p>
+    <p class="small muted">Propostas geradas na hora para ${pl(people,'pessoa','pessoas')}, cruzando os ingredientes com ${pl(validCount,'oferta vigente','ofertas vigentes')} dos mercados cadastrados. Ingrediente sem oferta aparece como “sem oferta vigente”, sem preço inventado, e pode entrar na lista de desejos para eu te avisar.</p>
     <label>Que receita você procura? (opcional)</label>
     <input id="recipe-want" placeholder="Ex.: lasanha de frango, ceia de Natal, jantar leve...">
     <label>Ingredientes que você já tem em casa</label>
@@ -3341,7 +3424,7 @@ function generateRecipes() {
   }
   S.recipes = recipes
   save(); render()
-  toast(recipes.length ? `${recipes.length} receita(s) gerada(s)` : 'Nenhuma receita com esses critérios')
+  toast(recipes.length ? `${pl(recipes.length,'receita gerada','receitas geradas')}` : 'Nenhuma receita com esses critérios')
 }
 
 // ---------- Cadastrar ofertas (Novo) ----------
@@ -3359,17 +3442,17 @@ async function publishQueueBatch(ids) {
     toast('Selecione ao menos um folheto da fila', { title: 'Nada selecionado', duration: 8000 })
     return
   }
-  const summary = items.map((q) => `• ${q.market_name || 'Mercado não identificado'} — ${(q.offers || []).filter((o) => Number(o.price) > 0).length} oferta(s) com preço, ${q.valid_until ? 'válido até ' + fmtDate(q.valid_until) : 'SEM validade lida'}`).join('\n')
+  const summary = items.map((q) => `• ${q.market_name || 'Mercado não identificado'} — ${pl((q.offers || []).filter((o) => Number(o.price) > 0).length,'oferta','ofertas')} com preço, ${q.valid_until ? 'válido até ' + fmtDate(q.valid_until) : 'SEM validade lida'}`).join('\n')
   const obsItems = items.flatMap((q) => queueFlagged(q).map((o) => ({ q, o })))
   const blockedTxt = obsItems.length
     ? `\n\n📌 Sobem COM observação escrita na oferta (fora da comparação de avulso):\n${obsItems.map(({ q, o }) =>
         `• ${q.market_name || 'Mercado'} · ${o.product || 'item'}: ${offerObservation(o)}`).join('\n')}`
     : ''
-  if (!confirm(`Subir ${items.length} folheto(s) para o site em lote, do jeito que a vigia extraiu (sem revisão item a item)?\n\n${summary}${blockedTxt}\n\nOferta sem preço fica de fora. Folheto com ofertas já existentes na base é pulado inteiro para não duplicar. Nada entra sem este seu OK.`)) return
+  if (!confirm(`Subir ${pl(items.length,'folheto','folhetos')} para o site em lote, do jeito que a vigia extraiu (sem revisão item a item)?\n\n${summary}${blockedTxt}\n\nOferta sem preço fica de fora. Folheto com ofertas já existentes na base é pulado inteiro para não duplicar. Nada entra sem este seu OK.`)) return
   batchBusy = true
   const batchBtn = document.getElementById('queue-publish-batch')
   if (batchBtn) { batchBtn.disabled = true; batchBtn.textContent = 'Subindo lote para o site…' }
-  showLoading(`Subindo ${items.length} folheto(s) para o site em lote…`)
+  showLoading(`Subindo ${pl(items.length,'folheto','folhetos')} para o site em lote…`)
   let published = 0, offersSaved = 0; const skipped = []
   try {
   let batchIdx = 0
@@ -3417,8 +3500,8 @@ async function publishQueueBatch(ids) {
     hideLoading()
   }
   render()
-  toast(published ? `${published} folheto(s) subiu(ram) para o site em lote · ${offersSaved} oferta(s)${skipped.length ? ` · pulado(s): ${skipped.join('; ')}` : ''}`
-    : `Nada subiu para o site. Pulado(s): ${skipped.join('; ')}`,
+  toast(published ? `${pl(published,'folheto subiu','folhetos subiram')} para o site em lote · ${pl(offersSaved,'oferta','ofertas')}${skipped.length ? ` · pulados: ${skipped.join('; ')}` : ''}`
+    : `Nada subiu para o site. Pulados: ${skipped.join('; ')}`,
     { title: published ? 'Lote no site ✓' : 'Lote não subiu', duration: 15000 })
 }
 function queueHTML() {
@@ -3427,13 +3510,13 @@ function queueHTML() {
   if (queueState.status === 'loading') return '<div class="card"><p class="small muted">Carregando folhetos da vigia…</p></div>'
   if (queueState.status === 'error' || !queueState.items.length) return ''
   return `<div class="card" style="border-color:var(--orange)">
-    <h3 style="margin-top:0">🗞️ ${queueState.items.length} folheto(s) novo(s) da vigia — aguardando sua revisão</h3>
+    <h3 style="margin-top:0">🗞️ ${pl(queueState.items.length,'folheto novo','folhetos novos')} da vigia — aguardando sua revisão</h3>
     <p class="small muted">A vigia identificou folheto novo nos mercados monitorados, baixou as páginas e já extraiu as ofertas com recorte de imagem. <b>Nada subiu para o site.</b><br>
     <b>Seu passo:</b> 1) toque em <b>Revisar e subir para o site</b> · 2) confira produto, preço e recorte de cada oferta · 3) toque em <b>Salvar ofertas revisadas</b>. Só aí entra no PriceLens.AI.</p>
     ${queueState.items.map((q) => `<div class="queue-item">
       <label class="queue-check"><input type="checkbox" data-queue-check="${q.id}" ${queueSelected.has(q.id) ? 'checked' : ''}>
       <span><b>${esc(q.market_name || 'Mercado não identificado')}</b><br>
-      <span class="small muted">${(q.offers || []).length} oferta(s) extraída(s)${q.valid_until ? ' · válido até ' + fmtDate(q.valid_until) : ' · sem validade lida'} · ${(q.pages || []).length} página(s)</span>${queueFlagHTML(q)}<br>
+      <span class="small muted">${pl((q.offers || []).length,'oferta extraída','ofertas extraídas')}${q.valid_until ? ' · válido até ' + fmtDate(q.valid_until) : ' · sem validade lida'} · ${pl((q.pages || []).length,'página','páginas')}</span>${queueFlagHTML(q)}<br>
       ${validSourceUrl(q.source_url) ? `<a class="small" href="${esc(validSourceUrl(q.source_url))}" target="_blank" rel="noopener">Ver post original ›</a>` : ''}</span></label>
       <span class="queue-actions">
         <button class="btn" data-queue-review="${q.id}" style="min-height:48px">Revisar e subir para o site ›</button>
@@ -3466,7 +3549,7 @@ async function openQueueReview(id) {
   if (q.market_id) { const sel = $('#rev-market'); if (sel) sel.value = q.market_id }
   $('#review-out')?.scrollIntoView({ behavior: 'smooth' })
   const semRecorte = rows.filter((r) => r.box && !r.crop).length
-  toast(`${rows.length} oferta(s) do folheto de ${q.market_name || 'mercado'} prontas para revisão. Nada salvo ainda.${semRecorte ? ` Atenção: ${semRecorte} recorte(s) de imagem não foram gerados — confira antes de salvar.` : ''}`,
+  toast(`${pl(rows.length,'oferta','ofertas')} do folheto de ${q.market_name || 'mercado'} prontas para revisão. Nada salvo ainda.${semRecorte ? ` Atenção: ${pl(semRecorte,'recorte','recortes')} de imagem não foram gerados — confira antes de salvar.` : ''}`,
     semRecorte ? { title: '⚠️ Recorte faltando', duration: 15000 } : undefined)
 }
 function vNovo() {
@@ -3599,7 +3682,7 @@ async function addFiles(files) {
     render(); showExistingFlyerModal(dup.flyer)
     return
   }
-  if (dup) toast(`Parte deste envio já foi enviada: ${dup.matched} página(s) idêntica(s) ao folheto de ${marketName(dup.flyer.marketId)} (${dup.flyer.title || 'Folheto'}, validade ${fmtDate(dup.flyer.validFrom)} a ${fmtDate(dup.flyer.validUntil)}). As páginas novas seguem para leitura; ao salvar, o sistema pergunta antes de duplicar.`,
+  if (dup) toast(`Parte deste envio já foi enviada: ${pl(dup.matched,'página idêntica','páginas idênticas')} ao folheto de ${marketName(dup.flyer.marketId)} (${dup.flyer.title || 'Folheto'}, validade ${fmtDate(dup.flyer.validFrom)} a ${fmtDate(dup.flyer.validUntil)}). As páginas novas seguem para leitura; ao salvar, o sistema pergunta antes de duplicar.`,
     { title: '📄 Página já incluída?', duration: 15000 })
 }
 async function pdfToPages(file) {
@@ -3769,9 +3852,9 @@ async function readFlyerAI(prog, onlyPageIds = null) {
   }
   review = { rows, marketGuess, addressGuess, validGuess, validFrom, source: 'folheto', failedPages: failed }
   if (!anyOk) return false
-  prog(100, failed.length ? `Leitura parcial: faltou ${failed.length} página(s)` : 'Leitura com IA concluída')
+  prog(100, failed.length ? `Leitura parcial: faltou ${pl(failed.length,'página','páginas')}` : 'Leitura com IA concluída')
   if (failed.length) {
-    toast(`A IA não conseguiu ler ${failed.length} página(s) agora. As ofertas lidas estão na revisão — toque em "Ler as páginas que faltam" para tentar de novo sem perder nada.`,
+    toast(`A IA não conseguiu ler ${pl(failed.length,'página','páginas')} agora. As ofertas lidas estão na revisão — toque em "Ler as páginas que faltam" para tentar de novo sem perder nada.`,
       { title: '⚠️ Leitura parcial', duration: 15000 })
   } else showExtractionSummary(rows, '🤖 IA leu o folheto')
   return true
@@ -3911,13 +3994,13 @@ function reviewStatsHTML(rows) {
     ${item(st.noPrice, 'sem preço legível', true)}
     ${st.invalidBox ? item(st.invalidBox, 'caixa de recorte inválida ⚠', true) : ''}
   </div>
-  ${st.noPrice ? `<p class="small" style="color:var(--red)">⚠ ${st.noPrice} linha(s) sem preço: preencha na revisão ou ela fica fora ao salvar — preço nunca é inventado.</p>` : ''}
-  ${st.invalidBox ? `<p class="small" style="color:var(--red)">⚠ ${st.invalidBox} oferta(s) com caixa de recorte inválida: a IA não localizou a imagem no folheto; o preço vale, mas confira o recorte.</p>` : ''}`
+  ${st.noPrice ? `<p class="small" style="color:var(--red)">⚠ ${pl(st.noPrice,'linha','linhas')} sem preço: preencha na revisão ou ela fica fora ao salvar — preço nunca é inventado.</p>` : ''}
+  ${st.invalidBox ? `<p class="small" style="color:var(--red)">⚠ ${pl(st.invalidBox,'oferta','ofertas')} com caixa de recorte inválida: a IA não localizou a imagem no folheto; o preço vale, mas confira o recorte.</p>` : ''}`
 }
 function showExtractionSummary(rows, label = 'Leitura do folheto concluída') {
   const st = reviewStats(rows)
   toast(st.total
-    ? `${st.total} oferta(s) encontrada(s) · ${st.priced} com preço · ${st.withOld} com preço antigo/desconto · ${st.withCrop} com recorte${st.noCrop ? ` · ${st.noCrop} sem imagem (sem problema, o importante é o valor)` : ''}${st.noPrice ? ` · ${st.noPrice} sem preço legível` : ''}. Revise abaixo antes de salvar.`
+    ? `${pl(st.total,'oferta encontrada','ofertas encontradas')} · ${st.priced} com preço · ${st.withOld} com preço antigo/desconto · ${st.withCrop} com recorte${st.noCrop ? ` · ${st.noCrop} sem imagem (sem problema, o importante é o valor)` : ''}${st.noPrice ? ` · ${st.noPrice} sem preço legível` : ''}. Revise abaixo antes de salvar.`
     : 'Nenhuma oferta encontrada. Confira a foto ou cadastre manualmente.',
   { title: label, duration: 15000 })
 }
@@ -3932,12 +4015,12 @@ function reviewHTML() {
   const r = review
   return `<div class="card" style="margin-top:14px">
     <h3 style="margin-top:0">Revisar e subir para o site — confira e salve</h3>
-    ${r.rows.some(isFlagged) ? `<div class="notice err">⚠️ <b>${r.rows.filter(isFlagged).length} item(ns) para conferir</b> (condição de preço ou peso/quantidade não especificado): ${r.rows.filter(isFlagged).map((row) => `<b>${esc(row.product)}</b>${row.brand ? ' ' + esc(row.brand) : ''} — ${esc(offerCondition(row) || offerAlert(row))}`).join(' · ')}. Confira no folheto, ajuste ou limpe os campos Condição/Alerta de cada linha antes de salvar. Com condição/alerta, a oferta fica fora da comparação de avulso.</div>` : ''}
-    ${r.rows.some((row) => row.box && !row.crop) ? `<div class="notice err">⚠️ ${r.rows.filter((row) => row.box && !row.crop).length} oferta(s) estão sem o recorte da imagem. O preço continua valendo, mas confira no folheto antes de salvar.</div>` : ''}
+    ${r.rows.some(isFlagged) ? `<div class="notice err">⚠️ <b>${pl(r.rows.filter(isFlagged).length,'item','itens')} para conferir</b> (condição de preço ou peso/quantidade não especificado): ${r.rows.filter(isFlagged).map((row) => `<b>${esc(row.product)}</b>${row.brand ? ' ' + esc(row.brand) : ''} — ${esc(offerCondition(row) || offerAlert(row))}`).join(' · ')}. Confira no folheto, ajuste ou limpe os campos Condição/Alerta de cada linha antes de salvar. Com condição/alerta, a oferta fica fora da comparação de avulso.</div>` : ''}
+    ${r.rows.some((row) => row.box && !row.crop) ? `<div class="notice err">⚠️ ${pl(r.rows.filter((row) => row.box && !row.crop).length,'oferta está','ofertas estão')} sem o recorte da imagem. O preço continua valendo, mas confira no folheto antes de salvar.</div>` : ''}
     <p class="small muted">Corrija produto, quantidade, unidade e preço. Linha sem preço fica sinalizada e não é salva até preencher — nada de preço inventado. Oferta sem recorte de imagem não tem problema: o importante é o valor (e o valor anterior, quando o folheto mostra, com o desconto calculado).</p>
     <div id="rev-stats">${reviewStatsHTML(r.rows)}</div>
     <div id="rev-dup">${dupBannerHTML(r.rows)}</div>
-    ${r.failedPages?.length ? `<div class="notice err">⚠️ ${r.failedPages.length} página(s) ainda não foram lidas pela IA. As ofertas abaixo são das páginas já lidas.
+    ${r.failedPages?.length ? `<div class="notice err">⚠️ ${pl(r.failedPages.length,'página','páginas')} ainda não foram lidas pela IA. As ofertas abaixo são das páginas já lidas.
       <button class="btn small" id="rev-retry-pages" type="button">Ler as páginas que faltam</button></div>` : ''}
     <label>Mercado</label>
     <select id="rev-market">
@@ -4102,7 +4185,7 @@ function bindReview() {
       queueState.newCount = queueState.items.length
     }
     const savedStats = reviewStats(rows)
-    save(); toast(`${rows.length} oferta(s) salva(s) · ${savedStats.withOld} com desconto · ${savedStats.withCrop} com recorte${dupSkipped ? ` · ${dupSkipped} duplicada(s) ficou de fora` : ''}${mode === 'replace' ? ' · folheto anterior substituído' : ''}${skipped ? ` · ${skipped} sem preço ficou de fora` : ''}`,
+    save(); toast(`${pl(rows.length,'oferta salva','ofertas salvas')} · ${savedStats.withOld} com desconto · ${savedStats.withCrop} com recorte${dupSkipped ? ` · ${pl(dupSkipped,'duplicada','duplicadas')} ficou de fora` : ''}${mode === 'replace' ? ' · folheto anterior substituído' : ''}${skipped ? ` · ${skipped} sem preço ficou de fora` : ''}`,
       { title: 'Folheto cadastrado ✓', duration: 10000 })
     go('ofertas')
   }
@@ -4326,12 +4409,14 @@ function openPriceHistory(offerId) {
   const minRec = records.length ? [...records].sort((a, b) => a.price - b.price)[0] : null
   const avg = prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : 0
   const markets = [...new Set(records.map((h) => h.marketName || marketName(h.marketId)))].sort()
+  const recDates = records.map((h) => dateOnly(h.recordedAt)).filter(Boolean).sort()
+  const recPeriod = recDates.length ? `de ${fmtDate(recDates[0])} a ${fmtDate(recDates[recDates.length - 1])}` : ''
   const modal = document.createElement('div')
   modal.className = 'history-modal'
   modal.innerHTML = `<div class="history-panel" role="dialog" aria-label="Histórico de preço">
     <div class="row"><h2 style="margin:0">${esc(o.product)} ${o.qty}${esc(o.unit)}</h2>
       <button class="vbtn narrow" data-close-history>← Voltar</button></div>
-    <p class="muted">Histórico do mesmo produto + quantidade, qualquer marca. Atual: ${oldPriceHTML(o)}
+    <p class="muted">Histórico do mesmo produto + quantidade, qualquer marca, em ${pl(markets.length,'mercado','mercados')} ${recPeriod} — esse histórico completo, desde jan/2026 com varredura diária, existe para todos os produtos no site. Atual: ${oldPriceHTML(o)}
       <b class="price">${money(o.price)}</b> ${discountBadge(o)} no ${esc(marketName(o.marketId))}.</p>
     ${observationHTML(o)}
     <div class="notice verdict-olivia ${v.cls === 'ok' ? 'ok' : v.cls === 'exp' ? 'err' : ''}">
@@ -4341,13 +4426,13 @@ function openPriceHistory(offerId) {
       ${minRec?.offerId ? `<br><button class="chip" data-hist-flyer="${minRec.offerId}" style="margin-top:6px">Ver o folheto do menor preço (${fmtDate(minRec.recordedAt)}) ›</button>` : ''}</div></div>
     <div class="grid cards">
       <div class="card"><div class="lbl">Registros</div><div class="num">${records.length}</div>
-        <div class="lbl">${markets.length} mercado(s)</div></div>
+        <div class="lbl">em ${pl(markets.length,'mercado','mercados')}, ${recPeriod}, incluindo a oferta atual</div></div>
       <div class="card"><div class="lbl">Menor preço já visto</div><div class="num" style="font-size:1.45rem">${minRec ? money(minRec.price) : '—'}</div>
         <div class="lbl">${minRec ? `${fmtDate(minRec.recordedAt)} · ${esc(minRec.marketName || marketName(minRec.marketId))}` : ''}</div></div>
       <div class="card"><div class="lbl">Preço médio</div><div class="num" style="font-size:1.45rem">${prices.length ? money(avg) : '—'}</div>
-        <div class="lbl">de todos os registros</div></div>
+        <div class="lbl">média dos ${pl(records.length,'registro','registros')} em ${pl(markets.length,'mercado','mercados')}, ${recPeriod}</div></div>
       <div class="card"><div class="lbl">Mediana</div><div class="num" style="font-size:1.45rem">${prices.length ? money(medianOf(prices)) : '—'}</div>
-        <div class="lbl">preço típico histórico</div></div>
+        <div class="lbl">preço típico dos mesmos registros e período</div></div>
     </div>
     <h3 class="olivia-head">${mascotAnim('olivia-calendario-historico', 'olivia-head-anim')} Evolução do preço por mercado</h3>
     <div class="history-filters">
@@ -4357,7 +4442,7 @@ function openPriceHistory(offerId) {
       <div><label>Ordenar por</label><select id="hist-sort">
         <option value="data-desc">Data (mais recente)</option><option value="data-asc">Data (mais antiga)</option>
         <option value="preco-asc">Preço (menor)</option><option value="preco-desc">Preço (maior)</option>
-        <option value="desconto">Maior desconto</option></select></div>
+        <option value="desconto">Maior desconto anunciado no folheto</option></select></div>
       <label class="check" style="margin:0;align-self:end"><input type="checkbox" id="hist-cheaper"> Só mais baratos que o atual</label>
     </div>
     <p class="small muted" id="hist-count"></p>
@@ -4383,7 +4468,7 @@ function openPriceHistory(offerId) {
       : sort === 'desconto' ? discountPct(b) - discountPct(a)
       : String(b.recordedAt).localeCompare(String(a.recordedAt)))
     modal.querySelector('#hist-count').textContent =
-      `${rows.length} de ${records.length} registro(s) com os filtros atuais.`
+      `${rows.length} de ${pl(records.length,'registro','registros')} com os filtros atuais.`
     modal.querySelector('#hist-chart').innerHTML =
       historyChart([...rows].sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt))))
     modal.querySelector('#hist-table').innerHTML = rows.length ? `<table class="resp-table">
@@ -4699,7 +4784,7 @@ function friendlyAuthError(error) {
 // Por isso o contador de novas aparece em destaque para o admin não perder.
 let suggestionsState = { status: 'idle', items: [], newCount: 0 }
 const newSuggestionsBadge = () => (isAdmin() && suggestionsState.newCount > 0
-  ? `<span class="sug-count" title="${suggestionsState.newCount} sugestão(ões) nova(s) aguardando leitura">${suggestionsState.newCount}</span>` : '')
+  ? `<span class="sug-count" title="${pl(suggestionsState.newCount,'sugestão nova','sugestões novas')} aguardando leitura">${suggestionsState.newCount}</span>` : '')
 async function loadSuggestionCount() {
   if (!sb || !isAdmin()) { suggestionsState.newCount = 0; return }
   const { count, error } = await sb.from('feature_suggestions')
@@ -4757,10 +4842,10 @@ function bindSuggestionAdmin() {
 // igual às sugestões. O admin confere no folheto e marca o status.
 let reportsState = { status: 'idle', items: [], newCount: 0 }
 const newReportsBadge = () => (isAdmin() && reportsState.newCount > 0
-  ? `<span class="sug-count" title="${reportsState.newCount} oferta(s) reportada(s) aguardando revisão">${reportsState.newCount}</span>` : '')
+  ? `<span class="sug-count" title="${pl(reportsState.newCount,'oferta reportada','ofertas reportadas')} aguardando revisão">${reportsState.newCount}</span>` : '')
 const adminAlertsBadge = () => {
   const total = (isAdmin() ? suggestionsState.newCount + reportsState.newCount : 0)
-  return total > 0 ? `<span class="sug-count" title="${suggestionsState.newCount} sugestão(ões) e ${reportsState.newCount} oferta(s) reportada(s) aguardando">${total}</span>` : ''
+  return total > 0 ? `<span class="sug-count" title="${pl(suggestionsState.newCount,'sugestão','sugestões')} e ${pl(reportsState.newCount,'oferta reportada','ofertas reportadas')} aguardando">${total}</span>` : ''
 }
 async function loadReportCount() {
   if (!sb || !isAdmin()) { reportsState.newCount = 0; return }
@@ -4926,10 +5011,10 @@ function vConta() {
       <button class="btn narrow" data-go="estudio">${icon('instagram')} Abrir Estúdio de Prompts</button>
       <h3>Ofertas reportadas${newReportsBadge()}</h3>
       <p class="small muted">Alertas de usuários logados sobre valores divergentes (a extração é feita por IA). Confira no folheto, corrija a oferta se for o caso e marque o status — nada é corrigido automaticamente.</p>
-      ${reportsState.newCount > 0 ? `<div class="notice">Você tem <b>${reportsState.newCount} reporte(s) novo(s)</b> aguardando revisão.</div>` : ''}
+      ${reportsState.newCount > 0 ? `<div class="notice">Você tem <b>${pl(reportsState.newCount,'reporte novo','reportes novos')}</b> aguardando revisão.</div>` : ''}
       <div id="admin-reports">${adminReportsHTML()}</div>
       <h3>Sugestões recebidas${newSuggestionsBadge()}</h3>
-      ${suggestionsState.newCount > 0 ? `<div class="notice">Você tem <b>${suggestionsState.newCount} sugestão(ões) nova(s)</b> aguardando leitura. Mude o status abaixo para marcar como lida/analisada.</div>` : ''}
+      ${suggestionsState.newCount > 0 ? `<div class="notice">Você tem <b>${pl(suggestionsState.newCount,'sugestão nova','sugestões novas')}</b> aguardando leitura. Mude o status abaixo para marcar como lida/analisada.</div>` : ''}
       <div id="admin-suggestions">${adminSuggestionsHTML()}</div>` : ''}
       <h3>Novidades ✨${newsDot()}</h3>
       <p class="small muted">O que entrou de novo no PriceLens.AI, com data e explicação de como funciona. Quando houver novidade desde o seu último acesso, ela aparece sozinha ao logar.</p>
@@ -5024,7 +5109,7 @@ async function loadMySupporterBadge() {
     const n = Number(data.contributions || 0)
     const monthly = Number(data.monthly_amount || 0)
     box.innerHTML = `<span class="supporter-badge gold">${n >= 3 || data.active_subscription ? '💛 Apoiador fiel' : '💛 Apoiador'} do PriceLens.AI</span>
-      <small class="muted">${n} apoio(s) confirmado(s)${data.active_subscription
+      <small class="muted">${pl(n,'apoio confirmado','apoios confirmados')}${data.active_subscription
         ? ` · assinatura mensal ativa de ${money(monthly)}/mês` : ''} · obrigado!</small>`
   } catch { /* selo é enfeite: silêncio se falhar */ }
 }
@@ -5312,7 +5397,7 @@ function bind() {
         if (crop) { o.crop = crop; o.pageId = page.id; ok++ } else suspect++
       }
       save(); await syncPublic(); render()
-      toast(`${ok} recorte(s) refeito(s)${suspect ? ` · ${suspect} caixa(s) suspeita(s) — confira e, se estiver errada, releia a página` : ''}${noBox ? ` · ${noBox} sem caixa (precisa reler o folheto)` : ''}`,
+      toast(`${pl(ok,'recorte refeito','recortes refeitos')}${suspect ? ` · ${pl(suspect,'caixa suspeita','caixas suspeitas')} — confira e, se estiver errada, releia a página` : ''}${noBox ? ` · ${noBox} sem caixa (precisa reler o folheto)` : ''}`,
         { title: '✂️ Re-recorte concluído', duration: 15000 })
     } finally { hideLoading() }
   } })
@@ -5373,7 +5458,7 @@ function bind() {
       }
     }
     syncPublic(); render()
-    toast(`Verificação concluída: ${fixed} correção(ões) aplicada(s)`)
+    toast(`Verificação concluída: ${pl(fixed,'correção aplicada','correções aplicadas')}`)
   }
   // mercados
   const nm = $('#new-market')
@@ -5418,7 +5503,7 @@ function bind() {
         try { const c = await geocode(m.address); if (c) { m.lat = c.lat; m.lng = c.lng; n++ } } catch { /* segue */ }
       }
     }
-    syncPublic(); render(); toast(n ? `${n} endereço(s)/coordenada(s) preenchido(s)` : 'Nada novo para preencher')
+    syncPublic(); render(); toast(n ? `${pl(n,'endereço','endereços')}/coordenadas preenchidos` : 'Nada novo para preencher')
   }
   const tg = $('#toggle-geo')
   if (tg) tg.onclick = () => {
@@ -5435,7 +5520,7 @@ function bind() {
           alerted.add(m.id)
           const pending = S.list.filter((i) =>
             S.offers.find((o) => o.id === i.offerId)?.marketId === m.id).length
-          const msg = `Você está perto do ${m.name}${pending ? ` — ${pending} item(ns) da sua lista aqui` : ''}.`
+          const msg = `Você está perto do ${m.name}${pending ? ` — ${pl(pending,'item','itens')} da sua lista aqui` : ''}.`
           toast('' + msg)
           const ga = $('#geo-alert')
           if (ga) ga.innerHTML = `<div class="notice">${esc(msg)}
@@ -5488,9 +5573,9 @@ function bind() {
   const cp = $('#copy-list')
   if (cp) cp.onclick = async () => {
     const A = listAnalysis()
-    const lines = A.items.map(({ item, offer }) =>
-      `${item.amount}x ${offer.product} ${offer.qty}${offer.unit} — ${money(offer.price)} (${marketName(offer.marketId)})`)
-    const text = `🛒 Lista PriceLens.AI\n${lines.join('\n')}\nTotal: ${money(A.split)} (menores preços) · economia de ${money(A.saving)}`
+    const lines = A.items.map(({ item, best }) =>
+      `${item.amount}x ${best.product} ${best.qty}${best.unit} — ${money(best.price * item.amount)} (${marketName(best.marketId)}, ${validityLabel(best)})`)
+    const text = `🛒 Lista PriceLens.AI (menor preço de cada item)\n${lines.join('\n')}\nTotal: ${money(A.split)} · economia de ${money(A.saving)} contra os preços atuais da lista, trocando cada item para o mercado mais barato`
     try { await navigator.clipboard.writeText(text); toast('Lista copiada') }
     catch { prompt('Copie sua lista:', text) } }
   // ceia

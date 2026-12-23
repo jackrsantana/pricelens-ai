@@ -3,6 +3,41 @@
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
 
+- **O que mudou (estatísticas com critério, 1º x 2º preço):** Jackson
+  chamou a reserva em 23/12 07:58 e autorizou processar o código às
+  08:10 (principal parada, turno desta conta). Refatoração caçando
+  estatística sem sentido em todo o sistema. Causa do exemplo dele
+  (Picanha R$ 69,98 ABC contra R$ 112,90 sem dizer de quem): o detalhe
+  da rosca omitia o mercado rival. Agora: (1) economia é sempre 1º
+  menor preço contra o 2º menor de outro mercado (groups() ganhou
+  `rival`; saving/savingPct recalculados), nomeando mercado, preço e
+  validade dos dois lados — vale Dashboard, Comparativo, Ofertas,
+  insights/Olívia (resumo da IA com segundoPreco/mercadoSegundo e
+  critério escrito) e Estúdio (rivalsOf só o 2º colocado, linhazinha
+  "Comparativo (2º menor preço)", legenda idem). (2) "Economia
+  potencial/somada" sempre com a premissa escrita (1 unidade de cada
+  produto comparado no mais barato). (3) Plural correto via helper
+  pl() em todo o sistema, fim do "(s)". (4) categoryOf por palavra
+  inteira, 11 categorias amplas (Pet, Utilidades e casa novas), sem
+  falso positivo (ovo em novo, sal em salsicha); rosca top 7 + Demais
+  categorias, mesma base de %; janela "próximos 7 dias" = hoje + 6.
+  (5) Desconto anunciado nunca mais se mistura com queda vs mediana:
+  discountSource() rotula pela fonte; "Maiores quedas comprovadas" só
+  com base histórica; veredito nomeia mercados/período e mediana (não
+  "média"). (6) Placar com denominador e zeros, empate do líder,
+  "maior economia" ordenada em R$, preço por kg/L normalizado, desejo
+  por preço por kg/L, lista copiada fecha com o total, inteligência
+  econômica com denominadores e critério ±5% escrito. (7) Observação
+  do histórico comparável de todos os produtos no período varrido
+  neste ano: rodapé/legenda do Estúdio, legenda do carrossel e textos
+  do site. Arquivos: src/main.js, src/instagram-studio.js, src/pwa.js,
+  src/changelog.js, STATUS.md. Build ok. Pendente: conferência visual
+  de Jackson no aparelho (Dashboard mobile, rosca, Estúdio) e deploy
+  confirmado no publicado.
+- **Última conta que trabalhou:** pessoal (jack.rsantana@gmail.com, a
+  reserva), chamada por Jackson, reconciliada sobre a main 09e405b
+  [pricelens] sem reverter nada.
+- **Quando:** 2026-12-23 de manhã (refatoração de estatísticas)
 - **O que mudou (hashtags de volume):** Jackson corrigiu em 23/12:
   hashtags estavam específicas demais; quer as genéricas de maior
   engajamento/volume ligadas ao tema. Gerador agora: exatamente 5 =

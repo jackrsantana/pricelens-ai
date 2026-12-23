@@ -298,6 +298,7 @@ export function createPwa({ getSb, getUser, getView, toast, render, esc }) {
     render()
   }
 
+  const pl = (n, sing, plur) => `${n} ${Number(n) === 1 ? sing : plur}`
   const unread = () => state.notifications.filter((n) => !n.read_at).length
 
   function installSteps() {
@@ -447,7 +448,7 @@ export function createPwa({ getSb, getUser, getView, toast, render, esc }) {
         <button class="btn narrow" id="push-enable" ${state.busy ? 'disabled' : ''}>🔔 Ativar avisos push</button>`
     }
     const list = state.notifications.length ? `
-      <h4 style="margin:14px 0 6px">Seus avisos ${unread() ? `<span class="badge warn">${unread()} novo(s)</span>` : ''}</h4>
+      <h4 style="margin:14px 0 6px">Seus avisos ${unread() ? `<span class="badge warn">${pl(unread(),'novo','novos')}</span>` : ''}</h4>
       ${state.notifications.map((n) => `
         <div class="radio-card ${n.read_at ? '' : 'on'}" style="margin-bottom:8px">
           <b>${esc(n.title)}</b>

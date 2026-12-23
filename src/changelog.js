@@ -18,6 +18,24 @@
 
 export const CHANGELOG = [
   {
+    id: 'comparativo-segundo-preco-2026-12-23',
+    audience: 'todos',
+    at: '2026-12-23T08:14:00-03:00',
+    when: '23/12 · 08:14',
+    icon: '⚔️',
+    title: 'Comparativo agora é 1º contra 2º menor preço, com os dois mercados nomeados',
+    desc: 'Correção pedida por Jackson: nenhuma estatística mostra mais um preço rival sem dizer de qual mercado ele é. A economia de cada produto agora é a diferença do menor preço para o SEGUNDO menor preço, de outro mercado, mesmo produto + quantidade, com mercado e validade dos dois lados escritos. A “economia somada” diz a premissa (1 unidade de cada produto comparado no mercado mais barato), desconto anunciado no folheto não se mistura mais com queda comprovada contra a mediana histórica, e as categorias foram refeitas para “Outros” não dominar o gráfico. No site dá para comparar o histórico de preços de todos os produtos em todo o período que o sistema varreu neste ano.',
+  },
+  {
+    id: 'estudio-comparativo-segundo-preco-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T08:14:00-03:00',
+    when: '23/12 · 08:14',
+    icon: '🎨',
+    title: 'Estúdio: comparativo da arte só com o 2º menor preço',
+    desc: 'A linhazinha “Comparativo” da arte e da legenda agora mostra só o segundo menor preço, de outro mercado, nomeado — nunca o mais caro nem lista de rivais. Destaque continua sendo o mais barato com a validade colada. Legenda e rodapé da arte ganharam a observação de que no site dá para comparar o histórico de preços de todos os produtos em todo o período varrido neste ano.',
+  },
+  {
     id: 'estudio-hashtags-volume-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T07:00:00-03:00',
