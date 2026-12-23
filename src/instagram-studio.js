@@ -1,4 +1,4 @@
-// ---------- Estúdio Instagram / Prompt do Top (somente admin) ----------
+// ---------- Estúdio de Prompts (somente admin) ----------
 // Decisão de Jackson em 2026-12-19: o Estúdio NÃO gera imagem. Ele monta o
 // prompt pronto para o Gemini (critério de economia/oferta fantasma, mascote,
 // itens reais do Top) e Jackson cola no Gemini junto da imagem de referência
@@ -33,6 +33,7 @@ export function createInstagramStudio(ctx) {
     resolvedCriterion: null,
     // Tela minimalista (22/12): só o que varia é personalizável.
     layout: 'grade', // grade | pilha
+    format: 'unico', // unico | carrossel (várias lâminas)
     themeSel: 'Cesta Econômica', // categoria temática da arte
     customDate: '', // AAAA-MM-DD (vazio = data-base)
     customTime: '', // HH:MM (vazio = agora, America/Sao_Paulo)
@@ -48,10 +49,49 @@ export function createInstagramStudio(ctx) {
   // Categorias temáticas da arte (lista do Jack). O casamento usa a
   // categoria já calculada do produto + termos do tema; é classificação
   // para montar a arte, nunca altera preço/validade/mercado.
-  const THEME_CATEGORIES = ['Hortifruti', 'Carnes', 'Limpeza', 'Cuidados Pessoais',
-    'Fitness', 'Bebidas', 'Padaria & Café da Manhã', 'Mercearia', 'Bombonière',
-    'Cesta Econômica']
+  const THEME_CATEGORIES = ['Cesta Econômica', 'Hortifruti', 'Dia do Hortifruti',
+    'Quarta Verde', 'Carnes', 'Churrasco', 'Frango & Aves', 'Peixes & Frutos do Mar',
+    'Frios & Embutidos', 'Laticínios & Ovos', 'Padaria & Café da Manhã',
+    'Mercearia', 'Arroz, Feijão & Básicos', 'Massas & Molhos', 'Congelados',
+    'Bebidas', 'Vinhos', 'Cervejas', 'Refrigerantes & Sucos', 'Café & Chás',
+    'Bombonière', 'Doces & Sobremesas', 'Biscoitos & Snacks', 'Fitness',
+    'Limpeza', 'Lavanderia', 'Cuidados Pessoais', 'Beleza', 'Bebê & Crianças',
+    'Pet', 'Casa & Utilidades', 'Natal', 'Ano Novo', 'Páscoa', 'Festa Junina',
+    'Dia das Mães', 'Dia dos Pais', 'Dia dos Namorados', 'Carnaval',
+    'Volta às Aulas', 'Black Friday', 'Fim de Semana', 'Economia da Semana']
   const THEME_TERMS = {
+    'Dia do Hortifruti': [], 'Quarta Verde': [],
+    Churrasco: ['carne', 'linguica', 'frango', 'costela', 'picanha', 'acem', 'patinho', 'pernil', 'lombo', 'carvao', 'cerveja', 'farofa', 'pao de alho'],
+    'Frango & Aves': ['frango', 'galinha', 'peito', 'coxa', 'sobrecoxa', 'asa', 'chester', 'peru'],
+    'Peixes & Frutos do Mar': ['peixe', 'tilapia', 'salmao', 'camarao', 'atum', 'sardinha', 'bacalhau'],
+    'Frios & Embutidos': ['presunto', 'queijo', 'mortadela', 'salame', 'bacon', 'salsicha', 'linguica', 'mussarela'],
+    'Laticínios & Ovos': ['leite', 'queijo', 'iogurte', 'manteiga', 'margarina', 'requeijao', 'ovo', 'nata'],
+    'Arroz, Feijão & Básicos': ['arroz', 'feijao', 'oleo', 'acucar', 'sal', 'farinha', 'macarrao', 'cafe'],
+    'Massas & Molhos': ['macarrao', 'massa', 'molho', 'extrato', 'lasanha', 'pizza', 'ketchup', 'maionese'],
+    Congelados: ['congelado', 'pizza', 'lasanha', 'sorvete', 'hamburguer', 'nuggets', 'batata frita', 'polpa'],
+    Vinhos: ['vinho', 'espumante', 'champagne', 'prosecco', 'frisante', 'sangria'],
+    Cervejas: ['cerveja', 'long neck', 'latao'],
+    'Refrigerantes & Sucos': ['refrigerante', 'suco', 'nectar', 'refresco', 'energetico', 'isotonico', 'agua'],
+    'Café & Chás': ['cafe', 'cha', 'achocolatado', 'capuccino', 'cappuccino'],
+    'Doces & Sobremesas': ['chocolate', 'doce', 'bombom', 'pudim', 'mousse', 'sorvete', 'panetone', 'bolo', 'leite condensado'],
+    'Biscoitos & Snacks': ['biscoito', 'bolacha', 'salgadinho', 'amendoim', 'castanha', 'pipoca', 'batata palha'],
+    Lavanderia: ['sabao', 'amaciante', 'detergente', 'agua sanitaria', 'alvejante', 'tira manchas'],
+    Beleza: ['shampoo', 'condicionador', 'hidratante', 'protetor solar', 'sabonete', 'desodorante', 'tintura'],
+    'Bebê & Crianças': ['fralda', 'lenco umedecido', 'papinha', 'leite em po', 'mucilon', 'achocolatado', 'biscoito'],
+    Pet: ['racao', 'pet', 'areia higienica', 'sache'],
+    'Casa & Utilidades': ['papel higienico', 'papel toalha', 'guardanapo', 'esponja', 'saco de lixo', 'vela', 'pilha', 'lampada'],
+    Natal: ['panetone', 'chocotone', 'peru', 'chester', 'lombo', 'pernil', 'vinho', 'espumante', 'nozes', 'castanha', 'uva passa', 'farofa', 'azeite'],
+    'Ano Novo': ['espumante', 'vinho', 'cerveja', 'lentilha', 'uva', 'pernil', 'lombo', 'queijo'],
+    'Páscoa': ['chocolate', 'ovo de pascoa', 'bacalhau', 'peixe', 'azeite', 'vinho'],
+    'Festa Junina': ['milho', 'canjica', 'pacoca', 'amendoim', 'pipoca', 'cuscuz', 'fuba', 'quentao', 'vinho'],
+    'Dia das Mães': ['chocolate', 'vinho', 'queijo', 'bolo', 'cafe', 'espumante', 'bombom'],
+    'Dia dos Pais': ['cerveja', 'carne', 'churrasco', 'vinho', 'queijo', 'amendoim'],
+    'Dia dos Namorados': ['vinho', 'chocolate', 'queijo', 'espumante', 'morango', 'fondue'],
+    Carnaval: ['cerveja', 'refrigerante', 'energetico', 'agua', 'salgadinho', 'amendoim'],
+    'Volta às Aulas': ['biscoito', 'suco', 'leite', 'achocolatado', 'cereal', 'pao', 'fruta', 'iogurte'],
+    'Black Friday': [],
+    'Fim de Semana': ['cerveja', 'carne', 'linguica', 'refrigerante', 'pizza', 'sorvete', 'chocolate'],
+    'Economia da Semana': [],
     'Cuidados Pessoais': ['shampoo', 'condicionador', 'pasta de dente', 'creme dental',
       'sabonete', 'desodorante', 'escova de dente', 'fio dental', 'absorvente', 'fralda',
       'protetor solar', 'hidratante', 'barbeador', 'lenco'],
@@ -66,8 +106,10 @@ export function createInstagramStudio(ctx) {
   function themeMatch(r) {
     const p = normTxt(r.o.product)
     switch (st.themeSel) {
-      case 'Hortifruti': return r.category === 'Hortifruti'
+      case 'Hortifruti': case 'Dia do Hortifruti': case 'Quarta Verde':
+        return r.category === 'Hortifruti'
       case 'Carnes': return r.category === 'Carnes e frios'
+      case 'Black Friday': case 'Economia da Semana': return true
       case 'Limpeza': return r.category === 'Limpeza'
       case 'Cuidados Pessoais': return r.category === 'Higiene' ||
         THEME_TERMS['Cuidados Pessoais'].some((t) => p.includes(t))
@@ -76,6 +118,26 @@ export function createInstagramStudio(ctx) {
       case 'Cesta Econômica': return CESTA_TERMS.some((t) => p.includes(t))
       default: return (THEME_TERMS[st.themeSel] || []).some((t) => p.includes(t))
     }
+  }
+
+  // Inteligência de calendário: sugere a categoria temática do dia/data.
+  function seasonalTheme(iso) {
+    const d = new Date((iso || baseDate()) + 'T12:00:00Z')
+    const m = d.getUTCMonth() + 1, day = d.getUTCDate(), dow = d.getUTCDay()
+    const nthSunday = (month, n) => { const x = new Date(Date.UTC(d.getUTCFullYear(), month - 1, 1)); return 1 + ((7 - x.getUTCDay()) % 7) + (n - 1) * 7 }
+    if (m === 12 && day <= 25) return 'Natal'
+    if ((m === 12 && day >= 26) || (m === 1 && day <= 2)) return 'Ano Novo'
+    if (m === 11 && day >= 20) return 'Black Friday'
+    if (m === 6 && day >= 10 && day <= 13) return 'Dia dos Namorados'
+    if (m === 6) return 'Festa Junina'
+    if (m === 5 && Math.abs(day - nthSunday(5, 2)) <= 7) return 'Dia das Mães'
+    if (m === 8 && Math.abs(day - nthSunday(8, 2)) <= 7) return 'Dia dos Pais'
+    if (m === 1 || m === 2) return day <= 7 && m === 2 ? 'Carnaval' : 'Volta às Aulas'
+    if (dow === 3) return 'Quarta Verde'
+    if (dow === 2) return 'Dia do Hortifruti'
+    if (dow === 5 || dow === 6) return 'Churrasco'
+    if (dow === 0) return 'Fim de Semana'
+    return 'Cesta Econômica'
   }
 
   // ---------- relatório do dia (só números reais) ----------
@@ -308,7 +370,9 @@ export function createInstagramStudio(ctx) {
       .map((o) => ({ marketId: o.marketId, price: o.price }))
   }
   const rivalLine = (r) => (r.rivals && r.rivals.length)
-    ? [r.o, ...r.rivals].map((x) => `${marketName(x.marketId)} ${money(x.price)}`).join(' · ')
+    ? [r.o, ...r.rivals].map((x) => `${marketName(x.marketId)} ${money(x.price)}`).join(' · ') +
+      (() => { const d = r.rivals[0].price - r.o.price
+        return d > 0 ? ` — economize ${money(d)} (${(d / r.rivals[0].price * 100).toFixed(0)}%)` : '' })()
     : ''
 
   function topPool() {
@@ -784,7 +848,7 @@ export function createInstagramStudio(ctx) {
       'Preço conferido mercado a mercado, com validade no card',
       'Quem ganha na comparação é o seu bolso'])
     if (field === 'footer') return pick([
-      'Sistema em fase BETA • Apoie no link da bio\n@pricelens.ai • tinyurl.com/pricelens-ai\nConfira a validade no site. Conteúdo assistido por IA.',
+      'Sistema em fase BETA • Apoie no link da bio\n@pricelens.ai • tinyurl.com/pricelens-ai\nAchou preço divergente? Reporte no site. Conteúdo assistido por IA.',
       '@pricelens.ai • tinyurl.com/pricelens-ai\nNo site tem muito mais ofertas — entra lá e compara!\nPreços dos folhetos vigentes. Selo IA: imagem ilustrativa.',
       'PriceLens.AI em fase BETA • São Gotardo/MG\n@pricelens.ai • tinyurl.com/pricelens-ai\nConteúdo assistido por IA, preços reais dos folhetos.'])
     if (field === 'date') return pick([todayISO(), addDays(1), addDays(2)])
@@ -807,7 +871,7 @@ export function createInstagramStudio(ctx) {
       `fixed PriceLens.AI logo, 3D mascot ${(MASCOT_NAME[st.mascot] || 'Lupi').toUpperCase()} framed inside a clean bordered container with zero cropping, ` +
       `${st.layout === 'pilha' ? 'STACK' : 'GRID'} layout, theme ${st.themeSel}, headline '${title}', ` +
       `date/time '${fmtDate(baseDate())} ${artTime()}', crisp cards showing real prices and equivalent competitor price comparison badges, ` +
-      `subtle AI-assisted badge, high legibility, no watermark clutter. Exact offers (never invent prices): ${offers || 'none selected'} --ar 4:5`
+      `subtle AI-assisted badge, high legibility, no watermark clutter${st.format === 'carrossel' ? ', CAROUSEL format: cover slide plus slides with up to 5 cards each, same template on every slide' : ''}. All artwork text in Portuguese verbatim. Exact offers (never invent prices): ${offers || 'none selected'} --ar 4:5`
   }
   const suggestPreviewTitle = (items) =>
     `${st.themeSel.toUpperCase()}: ${items.length} OFERTAS PRA ECONOMIZAR`
@@ -846,7 +910,8 @@ export function createInstagramStudio(ctx) {
       'Sistema em fase BETA • Apoie o projeto no link da bio e ajude a manter no ar',
       '@pricelens.ai • tinyurl.com/pricelens-ai',
       'No site tem muito mais ofertas e formas de economizar — entra lá e compara!',
-      'Preços dos folhetos vigentes, confira a validade no site. Conteúdo assistido por IA: imagens ilustrativas.',
+      'Preços dos folhetos vigentes, confira a validade no site. Achou alguma oferta divergente? Reporte direto no site.',
+      'Conteúdo assistido por IA: imagens ilustrativas.',
     ].join('\n')
     const stamp = `${fmtDate(baseDate())} às ${artTime()}`
     // Novos mercados/ofertas: só anuncia se houve inclusão recente de verdade.
@@ -869,7 +934,8 @@ export function createInstagramStudio(ctx) {
       ]
       if (r.o.oldPrice > r.o.price) bits.push(`"De: ${money(r.o.oldPrice)}" riscado pequeno e preço atual grande "${money(r.o.price)}", badge laranja "-${Math.round(r.disc)}%"`)
       else bits.push(`sem preço anterior no folheto: NÃO inventar "De:", NÃO criar badge de desconto; preço atual grande "${money(r.o.price)}" no mesmo lugar e tamanho dos demais cards`)
-      if (r.condition) bits.push(`CONDIÇÃO OBRIGATÓRIA NO CARD, em destaque junto do preço: "${r.condition}" — este preço NÃO é avulso; nunca apresentar sem a condição`)
+      if (r.condition) bits.push(`MANDATORY CONDITION ON THE CARD, highlighted next to the price, verbatim in Portuguese: "${r.condition}" — this price is NOT a single-unit price; never show it without the condition`)
+      if (r.alert) bits.push(`OBSERVATION FRAME ON THE CARD (small readable frame, never overlapping the price), verbatim in Portuguese: "📌 ${r.alert}" — do not invent weight/quantity the flyer does not state`)
       // Selo que é o próprio preço duplicava a etiqueta laranja e quebrava
       // o padrão: badge só quando é desconto/métrica diferente do preço.
       if (r.badge && r.badge !== money(r.o.price) && !(r.o.oldPrice > r.o.price && r.badge === `-${Math.round(r.disc)}%`)) {
@@ -887,27 +953,27 @@ export function createInstagramStudio(ctx) {
     const mascotName = MASCOT_NAME[st.mascot] || 'Lupi'
     const mascotIdentity = MASCOT_IDENTITY[st.mascot] || MASCOT_IDENTITY.lupi
     return [
-      'TAREFA: gerar a nova edição do folheto do PriceLens.AI a partir das DUAS imagens anexadas, sem redesenhar nada.',
+      'TASK: generate the new edition of the PriceLens.AI flyer from the TWO attached images, without redesigning anything. All instructions are in English, but every text that appears IN THE ARTWORK must be in Portuguese, copied verbatim from the quoted strings.',
       `- ANEXO 1 (molde de layout): a arte aprovada do Top anterior. Ela é o TEMPLATE TRAVADO: mesma grade, mesmas proporções, mesmas posições, mesmas fontes, mesmas cores, mesmas medalhas, mesmo rodapé. Referência de formato: ${reference}.`,
       `- ANEXO 2 (identidade do mascote): a folha oficial do mascote ${mascotName} (frente, lados e costas). Use a VISTA DE FRENTE como identidade exata do personagem no topo.`,
       '',
-      'MOLDE TRAVADO — SÓ TROQUE OS SLOTS:',
-      'Proibido redesenhar, mover, remover, adicionar ou enfeitar qualquer elemento do anexo 1. A arte nova tem que ser idêntica à referência, variando SOMENTE estes slots:',
-      '1) o título; 2) o subtítulo da faixa (critério + data + HORÁRIO); 3) o selo de novidades, quando indicado abaixo; 4) o mascote do canto superior direito; 5) o conteúdo dos cards de ofertas.',
+      'LOCKED TEMPLATE — ONLY SWAP THE SLOTS:',
+      'Do not redesign, move, remove, add or decorate any element from attachment 1. The new artwork must be identical to the reference, changing ONLY these slots:',
+      '1) the headline; 2) the subtitle band (criterion + date + TIME); 3) the news badge, when indicated below; 4) the mascot at the top right; 5) the offer cards content.',
       'Todo o resto fica exatamente como no anexo 1: logo "PriceLens.AI" no canto superior esquerdo (Price em branco, Lens em degradê amarelo-laranja, .AI em laranja), fundo preto com brilho dourado, título gigante dourado 3D, faixa de subtítulo, cards escuros com moldura dourada em 2 colunas, medalhas ouro/prata/bronze nos 3 primeiros e círculo dourado com o número nos demais, confetes só nas bordas e rodapé em faixa escura.',
       '',
-      `IDENTIDADE DO MASCOTE TRAVADA (${mascotName}):`,
+      `LOCKED MASCOT IDENTITY (${mascotName}):`,
       `- ${st.mascotDesc.trim() || MASCOT_DESC[st.mascot] || MASCOT_DESC.lupi}.`,
       `- Traços oficiais obrigatórios: ${mascotIdentity}.`,
       '- O mascote é o personagem do anexo 2, vista de frente, inteiro, sem nenhum corte e com margem das bordas, no mesmo lugar e tamanho do mascote do anexo 1. Não trocar a roupa, não adicionar acessório, não mudar cores nem proporções do personagem.',
       ...(st.mascotPose.trim() ? [`- Pose/cena pedida: ${st.mascotPose.trim()} — só a pose muda; roupa, acessórios e traços continuam os oficiais acima.`] : []),
       '',
-      'TEXTO VERBATIM:',
-      '- Todo texto entre aspas neste prompt deve ser copiado EXATAMENTE como está escrito, letra por letra, incluindo acentos, preços, datas e o horário. Não resumir, não traduzir, não corrigir, não abreviar.',
+      'VERBATIM TEXT (Portuguese in the artwork):',
+      '- Every quoted text in this prompt must be copied EXACTLY as written, letter by letter, in Portuguese, including accents, prices, dates and time. Do not summarize, translate, fix or abbreviate.',
       `- O subtítulo da faixa tem que trazer o horário de geração em destaque, exatamente assim: "atualizado em ${stamp}". Horário omitido ou trocado = arte errada.`,
       '- Nenhum texto inventado e nenhuma frase repetida de card em card além do que está especificado em cada item.',
       '',
-      'PADRÃO ÚNICO DE CARD (igual nos ' + n + ' cards, com ou sem desconto):',
+      'SINGLE CARD STANDARD (identical across all ' + n + ' cards, with or without discount):',
       '- Estrutura fixa: medalha/número no canto superior esquerdo do card, imagem do produto à esquerda, nome do produto em destaque, marca·quantidade menor e padronizada abaixo do nome, selo do mercado, validade, preço.',
       '- Com preço anterior: "De: R$ X" pequeno e riscado, preço atual grande em amarelo e badge laranja de desconto no canto superior direito do card.',
       '- Sem preço anterior: mesmo layout, mesmo lugar e mesmo tamanho do preço atual, sem inventar "De:" e sem badge de desconto nem etiqueta laranja com o preço repetido.',
@@ -918,7 +984,7 @@ export function createInstagramStudio(ctx) {
       ...(items.some((r) => !r.valid) ? ['- Há item(ns) cujo folheto NÃO especifica data de vigência/validade: nesses cards escreva "validade não especificada no folheto" no lugar da data — nunca inventar validade.'] : []),
       ...(items.some((r) => r.condition) ? ['- Há item(ns) com PREÇO CONDICIONADO (pack/clube): a condição indicada em cada item tem que aparecer no card, junto do preço, sem exceção — preço condicionado nunca pode parecer preço avulso.'] : []),
       '',
-      'CONTEÚDO DESTA EDIÇÃO (só os slots):',
+      'CONTENT OF THIS EDITION (slots only):',
       `- Título (mesma fonte artística 3D dourada e mesmo tamanho do anexo 1): "${title}"`,
       `- Subtítulo na faixa, verbatim: "${subtitle} • atualizado em ${stamp}"`,
       `- Categoria temática desta edição: ${st.themeSel}. Layout dos cards: ${st.layout === 'pilha' ? 'PILHA (1 coluna, cards empilhados)' : 'GRADE (2 colunas)'}. Logo PriceLens.AI fixa e paleta travada grafite/preto, dourado e laranja/âmbar — não trocar. Selo discreto "conteúdo assistido por IA" visível na arte. A ordem dos itens abaixo já é a ordem final, não reordenar.`,
@@ -926,14 +992,14 @@ export function createInstagramStudio(ctx) {
         ? `- Selo/faixa laranja no topo, no mesmo lugar do anexo 1: "Novos mercados e ofertas incluídos!" (entraram ofertas recentes de: ${recentMarkets.join(', ')}).`
         : '- Sem selo de novos mercados nesta edição (não houve inclusão recente): não desenhar selo nenhum no topo.',
       '',
-      `ITENS DO TOP ${n} (na ordem, texto verbatim):`,
+      `TOP ${n} ITEMS (in order, verbatim Portuguese text):`,
       ...(itemLines.length ? itemLines : ['- (nenhum item elegível nessa modalidade hoje — não inventar ofertas)']),
       ...extras,
       '',
-      'RODAPÉ (verbatim, na faixa escura, igual ao anexo 1; @ e link em amarelo e maiores, convite ao site em letra menor):',
+      'FOOTER (verbatim Portuguese, on the dark band, same as attachment 1; @ and link in yellow and larger, site invitation smaller):',
       ...footer.split('\n').map((line) => `- "${line}"`),
       '',
-      'CHECKLIST FINAL — antes de entregar, confira item a item e CORRIJA qualquer divergência:',
+      'FINAL CHECKLIST — before delivering, verify item by item and FIX any divergence:',
       `[ ] Layout idêntico ao anexo 1 (grade, posições, fontes, cores, medalhas, rodapé), só os slots trocados.`,
       `[ ] Horário presente no subtítulo: "atualizado em ${stamp}".`,
       `[ ] Mascote ${mascotName} idêntico ao anexo 2 (vista de frente), inteiro, sem acessório ou roupa novos.`,
@@ -946,8 +1012,16 @@ export function createInstagramStudio(ctx) {
       '',
       'Contexto: o PriceLens.AI é um sistema em desenvolvimento (BETA) que compara preços dos mercados de São Gotardo/MG com foco em economia real; agradecemos o apoio de quem usa e divulga. Não adicionar nenhum outro texto, preço, produto ou mercado além dos listados acima.',
       '',
-      'FORMATO FINAL DA ARTE:',
-      '- Proporção/aspect ratio 4:5 (retrato, feed do Instagram): gerar a imagem exatamente nessa proporção, sem cortar cards, mascote, logo ou rodapé. --ar 4:5',
+      ...(st.format === 'carrossel' ? [
+        'CAROUSEL FORMAT:',
+        `- Generate a carousel of ${Math.max(2, Math.ceil(n / 5) + 1)} slides, each 4:5, same locked template, logo, palette and mascot identity on every slide.`,
+        '- Slide 1 is the cover: headline, subtitle with date/time, mascot and the 3 best offers only, with a small "deslize →" hint in Portuguese.',
+        '- Following slides carry up to 5 offer cards each, in the exact order below, numbered continuously, each with footer and page indicator (e.g. "2/4").',
+        '- Last slide repeats the footer/CTA and invites checking the full comparison on the site. Never invent offers to fill a slide.',
+        '',
+      ] : []),
+      'FINAL ARTWORK FORMAT:',
+      '- Aspect ratio 4:5 (portrait, Instagram feed): generate the image exactly in this proportion, without cropping cards, mascot, logo or footer. --ar 4:5',
     ].join('\n')
   }
 
@@ -991,8 +1065,8 @@ export function createInstagramStudio(ctx) {
     return `
     <div class="studio-head">
       <img class="logo-fixed" src="/logo.webp" alt="PriceLens.AI" width="52" height="52">
-      <div><h1>Estúdio Instagram</h1>
-      <span class="small muted">@pricelens.ai · São Gotardo/MG · só admin, nada é postado automaticamente</span></div>
+      <div><h1>Estúdio de Prompts</h1>
+      <span class="small muted">@pricelens.ai · São Gotardo/MG · só admin · o prompt sai daqui, quem gera a arte é o Gemini</span></div>
       <span class="ai-badge">conteúdo assistido por IA</span>
     </div>
     <div class="studio-clean">
@@ -1016,9 +1090,16 @@ export function createInstagramStudio(ctx) {
                 <button class="chip ${st.layout === 'grade' ? 'on' : ''}" data-studio-layout="grade">Grade</button>
                 <button class="chip ${st.layout === 'pilha' ? 'on' : ''}" data-studio-layout="pilha">Pilha</button>
               </div>
+              <label>Formato</label>
+              <div>
+                <button class="chip ${st.format === 'unico' ? 'on' : ''}" data-studio-format="unico">Post único</button>
+                <button class="chip ${st.format === 'carrossel' ? 'on' : ''}" data-studio-format="carrossel">Carrossel</button>
+              </div>
             </div>
           </div>
           <div class="studio-field"><label>Categoria temática</label>
+            <p class="small muted" style="margin:2px 0 6px">Pelo calendário, hoje combina com
+              <button type="button" class="chip" data-studio-seasonal="${esc(seasonalTheme())}">${esc(seasonalTheme())}</button></p>
             <select id="studio-theme">${THEME_CATEGORIES.map((c) =>
               `<option ${st.themeSel === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
           <div class="studio-field"><label>Título da oferta</label>
@@ -1049,6 +1130,8 @@ export function createInstagramStudio(ctx) {
               <input type="checkbox" data-studio-pick="${r.o.id}" ${items.some((x) => x.o.id === r.o.id) ? 'checked' : ''}>
               <span class="grow"><b>${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
                 ${r.condition ? `<span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}
+                ${r.alert ? `<span class="badge warn">📌 ${esc(r.alert)}</span>` : ''}
+                ${Math.max(r.disc, r.savingPct) >= 1 ? `<span class="badge ok">−${Math.max(r.disc, r.savingPct).toFixed(0)}% economia</span>` : ''}
                 <span class="rival">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · validade não especificada'}</span>
                 ${rivalHtml(r)}</span>
               <span class="price">${money(r.o.price)}</span>
@@ -1064,7 +1147,7 @@ export function createInstagramStudio(ctx) {
             ${items.map((r, i) => `<div class="studio-card">
               <b>${i + 1}. ${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
               <span class="small muted">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · validade não especificada'}</span><br>
-              <span class="price">${money(r.o.price)}</span>${r.condition ? ` <span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}
+              <span class="price">${money(r.o.price)}</span>${r.condition ? ` <span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}${r.alert ? ` <span class="badge warn">📌 ${esc(r.alert)}</span>` : ''}${Math.max(r.disc, r.savingPct) >= 1 ? ` <span class="badge ok">−${Math.max(r.disc, r.savingPct).toFixed(0)}%</span>` : ''}
               ${rivalHtml(r)}
             </div>`).join('')}
           </div>` : '<p class="small muted">Marque pelo menos uma oferta para gerar a arte.</p>'}
@@ -1097,7 +1180,11 @@ export function createInstagramStudio(ctx) {
     requestAnimationFrame(() => window.scrollTo(0, y))
   }
   const refresh = () => { st.captionDirty = false; st.promptDirty = false; rerender() }
-  const currentItems = () => selectedItems(candidates())
+  const currentItems = () => {
+    const key = studioKey()
+    if (studioCache.key !== key) studioCache = { key, items: candidates(), insights: [] }
+    return selectedItems(studioCache.items)
+  }
 
   // Título/subtítulo/rodapé crescem com o conteúdo: altura automática
   // conforme o texto (digitar, sugerir, trocar categoria), sem rolagem
@@ -1118,6 +1205,12 @@ export function createInstagramStudio(ctx) {
     })
     document.querySelectorAll('[data-studio-layout]').forEach((b) => {
       b.onclick = () => { st.layout = b.dataset.studioLayout; refresh() }
+    })
+    document.querySelectorAll('[data-studio-format]').forEach((b) => {
+      b.onclick = () => { st.format = b.dataset.studioFormat; refresh() }
+    })
+    document.querySelectorAll('[data-studio-seasonal]').forEach((b) => {
+      b.onclick = () => { st.themeSel = b.dataset.studioSeasonal; st.selectedIds = null; refresh() }
     })
     const theme = document.querySelector('#studio-theme')
     if (theme) theme.onchange = () => {

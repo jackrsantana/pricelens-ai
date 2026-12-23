@@ -18,6 +18,24 @@
 
 export const CHANGELOG = [
   {
+    id: 'pacote-performance-graficos-comparativo-2026-12-22',
+    audience: 'todos',
+    at: '2026-12-22T22:45:00-03:00',
+    when: '22/12 · 22:45',
+    icon: '⚡',
+    title: 'Mais rápido, gráficos que respondem e comparativo escancarado',
+    desc: 'Voltar de outra aba não recarrega mais tudo com animação: era o evento de sessão renovada disparando recarga completa. Os gráficos da Dashboard agora respondem ao toque e ao mouse com as estatísticas de cada item. A tela Melhores virou Comparativo de ofertas, e cada card mostra o preço em todos os mercados com a diferença em R$ e %. O selo "já esteve mais barato" abre o folheto daquela data, e o histórico ganhou busca, filtro por mercado e ordenação. Ofertas com condição (pack, clube, peso não impresso) ganharam frame de observação legível.',
+  },
+  {
+    id: 'estudio-de-prompts-2026-12-22',
+    audience: 'admin',
+    at: '2026-12-22T22:45:00-03:00',
+    when: '22/12 · 22:45',
+    icon: '🎨',
+    title: 'Estúdio de Prompts: categorias, carrossel e prompt em inglês',
+    desc: 'O Estúdio Instagram virou Estúdio de Prompts. Categorias temáticas ampliadas (Vinhos, Cervejas, Churrasco, Natal, Páscoa, Festa Junina, Black Friday e muito mais) com sugestão pelo calendário do dia, formato carrossel além do post único, prompt do Gemini com instruções em inglês e textos da arte em português verbatim, rodapé pedindo reportar oferta divergente no site e seleção mostrando a economia em %. Sugerir texto e digitar ficaram instantâneos (cache da seleção). Folhetos da fila com observação agora sobem em lote com a observação escrita na oferta, e marcar checkbox não trava mais a tela.',
+  },
+  {
     id: 'splash-lupi-inteiro-sem-travar-2026-12-22',
     audience: 'todos',
     at: '2026-12-22T22:10:00-03:00',
