@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-hashtags-5-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T06:32:00-03:00',
+    when: '23/12 · 06:32',
+    icon: '#️⃣',
+    title: 'Estúdio: exatamente 5 hashtags contextuais por legenda',
+    desc: 'Conferência pedida por Jackson: a legenda do post único tinha 5 hashtags, mas sempre o mesmo bloco genérico, e a legenda do carrossel unia as hashtags dos rascunhos e podia sair com até 8. Agora são sempre exatamente 5, escolhidas pelo tema/categoria, critério, cidade e data, variando entre posts sem hashtag enganosa. No carrossel de 3 slides: cidade, uma hashtag do tema de cada slide e a marca. Os rascunhos de hoje foram atualizados.',
+  },
+  {
     id: 'estudio-cta-legenda-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T06:30:00-03:00',

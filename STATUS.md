@@ -3,6 +3,13 @@
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
 
+- **O que mudou (hashtags 5):** conferência de Jackson em 23/12:
+  legenda única tinha 5 hashtags fixas genéricas e carrossel unia as
+  dos rascunhos até 8. Agora exatamente 5 contextuais por
+  tema/categoria/cidade/critério/data, variando entre posts; carrossel
+  3 slides = cidade + tema de cada slide + marca. Rascunhos de hoje
+  atualizados no Supabase. Arquivos: src/instagram-studio.js,
+  src/changelog.js, STATUS.md. Build ok.
 - **Última conta que trabalhou:** pricelens (pricelens.ai@gmail.com, a
   principal), reconciliada sobre a main 378cc901 [pessoal] da reserva
   (13 commits de 22/12 à noite preservados), sem reverter nada.
