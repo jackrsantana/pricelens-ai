@@ -39,6 +39,10 @@ export function createInstagramStudio(ctx) {
     customDate: '', // AAAA-MM-DD (vazio = data-base)
     customTime: '', // HH:MM (vazio = agora, America/Sao_Paulo)
     onlyNew: false, // filtro "Novas ofertas" (incluídas há até 72h)
+    // Filtros da lista de ofertas (23/12): categoria é o principal.
+    // listCat null = segue a categoria temática da arte; '' = todas.
+    // Filtrar a lista NUNCA desmarca seleção manual.
+    listCat: null, listText: '', listMarket: '', listSort: 'oportunidade',
     selectedIds: null, // null = padrão (primeiros candidatos); depois, checkboxes
     customRef: (() => { try { return JSON.parse(localStorage.getItem('pricelens-studio-custom-ref') || 'null') } catch { return null } })(), // {name,dataUrl} layout anexado por Jack
     suggestIdx: {}, // contador isolado por campo do "Sugerir texto"
@@ -75,14 +79,14 @@ export function createInstagramStudio(ctx) {
   const THEME_TERMS = {
     'Dia do Hortifruti': [], 'Quarta Verde': [],
     Churrasco: ['carne', 'linguica', 'frango', 'costela', 'picanha', 'acem', 'patinho', 'pernil', 'lombo', 'carvao', 'cerveja', 'farofa', 'pao de alho'],
-    'Frango & Aves': ['frango', 'galinha', 'peito', 'coxa', 'sobrecoxa', 'asa', 'chester', 'peru'],
+    'Frango & Aves': ['frango', 'galinha', 'peito de frango', 'coxa de frango', 'sobrecoxa', 'asa de frango', 'coxinha da asa', 'file de coxa', 'chester', 'peru', 'fiesta'],
     'Peixes & Frutos do Mar': ['peixe', 'tilapia', 'salmao', 'camarao', 'atum', 'sardinha', 'bacalhau'],
     'Frios & Embutidos': ['presunto', 'queijo', 'mortadela', 'salame', 'bacon', 'salsicha', 'linguica', 'mussarela'],
     'Laticínios & Ovos': ['leite', 'queijo', 'iogurte', 'manteiga', 'margarina', 'requeijao', 'ovo', 'nata'],
     'Arroz, Feijão & Básicos': ['arroz', 'feijao', 'oleo', 'acucar', 'sal', 'farinha', 'macarrao', 'cafe'],
     'Massas & Molhos': ['macarrao', 'massa', 'molho', 'extrato', 'lasanha', 'pizza', 'ketchup', 'maionese'],
     Congelados: ['congelado', 'pizza', 'lasanha', 'sorvete', 'hamburguer', 'nuggets', 'batata frita', 'polpa'],
-    Vinhos: ['vinho', 'espumante', 'champagne', 'prosecco', 'frisante', 'sangria'],
+    Vinhos: ['vinho', 'espumante', 'prosecco', 'frisante', 'sangria', 'sidra'],
     Cervejas: ['cerveja', 'long neck', 'latao'],
     'Refrigerantes & Sucos': ['refrigerante', 'suco', 'nectar', 'refresco', 'energetico', 'isotonico', 'agua'],
     'Café & Chás': ['cafe', 'cha', 'achocolatado', 'capuccino', 'cappuccino'],
@@ -91,9 +95,9 @@ export function createInstagramStudio(ctx) {
     Lavanderia: ['sabao', 'amaciante', 'detergente', 'agua sanitaria', 'alvejante', 'tira manchas'],
     Beleza: ['shampoo', 'condicionador', 'hidratante', 'protetor solar', 'sabonete', 'desodorante', 'tintura'],
     'Bebê & Crianças': ['fralda', 'lenco umedecido', 'papinha', 'leite em po', 'mucilon', 'achocolatado', 'biscoito'],
-    Pet: ['racao', 'pet', 'areia higienica', 'sache'],
+    Pet: ['racao', 'petisco para caes', 'petisco para gatos', 'areia higienica', 'areia sanitaria', 'areia para gatos', 'sache para gatos', 'sache para caes', 'antipulgas', 'coleira'],
     'Casa & Utilidades': ['papel higienico', 'papel toalha', 'guardanapo', 'esponja', 'saco de lixo', 'vela', 'pilha', 'lampada'],
-    Natal: ['panetone', 'chocotone', 'peru', 'chester', 'lombo', 'pernil', 'vinho', 'espumante', 'nozes', 'castanha', 'uva passa', 'farofa', 'azeite'],
+    Natal: ['panetone', 'chocotone', 'peru', 'chester', 'tender', 'fiesta', 'ave natalina', 'bacalhau', 'lombo', 'pernil', 'vinho', 'espumante', 'sidra', 'nozes', 'castanha', 'uva passa', 'frutas secas', 'damasco', 'tamara', 'pistache', 'amendoa', 'cereja', 'farofa', 'azeite'],
     'Ano Novo': ['espumante', 'vinho', 'cerveja', 'lentilha', 'uva', 'pernil', 'lombo', 'queijo'],
     'Páscoa': ['chocolate', 'ovo de pascoa', 'bacalhau', 'peixe', 'azeite', 'vinho'],
     'Festa Junina': ['milho', 'canjica', 'pacoca', 'amendoim', 'pipoca', 'cuscuz', 'fuba', 'quentao', 'vinho'],
@@ -116,22 +120,51 @@ export function createInstagramStudio(ctx) {
     'Bombonière': ['chocolate', 'bala', 'bombom', 'pirulito', 'chiclete', 'pacoca',
       'doce', 'brigadeiro', 'beijinho', 'nutella', 'bis', 'kit kat', 'sonho de valsa'],
   }
-  function themeMatch(r) {
-    const p = normTxt(r.o.product)
-    switch (st.themeSel) {
+  // Casamento por palavra inteira (23/12): substring vazava categoria —
+  // "asa" pegava lasanha, "coxa" pegava coxão, "pet" pegava espeto e
+  // "sache" pegava sachê de azeitona. Última palavra pode vir no plural.
+  const termMatch = (product, terms) => {
+    const tokens = normTxt(product).split(/[^a-z0-9]+/).filter(Boolean)
+    return (terms || []).some((term) => {
+      const wt = normTxt(term).split(/[^a-z0-9]+/).filter(Boolean)
+      if (!wt.length) return false
+      for (let i = 0; i + wt.length <= tokens.length; i++) {
+        if (wt.every((t, j) => tokens[i + j] === t ||
+          (j === wt.length - 1 && (tokens[i + j] === t + 's' ||
+            tokens[i + j] === t + 'es')))) return true
+      }
+      return false
+    })
+  }
+  // Única associação oferta→categoria temática, usada na lista, no
+  // filtro, na seleção automática da fila/preset, na prévia, no prompt
+  // e na legenda (todos nascem dos mesmos candidatos).
+  function themeMatch(r, theme = st.themeSel) {
+    switch (theme) {
       case 'Hortifruti': case 'Dia do Hortifruti': case 'Quarta Verde':
         return r.category === 'Hortifruti'
       case 'Carnes': return r.category === 'Carnes e frios'
       case 'Black Friday': case 'Economia da Semana': return true
       case 'Limpeza': return r.category === 'Limpeza'
       case 'Cuidados Pessoais': return r.category === 'Higiene' ||
-        THEME_TERMS['Cuidados Pessoais'].some((t) => p.includes(t))
+        termMatch(r.o.product, THEME_TERMS['Cuidados Pessoais'])
       case 'Bebidas': return r.category === 'Bebidas'
       case 'Mercearia': return ['Mercearia', 'Laticínios e ovos'].includes(r.category)
-      case 'Cesta Econômica': return CESTA_TERMS.some((t) => p.includes(t))
-      default: return (THEME_TERMS[st.themeSel] || []).some((t) => p.includes(t))
+      case 'Cesta Econômica': return termMatch(r.o.product, CESTA_TERMS) &&
+        !termMatch(r.o.product, ['leite condensado', 'creme de leite',
+          'batata palha', 'batata chips', 'leite em po'])
+      default: return termMatch(r.o.product, THEME_TERMS[theme] || [])
     }
   }
+
+  // Associação oferta↔categoria, fonte única (23/12): categoria
+  // principal do produto (categoryOf, guardada em r.category) + temas
+  // aplicáveis derivados pelas mesmas regras. Tema se sobrepõe de
+  // propósito: Chester é Natal, Carnes e Frango & Aves; panetone é
+  // Natal e Doces & Sobremesas. Lista, filtro, fila/preset, prévia,
+  // prompt e legenda consultam esta mesma associação — nenhuma tela
+  // tem lista de palavras própria.
+  const themesOf = (r) => THEME_CATEGORIES.filter((c) => themeMatch(r, c))
 
   // Inteligência de calendário: sugere a categoria temática do dia/data.
   function seasonalTheme(iso) {
@@ -946,37 +979,77 @@ export function createInstagramStudio(ctx) {
   // ---------- seleção da arte (checkbox por item) ----------
   // Candidatos = ofertas vigentes da categoria temática, ordenadas por
   // oportunidade real. Só entra na arte quem estiver marcado.
-  function candidates() {
-    // Filtra tema/validade ANTES do enriquecimento pesado (veredito de
-    // histórico + ghost score de todas as ofertas travava a abertura).
-    const base = baseDate()
-    const pool = enrichRows(ctx.getOffers().map(basicRow)
-      .filter((r) => !r.alert && (!r.valid || r.valid >= base) && themeMatch(r) &&
-        (!st.onlyNew || (r.o.createdAt && Date.now() - Date.parse(r.o.createdAt) < 72 * 3600e3))))
+  // Pool único de vigentes deduplicado por equivalente (o mais barato),
+  // ordenado por oportunidade. Lista, filtro, seleção automática da
+  // fila/preset, prévia, prompt e legenda nascem daqui.
+  function poolRows() {
     const seen = new Set(), out = []
-    for (const r of pool.map((x) => normalizeHighlight({ ...x, opp: opportunityScore(x) }))
+    for (const r of topPool().map((x) => normalizeHighlight({ ...x, opp: opportunityScore(x) }))
       .sort((a, b) => (b.opp.total + Math.min(b.disc, 50)) - (a.opp.total + Math.min(a.disc, 50)))) {
-      // Um candidato por equivalente, e ele é o mais barato vigente:
-      // nunca duas ofertas do mesmo produto+quantidade disputando a arte.
       const k = `${normTxt(r.o.product)}|${r.o.qty}${r.o.unit}`
       if (seen.has(k)) continue
       seen.add(k)
       const scored = scoreCriterion(r, 'batalha') || scoreCriterion(r, 'desconto') ||
         scoreCriterion(r, 'preco') || {}
       out.push({ ...r, badge: scored.badge || '', why: scored.why || '' })
-      if (out.length >= 24) break
     }
     return out
+  }
+  let _poolCache = { key: '', rows: null }
+  function cachedPool() {
+    const offers = ctx.getOffers()
+    let h = offers.length
+    for (const o of offers) h = (h * 31 + String(o.id).length + Math.round((o.price || 0) * 100) + String(o.validUntil || '').length) >>> 0
+    const key = `${h}|${baseDate()}|`
+    if (_poolCache.key !== key) _poolCache = { key, rows: poolRows() }
+    return _poolCache.rows
+  }
+  const isNewOffer = (r) => Boolean(r.o.createdAt &&
+    Date.now() - Date.parse(r.o.createdAt) < 72 * 3600e3)
+  function candidates() {
+    return cachedPool().filter((r) => themeMatch(r) &&
+      (!st.onlyNew || isNewOffer(r))).slice(0, 24)
+  }
+  // Contagem por categoria temática sobre o pool vigente deduplicado,
+  // para o filtro principal mostrar quantas ofertas cada categoria tem.
+  function categoryCounts(pool) {
+    const counts = {}
+    for (const c of THEME_CATEGORIES) counts[c] = 0
+    for (const r of pool) for (const c of themesOf(r)) counts[c]++
+    return counts
+  }
+  const activeListCat = () => st.listCat === null ? st.themeSel : st.listCat
+  // Lista filtrada para exibição: categoria (principal) + texto +
+  // mercado + novas 72h, ordenável. Não altera a seleção.
+  function listRows(pool) {
+    const cat = activeListCat()
+    const text = normTxt(st.listText).trim()
+    let rows = pool.filter((r) =>
+      (!cat || themesOf(r).includes(cat)) &&
+      (!st.onlyNew || isNewOffer(r)) &&
+      (!st.listMarket || r.o.marketId === st.listMarket) &&
+      (!text || normTxt(`${r.o.product} ${r.o.brand || ''}`).includes(text)))
+    const savingOf = (r) => Math.max(r.saving || 0,
+      r.o.oldPrice > r.o.price ? r.o.oldPrice - r.o.price : 0)
+    if (st.listSort === 'economia') rows = [...rows].sort((a, b) => savingOf(b) - savingOf(a))
+    else if (st.listSort === 'desconto') rows = [...rows].sort((a, b) => b.disc - a.disc)
+    else if (st.listSort === 'preco') rows = [...rows].sort((a, b) => a.o.price - b.o.price)
+    else if (st.listSort === 'validade') rows = [...rows].sort((a, b) =>
+      String(a.valid || '9999').localeCompare(String(b.valid || '9999')))
+    return rows
   }
   const selectedItems = (cands) => {
     const ids = st.selectedIds === null
       ? new Set(cands.slice(0, 10).map((r) => r.o.id)) : new Set(st.selectedIds)
-    return normalizeItems(cands.filter((r) => ids.has(r.o.id)))
+    // Resolve pelo pool inteiro: item marcado continua na arte mesmo
+    // quando o filtro da lista o esconde (filtrar não desmarca).
+    const byId = new Map(cachedPool().map((r) => [r.o.id, r]))
+    const rows = [...ids].map((id) => byId.get(id)).filter(Boolean)
+    // Mantém a ordem de oportunidade dos candidatos/pool.
+    const order = new Map(cachedPool().map((r, i) => [r.o.id, i]))
+    rows.sort((a, b) => (order.get(a.o.id) ?? 0) - (order.get(b.o.id) ?? 0))
+    return normalizeItems(rows)
   }
-  // Quantidade escolhida por Jackson (23/12), nada fixo em 3: no post
-  // único e em cada slide da fila, artCount limita os itens da arte;
-  // no carrossel paginado, artCount é quantos vão na capa e o restante
-  // da seleção segue nos slides seguintes.
   const ART_COUNTS = [3, 5, 10]
   const artItems = (items) => items.slice(0, st.artCount)
   const postItems = (items) => st.format === 'carrossel' ? items : artItems(items)
@@ -1437,7 +1510,17 @@ export function createInstagramStudio(ctx) {
       studioCache = { key, items: candidates(), insights: [] }
     }
     const cands = studioCache.items
+    const pool = cachedPool()
+    const catCounts = categoryCounts(pool)
+    const list = listRows(pool)
+    const listShown = list.slice(0, 60)
     const selected = selectedItems(cands)
+    const selectedOutsideList = selected.filter((r) =>
+      !list.some((x) => x.o.id === r.o.id)).length
+    const marketOptions = [...new Set(pool.map((r) => r.o.marketId))]
+      .map((id) => ({ id, name: shortMarket(id),
+        n: pool.filter((r) => r.o.marketId === id).length }))
+      .sort((a, b) => a.name.localeCompare(b.name))
     const items = postItems(selected)
     const leftOut = st.format === 'carrossel' ? 0 : selected.length - items.length
     if (!st.captionDirty) st.caption = top14Caption(items)
@@ -1562,12 +1645,40 @@ export function createInstagramStudio(ctx) {
 
         <div class="card" style="margin-top:14px">
           <h3 style="margin-top:0">Ofertas da arte (${items.length} de ${cands.length}${leftOut ? ` · ${leftOut} marcada${leftOut > 1 ? 's' : ''} fora da arte` : ''})</h3>
-          <label class="check studio-check"><input type="checkbox" id="studio-only-new" ${st.onlyNew ? 'checked' : ''}>
-            Novas ofertas (incluídas há até 72h)</label>
-          ${cands.length ? cands.map((r) => `
+          <div class="studio-field"><label>Categoria (filtro principal)</label>
+            <select id="studio-list-cat">
+              <option value="" ${activeListCat() === '' ? 'selected' : ''}>Todas as categorias (${pool.length})</option>
+              ${THEME_CATEGORIES.map((c) =>
+                `<option value="${esc(c)}" ${activeListCat() === c ? 'selected' : ''}>${esc(c)} (${catCounts[c] || 0})</option>`).join('')}
+            </select></div>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <div class="studio-field" style="flex:2 1 160px"><label>Buscar produto ou marca</label>
+              <input id="studio-list-text" type="search" value="${esc(st.listText)}" placeholder="ex.: panetone"></div>
+            <div class="studio-field" style="flex:1 1 140px"><label>Mercado</label>
+              <select id="studio-list-market">
+                <option value="" ${!st.listMarket ? 'selected' : ''}>Todos os mercados</option>
+                ${marketOptions.map((m) =>
+                  `<option value="${esc(m.id)}" ${st.listMarket === m.id ? 'selected' : ''}>${esc(m.name)} (${m.n})</option>`).join('')}
+              </select></div>
+            <div class="studio-field" style="flex:1 1 140px"><label>Ordenar por</label>
+              <select id="studio-list-sort">
+                ${[['oportunidade', 'Melhor oportunidade'], ['economia', 'Maior economia'],
+                  ['desconto', 'Maior desconto'], ['preco', 'Menor preço'],
+                  ['validade', 'Vence primeiro']].map(([v, l]) =>
+                  `<option value="${v}" ${st.listSort === v ? 'selected' : ''}>${l}</option>`).join('')}
+              </select></div>
+          </div>
+          <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap">
+            <label class="check studio-check"><input type="checkbox" id="studio-only-new" ${st.onlyNew ? 'checked' : ''}>
+              Novas ofertas (incluídas há até 72h)</label>
+            <button type="button" class="btn ghost narrow" id="studio-list-clear">Limpar filtros</button>
+          </div>
+          <p class="small muted" style="margin:4px 0 8px">${list.length} oferta${list.length === 1 ? '' : 's'} no filtro${list.length > listShown.length ? ` · mostrando as ${listShown.length} primeiras` : ''} · ${selected.length} marcada${selected.length === 1 ? '' : 's'}${selectedOutsideList ? ` · ${selectedOutsideList} marcada${selectedOutsideList > 1 ? 's' : ''} fora do filtro (continua${selectedOutsideList > 1 ? 'm' : ''} na arte)` : ''}. Filtrar não desmarca nada.</p>
+          ${listShown.length ? listShown.map((r) => `
             <label class="studio-pick">
               <input type="checkbox" data-studio-pick="${r.o.id}" ${selected.some((x) => x.o.id === r.o.id) ? 'checked' : ''}>
               <span class="grow"><b>${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
+                <span class="badge info" title="Categoria principal">${esc(r.category)}</span>${themesOf(r).length > 1 ? ` <span class="small muted">${esc(themesOf(r).slice(0, 4).join(' · '))}</span>` : ''}
                 ${r.condition ? `<span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}
                 ${r.alert ? `<span class="badge warn">📌 ${esc(r.alert)}</span>` : ''}
                 ${r.disc >= 1 ? `<span class="badge ok">−${r.disc.toFixed(0)}% anunciado no folheto</span>` : ''}${r.savingPct >= 1 ? `<span class="badge ok">−${r.savingPct.toFixed(0)}% vs 2º menor preço</span>` : ''}
@@ -1575,7 +1686,7 @@ export function createInstagramStudio(ctx) {
                 ${rivalHtml(r)}</span>
               <span class="price">${money(r.o.price)}</span>
             </label>`).join('')
-          : `<p class="small muted">Nenhuma oferta vigente em ${esc(st.themeSel)}${st.onlyNew ? ' nas últimas 72h' : ''} — nada é inventado para preencher.</p>`}
+          : `<p class="small muted">Nenhuma oferta vigente com esses filtros${activeListCat() ? ` em ${esc(activeListCat())}` : ''}${st.onlyNew ? ' nas últimas 72h' : ''} — nada é inventado para preencher. Limpe os filtros para ver tudo.</p>`}
         </div>
       </section>
 
@@ -2157,6 +2268,7 @@ export function createInstagramStudio(ctx) {
   }
   function openDraft(d) {
     st.themeSel = THEME_CATEGORIES.includes(d.theme) ? d.theme : st.themeSel
+    st.listCat = st.themeSel; st.listText = ''; st.listMarket = ''
     st.criteria = Array.isArray(d.criteria) ? d.criteria : []
     st.mascot = ['lupi', 'faro', 'olivia'].includes(d.mascot) ? d.mascot : 'lupi'
     st.layout = d.layout || 'grade'
@@ -2425,19 +2537,45 @@ export function createInstagramStudio(ctx) {
       b.onclick = () => { st.artCount = Number(b.dataset.studioArtCount) || 10; refresh() }
     })
     document.querySelectorAll('[data-studio-seasonal]').forEach((b) => {
-      b.onclick = () => { st.themeSel = b.dataset.studioSeasonal; st.selectedIds = null; refresh() }
+      b.onclick = () => { st.themeSel = b.dataset.studioSeasonal; st.listCat = st.themeSel; refresh() }
     })
     const theme = document.querySelector('#studio-theme')
     if (theme) theme.onchange = () => {
-      st.themeSel = theme.value; st.selectedIds = null; refresh()
+      // Trocar a categoria temática sincroniza o filtro principal e
+      // preserva a seleção manual (filtrar nunca desmarca).
+      st.themeSel = theme.value; st.listCat = theme.value; refresh()
     }
     const onlyNew = document.querySelector('#studio-only-new')
     if (onlyNew) onlyNew.onchange = () => {
-      st.onlyNew = onlyNew.checked; st.selectedIds = null; refresh()
+      st.onlyNew = onlyNew.checked; refresh()
+    }
+    const listCat = document.querySelector('#studio-list-cat')
+    if (listCat) listCat.onchange = () => { st.listCat = listCat.value; refresh() }
+    const listMarket = document.querySelector('#studio-list-market')
+    if (listMarket) listMarket.onchange = () => { st.listMarket = listMarket.value; refresh() }
+    const listSort = document.querySelector('#studio-list-sort')
+    if (listSort) listSort.onchange = () => { st.listSort = listSort.value; refresh() }
+    const listClear = document.querySelector('#studio-list-clear')
+    if (listClear) listClear.onclick = () => {
+      st.listCat = ''; st.listText = ''; st.listMarket = ''
+      st.listSort = 'oportunidade'; st.onlyNew = false; refresh()
+    }
+    const listText = document.querySelector('#studio-list-text')
+    if (listText) {
+      let listTextTimer = null
+      listText.oninput = () => {
+        st.listText = listText.value
+        clearTimeout(listTextTimer)
+        listTextTimer = setTimeout(() => {
+          refresh()
+          const el = document.querySelector('#studio-list-text')
+          if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length) }
+        }, 300)
+      }
     }
     document.querySelectorAll('[data-studio-pick]').forEach((box) => {
       box.onchange = () => {
-        const ids = new Set(selectedItems(candidates()).map((r) => r.o.id))
+        const ids = new Set(selectedItems(candidates()).map((r) => r.o.id)) // seleção atual inteira, mesmo fora do filtro
         if (box.checked) ids.add(box.dataset.studioPick)
         else ids.delete(box.dataset.studioPick)
         st.selectedIds = [...ids]
@@ -2583,5 +2721,5 @@ export function createInstagramStudio(ctx) {
       copyText(document.querySelector('#studio-caption')?.value || st.caption, 'Legenda copiada')
   }
 
-  return { viewHTML, bind, suggestSet, titleOptions, subtitleOptions, footerOptions }
+  return { viewHTML, bind, suggestSet, titleOptions, subtitleOptions, footerOptions, themesOf, themeMatch }
 }

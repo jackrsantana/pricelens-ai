@@ -2,6 +2,27 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Filtro por categoria no Estúdio (23/12, sobre 1a4f460):** Jackson
+  pediu categoria como filtro principal da lista de ofertas, oferta
+  vinculada aos itens de "Categoria / tema" e mesma associação na
+  lista, fila, prévia, prompt e legenda. Auditoria na base vigente
+  (335 sem alerta): Natal reconhecia 44, mas 26 eram vinho genérico e
+  faltavam tender/fiesta/cereja; substring vazava categoria (asa em
+  lasanha, coxa em coxão, pet em espeto, sache em sachê de azeitona)
+  e categoryOf punha maçã de peito, batata palha, suco de uva e
+  farofa em Hortifruti. Correções: casamento por palavra inteira
+  (plural só s/es), termos de Natal ampliados, exceções de frase em
+  categoryOf e chester/peru/tender/fiesta em Carnes e frios.
+  Associação única derivada: categoria principal (categoryOf) +
+  temas aplicáveis (themesOf sobre themeMatch); Chester = Carnes e
+  frios + Natal/Carnes/Frango & Aves, panetone = Padaria e
+  congelados + Natal/Doces. Lista com filtro de categoria com
+  contagem (pool deduplicado: Natal 35, Carnes 40, Hortifruti 29),
+  busca, mercado, ordenação, novas 72h e limpar filtros; filtrar
+  nunca desmarca seleção (selecionadas fora do filtro são avisadas e
+  continuam na arte). Harness com base real e build ok. Arquivos:
+  src/instagram-studio.js, src/main.js, src/changelog.js, STATUS.md.
+  Próximo: Jackson testar o filtro e gerar o carrossel dos mascotes.
 - **Quantidade de itens na arte + legenda coerente (23/12, sobre
   1a9f21d):** Jackson pediu escolher quantos itens aparecem na arte,
   nada fixo em 3, e apontou legenda citando primeira validade de

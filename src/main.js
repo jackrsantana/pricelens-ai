@@ -562,9 +562,9 @@ const CATEGORIES = [
   ['Limpeza', ['agua sanitaria', 'papel higienico', 'detergente', 'sabao em po', 'sabao liquido', 'sabao', 'amaciante', 'desinfetante', 'esponja', 'alcool', 'limpador', 'multiuso', 'veja', 'omo', 'cloro', 'lustra moveis', 'inseticida', 'repelente', 'saco de lixo', 'vassoura', 'rodo', 'pano de chao', 'flanela', 'lava roupas', 'tira manchas', 'alvejante', 'desengordurante', 'limpa vidros', 'cera liquida']],
   ['Higiene', ['creme dental', 'pasta de dente', 'escova de dente', 'fio dental', 'enxaguante bucal', 'shampoo', 'condicionador', 'sabonete', 'desodorante', 'fralda', 'absorvente', 'protetor solar', 'hidratante', 'perfume', 'colonia', 'barbeador', 'lamina de barbear', 'creme de barbear', 'algodao', 'cotonete', 'lenco umedecido', 'lenco de papel', 'papel toalha', 'tintura', 'esmalte', 'maquiagem', 'batom', 'mascara capilar', 'oleo corporal', 'talco', 'antisseptico']],
   ['Padaria e congelados', ['batata frita', 'lasanha congelada', 'pao de forma', 'pao frances', 'pao de queijo', 'pao', 'bolo', 'pizza', 'sorvete', 'picole', 'acai', 'hamburguer', 'nuggets', 'empanado', 'croissant', 'rosca', 'panetone', 'chocotone', 'torta', 'salgadinho congelado', 'coxinha', 'esfiha', 'pastel congelado', 'polpa de fruta', 'ervilha congelada', 'milho congelado', 'legumes congelados', 'mandioca congelada', 'queijo coalho', 'chocolate ao leite', 'chocolate meio amargo', 'barra de chocolate', 'ovo de pascoa']],
-  ['Carnes e frios', ['picanha', 'contra file', 'file mignon', 'file de frango', 'peito de frango', 'coxa', 'sobrecoxa', 'asa de frango', 'frango', 'carne moida', 'carne', 'acem', 'patinho', 'coxao', 'lagarto', 'musculo', 'costela', 'cupim', 'alcatra', 'maminha', 'fraldinha', 'bife', 'linguica', 'salsicha', 'presunto', 'apresuntado', 'mortadela', 'salame', 'bacon', 'pernil', 'lombo', 'paleta', 'bisteca', 'copa lombo', 'charque', 'carne seca', 'peixe', 'tilapia', 'salmao', 'camarao', 'atum fresco', 'sardinha fresca', 'figado', 'mocoto', 'rabada', 'bucho', 'toucinho', 'panceta', 'joelho', 'orelha', 'pe de porco', 'coracao', 'moela', 'asa', 'tulipa', 'file']],
+  ['Carnes e frios', ['picanha', 'contra file', 'file mignon', 'file de frango', 'peito de frango', 'coxa', 'sobrecoxa', 'asa de frango', 'frango', 'carne moida', 'carne', 'acem', 'patinho', 'coxao', 'lagarto', 'musculo', 'costela', 'cupim', 'alcatra', 'maminha', 'fraldinha', 'bife', 'linguica', 'salsicha', 'presunto', 'apresuntado', 'mortadela', 'salame', 'bacon', 'pernil', 'lombo', 'paleta', 'bisteca', 'copa lombo', 'charque', 'carne seca', 'peixe', 'tilapia', 'salmao', 'camarao', 'atum fresco', 'sardinha fresca', 'figado', 'mocoto', 'rabada', 'bucho', 'toucinho', 'panceta', 'joelho', 'orelha', 'pe de porco', 'coracao', 'moela', 'asa', 'tulipa', 'file', 'chester', 'peru', 'tender', 'fiesta']],
   ['Laticínios e ovos', ['leite condensado', 'creme de leite', 'leite em po', 'leite', 'iogurte', 'bebida lactea', 'manteiga', 'margarina', 'requeijao', 'queijo', 'mussarela', 'mucarela', 'parmesao', 'provolone', 'gorgonzola', 'ricota', 'cream cheese', 'nata', 'coalhada', 'chantilly', 'ovo', 'ovos', 'duzia de ovos', 'bandeja de ovos']],
-  ['Hortifruti', ['banana', 'maca', 'laranja', 'limao', 'tangerina', 'mexerica', 'ponkan', 'abacaxi', 'mamao', 'melancia', 'melao', 'manga', 'pera', 'uva', 'morango', 'kiwi', 'pessego', 'ameixa', 'goiaba', 'maracuja', 'abacate', 'coco', 'tomate', 'cebola', 'alho', 'batata doce', 'batata', 'cenoura', 'beterraba', 'abobora', 'abobrinha', 'mandioca', 'aipim', 'inhame', 'cara', 'chuchu', 'pepino', 'pimentao', 'berinjela', 'jilo', 'quiabo', 'vagem', 'milho verde', 'alface', 'couve', 'brocolis', 'couve flor', 'repolho', 'rucula', 'agriao', 'espinafre', 'cheiro verde', 'salsinha', 'cebolinha', 'coentro', 'hortela', 'gengibre', 'cogumelo', 'champignon']],
+  ['Hortifruti', ['banana', 'maca', 'laranja', 'limao', 'tangerina', 'mexerica', 'ponkan', 'abacaxi', 'mamao', 'melancia', 'melao', 'manga', 'pera', 'uva', 'morango', 'kiwi', 'pessego', 'ameixa', 'goiaba', 'maracuja', 'abacate', 'coco', 'tomate', 'cebola', 'alho', 'batata doce', 'batata', 'cenoura', 'beterraba', 'abobora', 'abobrinha', 'mandioca', 'aipim', 'inhame', 'cara', 'chuchu', 'pepino', 'pimentao', 'berinjela', 'jilo', 'quiabo', 'vagem', 'milho verde', 'alface', 'couve', 'brocolis', 'couve flor', 'repolho', 'rucula', 'agriao', 'espinafre', 'cheiro verde', 'salsinha', 'cebolinha', 'coentro', 'hortela', 'gengibre', 'cogumelo', 'champignon', 'cereja']],
   ['Bebidas', ['refrigerante', 'coca cola', 'coca', 'guarana', 'suco', 'nectar', 'cerveja', 'vinho', 'espumante', 'champagne', 'vodka', 'whisky', 'gin', 'cachaca', 'tequila', 'energetico', 'isotonico', 'agua mineral', 'agua de coco', 'agua', 'cha', 'cafe soluvel', 'achocolatado', 'toddy', 'nescau', 'leite fermentado', 'yakult', 'kombucha', 'sidra', 'licor', 'aperitivo']],
   ['Mercearia', ['arroz', 'feijao', 'macarrao', 'espaguete', 'penne', 'fusilli', 'farinha', 'fuba', 'acucar', 'adocante', 'cafe', 'oleo de soja', 'oleo', 'azeite', 'vinagre', 'sal', 'molho de tomate', 'molho', 'extrato de tomate', 'massa de tomate', 'milho', 'ervilha', 'palmito', 'azeitona', 'atum', 'sardinha', 'conserva', 'picles', 'maionese', 'ketchup', 'mostarda', 'temperos', 'tempero', 'caldo', 'fermento', 'aveia', 'granola', 'cereal', 'amendoim', 'castanha', 'nozes', 'passas', 'pipoca', 'canjica', 'quirera', 'lentilha', 'grao de bico', 'soja', 'tapioca', 'polvilho', 'amido', 'gelatina', 'pudim', 'biscoito', 'bolacha', 'wafer', 'chocolate', 'bombom', 'bala', 'chiclete', 'pirulito', 'doce de leite', 'goiabada', 'geleia', 'mel', 'creme de avela', 'pasta de amendoim', 'barra de cereal', 'salgadinho', 'chips', 'torrada', 'farofa', 'creme de milho']],
   ['Utilidades e casa', ['pilha', 'bateria', 'lampada', 'vela', 'fosforo', 'isqueiro', 'guardanapo', 'copo descartavel', 'prato descartavel', 'talher descartavel', 'papel aluminio', 'filme pvc', 'saco plastico', 'marmita', 'panela', 'frigideira', 'copo', 'prato', 'talher', 'faca', 'garfo', 'colher', 'pote', 'vasilha', 'balde', 'bacia', 'cabide', 'toalha', 'lencol', 'travesseiro', 'cobertor', 'chinelo', 'sandalia', 'meia', 'cueca', 'calcinha', 'camiseta', 'bermuda', 'calca', 'vestido', 'brinquedo', 'caderno', 'caneta', 'lapis', 'cola', 'tesoura', 'fita adesiva']],
@@ -574,6 +574,21 @@ function categoryOf(product) {
   const key = String(product || '')
   if (_catCache.has(key)) return _catCache.get(key)
   const tokens = canonicalProduct(product).split(/[^a-z0-9]+/).filter(Boolean)
+  // Exceções de frase inteira antes do genérico (auditoria 23/12): sem
+  // isto, "maçã de peito" (carne) caía em Hortifruti por "maçã", batata
+  // palha/chips e farofa idem, suco de uva e água de coco viravam fruta.
+  const EXCEPTIONS = [['maca peito', 'Carnes e frios'],
+    ['batata palha', 'Mercearia'], ['batata chips', 'Mercearia'],
+    ['doce pessego', 'Mercearia'], ['molho tomate', 'Mercearia'],
+    ['uva passa', 'Mercearia'], ['farofa', 'Mercearia'],
+    ['suco uva', 'Bebidas'], ['agua coco', 'Bebidas'],
+    ['cha gelado', 'Bebidas'],
+    ['biscoito champagne', 'Mercearia'], ['bolacha champagne', 'Mercearia']]
+  for (const [phrase, c] of EXCEPTIONS) {
+    const wt = phrase.split(' ')
+    for (let i = 0; i + wt.length <= tokens.length; i++)
+      if (wt.every((t, j) => tokens[i + j] === t)) { _catCache.set(key, c); return c }
+  }
   let cat = 'Outros'
   outer: for (const [c, words] of CATEGORIES) {
     for (const w of words) {
@@ -585,7 +600,7 @@ function categoryOf(product) {
         const hit = wt.every((t, j) => {
           const tok = tokens[i + j]
           if (tok === t) return true
-          return j === wt.length - 1 && t.length >= 4 && tok.startsWith(t) && tok.length - t.length <= 2
+          return j === wt.length - 1 && (tok === t + 's' || tok === t + 'es')
         })
         if (hit) { cat = c; break outer }
       }

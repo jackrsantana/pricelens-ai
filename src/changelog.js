@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-filtro-categoria-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T17:55:00-03:00',
+    when: '23/12 · 17:55',
+    icon: '🗂️',
+    title: 'Estúdio: filtro por categoria na lista de ofertas',
+    desc: 'A lista de ofertas do Estúdio ganhou filtro principal por categoria, com a contagem de ofertas vigentes de cada uma, combinando com busca por produto ou marca, mercado, ordenação (maior economia, maior desconto, menor preço, vence primeiro) e novas ofertas de 72h, com botão para limpar os filtros. Cada oferta mostra sua categoria principal e os temas em que ela entra (Chester é Natal, Carnes e Frango & Aves ao mesmo tempo), pela mesma associação usada na fila, na prévia, no prompt e na legenda. Filtrar nunca desmarca o que você já selecionou. O reconhecimento de Natal foi ampliado (tender, fiesta, cereja e outros itens de ceia) e o casamento passou a ser por palavra inteira, sem vazar categoria.',
+  },
+  {
     id: 'estudio-quantidade-itens-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T17:50:00-03:00',
