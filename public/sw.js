@@ -101,7 +101,17 @@ self.addEventListener('fetch', (e) => {
     }).catch(async () => (await caches.match(request)) || new Response('', { status: 504 })))
     return
   }
-  // Assets do próprio site: cache primeiro, atualiza em segundo plano.
+  // Assets hasheados do build (/assets/*): nome muda a cada deploy e o
+  // header e imutavel — cache primeiro SEM revalidar. Revalidar tudo a
+  // cada F5 competia com o boot na rede e na thread principal.
+  if (url.origin === self.location.origin && url.pathname.startsWith('/assets/')) {
+    e.respondWith(caches.match(request).then((hit) => hit || fetch(request).then((r) => {
+      if (r.ok) { const copy = r.clone(); caches.open(SHELL).then((c) => c.put(request, copy)) }
+      return r
+    })))
+    return
+  }
+  // Demais assets do próprio site: cache primeiro, atualiza em segundo plano.
   if (url.origin === self.location.origin && !url.pathname.startsWith('/api/')) {
     e.respondWith(
       caches.match(request).then((hit) => {

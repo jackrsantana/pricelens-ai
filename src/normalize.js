@@ -130,9 +130,18 @@ export function canonicalQty(qty, unit) {
   return { qty: q, unit: 'un' }
 }
 
+// Memoizada: canonicalProduct e cara (regex/splitBrand) e a chave era
+// recalculada ofertas x historico na Dashboard — segundos de thread
+// principal travada no boot/F5 ("pagina nao esta respondendo", 22/12).
+const _comparisonKeyCache = new Map()
 export function comparisonKey(offer) {
+  const cacheKey = `${offer.product || ''}|${offer.brand || ''}|${offer.qty ?? ''}|${offer.unit || ''}`
+  if (_comparisonKeyCache.has(cacheKey)) return _comparisonKeyCache.get(cacheKey)
   const c = canonicalQty(offer.qty, offer.unit)
-  return `${canonicalProduct(offer.product, offer.brand, offer.qty, offer.unit)}|${c.qty}|${c.unit}`
+  const key = `${canonicalProduct(offer.product, offer.brand, offer.qty, offer.unit)}|${c.qty}|${c.unit}`
+  if (_comparisonKeyCache.size > 20000) _comparisonKeyCache.clear()
+  _comparisonKeyCache.set(cacheKey, key)
+  return key
 }
 
 // Nome de exibição limpo, com inicial maiúscula, mantendo o tipo do produto.

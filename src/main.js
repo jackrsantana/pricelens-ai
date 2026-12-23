@@ -84,10 +84,19 @@ let saveTimer = null
 function save() {
   dataVersion++
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(async () => {
-    const ok = await idb.set('state', { v: 2, savedAt: Date.now(), state: JSON.parse(JSON.stringify(S)) })
-    if (!ok) { try { localStorage.setItem('pricelens-state', JSON.stringify(S)) } catch { /* cheio */ } }
-  }, 250)
+  // Persistir fora do caminho critico: idle + sem copia JSON profunda do
+  // estado inteiro (era um bloco sincrono grande logo apos o boot/F5) e
+  // sem gravar o historico de precos (vem do servidor a cada abertura).
+  saveTimer = setTimeout(() => {
+    const persist = () => {
+      const state = { ...S, priceHistory: [] }
+      idb.set('state', { v: 2, savedAt: Date.now(), state }).then((ok) => {
+        if (!ok) { try { localStorage.setItem('pricelens-state', JSON.stringify(state)) } catch { /* cheio */ } }
+      })
+    }
+    if ('requestIdleCallback' in window) requestIdleCallback(persist, { timeout: 4000 })
+    else persist()
+  }, 800)
 }
 async function load() {
   await idb.open()
@@ -239,7 +248,7 @@ const discountBadge = (o) => discountPct(o) >= 1
   ? `<span class="badge discount">−${discountPct(o).toFixed(0)}% no folheto</span>` : ''
 const oldPriceHTML = (o) => o?.oldPrice > o.price
   ? `<span class="old-price">de ${money(o.oldPrice)}</span> ` : ''
-let _histCache = null, _histKey = '', _verdictCache = new Map()
+let _histCache = null, _histKey = '', _verdictCache = new Map(), _histByKey = new Map()
 function historyRecords() {
   const key = `${S.offers.length}|${(S.priceHistory || []).length}|${S.offers[0]?.id || ''}|${S.offers[S.offers.length - 1]?.id || ''}`
   if (_histCache && _histKey === key) return _histCache
@@ -271,9 +280,18 @@ function historyRecords() {
     if (!seen.has(k)) rows.push(rec)
   }
   _histCache = rows.sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)))
+  // Indice por chave uma unica vez: antes, cada veredito filtrava todos
+  // os registros recalculando groupKey de cada um (ofertas x historico),
+  // o maior bloco sincrono da Dashboard no boot/F5.
+  _histByKey = new Map()
+  for (const h of _histCache) {
+    const k = groupKey(h)
+    if (!_histByKey.has(k)) _histByKey.set(k, [])
+    _histByKey.get(k).push(h)
+  }
   return _histCache
 }
-const historyFor = (o) => historyRecords().filter((h) => groupKey(h) === groupKey(o))
+const historyFor = (o) => { historyRecords(); return _histByKey.get(groupKey(o)) || [] }
 const medianOf = (vals) => {
   if (!vals.length) return 0
   const v = [...vals].sort((a, b) => a - b), mid = v.length >> 1
@@ -382,10 +400,15 @@ const CATEGORIES = [
   ['Higiene', ['shampoo', 'sabonete', 'creme dental', 'desodorante', 'fralda', 'absorvente', 'escova', 'condicionador', 'protetor solar']],
   ['Padaria e congelados', ['pao', 'bolo', 'pizza', 'lasanha congelada', 'sorvete', 'hamburguer', 'nuggets', 'batata frita', 'croissant', 'rosca']],
 ]
+const _catCache = new Map()
 function categoryOf(product) {
+  const key = String(product || '')
+  if (_catCache.has(key)) return _catCache.get(key)
   const p = canonicalProduct(product)
-  for (const [cat, words] of CATEGORIES) if (words.some((w) => p.includes(w))) return cat
-  return 'Outros'
+  let cat = 'Outros'
+  for (const [c, words] of CATEGORIES) if (words.some((w) => p.includes(w))) { cat = c; break }
+  _catCache.set(key, cat)
+  return cat
 }
 
 let _groupsCache = { key: '', value: null }
@@ -682,9 +705,13 @@ let studioPreloadScheduled = false
 function preloadStudio() {
   if (studio || studioLoading || studioPreloadScheduled || !isAdmin()) return
   studioPreloadScheduled = true
+  // Pre-carga so bem depois da primeira tela util: nao competir com o
+  // boot/F5 (parse do chunk do Estudio na thread principal).
   const run = () => { studioPreloadScheduled = false; ensureStudio() }
-  if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 2500 })
-  else setTimeout(run, 800)
+  setTimeout(() => {
+    if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 10000 })
+    else run()
+  }, 6000)
 }
 const studioView = () => {
   if (!studio) { ensureStudio(); return `<h1>Estúdio de Prompts</h1>
@@ -2529,6 +2556,25 @@ async function findHashDuplicate() {
   pendingHashDup = best
   return best
 }
+// Trava anti-duplicado (pedido de Jack 22/12): folheto identico ao ja
+// existente nao e importado nem extraido (sem gastar IA/OCR) — so avisa
+// e aponta para o folheto que ja esta no site.
+function showExistingFlyerModal(flyer) {
+  const offers = S.offers.filter((o) => o.flyerId === flyer.id).length
+  const { modal, close } = openCommunityModal(`
+    ${communityHead('📄 Este folheto já existe no PriceLens.AI', 'Não importei nem extraí nada — é o mesmo arquivo de um folheto já cadastrado.')}
+    <p class="small"><b>${esc(marketName(flyer.marketId))}</b> · ${esc(flyer.title || 'Folheto')}<br>
+    Validade ${fmtDate(flyer.validFrom)} a ${fmtDate(flyer.validUntil)} · ${(flyer.pages || []).length} página(s) · ${offers} oferta(s) já no site.</p>
+    <div style="display:grid;gap:8px;margin-top:14px">
+      <button class="btn" data-existing-flyer>Ver o folheto existente ›</button>
+      ${validSourceUrl(flyer.sourceUrl) ? `<a class="btn ghost" href="${esc(validSourceUrl(flyer.sourceUrl))}" target="_blank" rel="noopener">Ver post original no Instagram ›</a>` : ''}
+      <button class="btn ghost" data-close-community>Entendi, fechar</button>
+    </div>`)
+  modal.querySelector('[data-existing-flyer]').onclick = () => {
+    close(); ui.flyerMarket = flyer.marketId; ui.flyerQ = ''; go('folhetos')
+  }
+}
+const isFullHashDuplicate = (dup) => Boolean(dup && pendingPages.length && dup.matched >= pendingPages.length)
 function dupBannerHTML(rows) {
   const selVal = $('#rev-market')?.value
   const guessName = $('#rev-market-name')?.value?.trim() || review?.marketGuess || ''
@@ -2630,7 +2676,7 @@ function queueHighlightHTML() {
     return '<div class="card" style="margin-top:14px"><p class="small muted">Carregando folhetos identificados pela vigia…</p></div>'
   if (queueState.status === 'error')
     return '<div class="card" style="margin-top:14px;border-color:var(--orange)"><h3 style="margin-top:0">🗞️ Folhetos identificados pela vigia</h3><p class="small muted">Não consegui carregar a fila agora — sem dado. Tente recarregar a tela.</p></div>'
-  if (!queueState.items.length) return ''
+  if (!queueState.items.length) return queueReportHTML()
   const items = [...queueState.items].sort((a, b) =>
     String(a.valid_until || '9999').localeCompare(String(b.valid_until || '9999')))
   return `<div class="card hot" style="margin-top:14px;border-color:var(--orange)">
@@ -2642,7 +2688,7 @@ function queueHighlightHTML() {
       ${validSourceUrl(q.source_url) ? `<a class="small" href="${esc(validSourceUrl(q.source_url))}" target="_blank" rel="noopener">Ver post original ›</a>` : ''}
     </div>`).join('')}
     <button class="btn" data-go="novo" style="min-height:52px">Revisar e subir para o site ›</button>
-  </div>`
+  </div>${queueReportHTML()}`
 }
 
 // Relatório conclusivo do admin (só admin): derivado apenas dos dados já
@@ -3439,8 +3485,15 @@ async function addFiles(files) {
   }
   render()
   const dup = await findHashDuplicate()
-  if (dup) toast(`Este arquivo já foi enviado: é idêntico a página(s) do folheto de ${marketName(dup.flyer.marketId)} (${dup.flyer.title || 'Folheto'}, validade ${fmtDate(dup.flyer.validFrom)} a ${fmtDate(dup.flyer.validUntil)}). Se salvar, o sistema pergunta antes de duplicar.`,
-    { title: '📄 Folheto já incluído?', duration: 15000 })
+  if (isFullHashDuplicate(dup)) {
+    // Todas as paginas identicas as de um folheto existente: trava aqui,
+    // antes de qualquer extracao, e limpa o envio para nao duplicar.
+    pendingPages = []; review = null; pendingHashDup = null
+    render(); showExistingFlyerModal(dup.flyer)
+    return
+  }
+  if (dup) toast(`Parte deste envio já foi enviada: ${dup.matched} página(s) idêntica(s) ao folheto de ${marketName(dup.flyer.marketId)} (${dup.flyer.title || 'Folheto'}, validade ${fmtDate(dup.flyer.validFrom)} a ${fmtDate(dup.flyer.validUntil)}). As páginas novas seguem para leitura; ao salvar, o sistema pergunta antes de duplicar.`,
+    { title: '📄 Página já incluída?', duration: 15000 })
 }
 async function pdfToPages(file) {
   const pdfjs = await import('pdfjs-dist')
@@ -3619,6 +3672,13 @@ async function readFlyerAI(prog, onlyPageIds = null) {
 
 async function readFlyer() {
   if (!pendingPages.length || ocrBusy) return
+  // Trava tambem na leitura: duplicado integral nunca gasta IA/OCR.
+  const dup = await findHashDuplicate()
+  if (isFullHashDuplicate(dup)) {
+    pendingPages = []; review = null; pendingHashDup = null
+    render(); showExistingFlyerModal(dup.flyer)
+    return
+  }
   ocrBusy = true; render(); showLoading('Lendo o folheto...')
   const prog = (pct, label) => {
     const el = $('#ocr-progress')
@@ -4257,6 +4317,7 @@ let sb = null, currentUser = null, currentRole = null, supaError = '', authReady
 // (perfil, ofertas, contadores, apoiadores) redesenhava a página na frente
 // do usuário. Mínimo de exibição igual ao loading de troca de telas.
 let dataReady = false // splash só enquanto sessão/perfil/dados reais carregam
+let bootFromCache = false // primeira tela util a partir do cache local, sem segurar na splash
 // PWA instalável + push + avisos (permissão só ao tocar em ativar).
 const pwa = createPwa({ getSb: () => sb, getUser: () => currentUser, getView: () => view, toast, render: () => render(), esc })
 // Dispara o motor de avisos no servidor (dedupe lá evita spam).
@@ -4311,6 +4372,14 @@ async function initSupabase() {
     // Contadores/apoiadores não bloqueiam a primeira tela.
     preloadSupportSummary(); loadAdminCounts()
     render()
+    // Historico (~1,5 mil registros) fora do caminho critico do F5:
+    // entra em idle e atualiza a Dashboard/inteligencia quando chegar.
+    const loadHist = () => loadPriceHistory().then(() => {
+      dataVersion++
+      if (view === 'inicio' && !document.querySelector('.news-overlay, .history-modal')) render()
+    })
+    if ('requestIdleCallback' in window) requestIdleCallback(loadHist, { timeout: 5000 })
+    else setTimeout(loadHist, 1200)
     sb.auth.onAuthStateChange(async (event, session) => {
       // Mesmo usuário (INITIAL_SESSION, TOKEN_REFRESHED ao voltar para a
       // aba, SIGNED_IN repetido): NÃO recarregar nem mostrar loading.
@@ -4382,8 +4451,7 @@ async function loadRemote() {
     const [mk, of, fl] = await Promise.all([
       fetchAllRows('markets', 'id', true, 'id,name,address,phone,whatsapp,instagram,lat,lng'),
       fetchAllRows('offers', 'id', true, 'id,product,brand,qty,unit,price,old_price,condition,alert,market_id,valid_until,flyer_id,page_id,crop_url,created_at'),
-      fetchAllRows('flyers', 'created_at', false, 'id,market_id,title,valid_from,valid_until,address_read,source_url,pages,created_at'),
-      loadPriceHistory()])
+      fetchAllRows('flyers', 'created_at', false, 'id,market_id,title,valid_from,valid_until,address_read,source_url,pages,created_at')])
     console.debug(`[perf] loadRemote ${Math.round(performance.now() - t0)}ms · ${of.length} ofertas`)
     S.markets = mk.map((m) => ({ id: m.id, name: m.name, address: m.address || '',
       phone: m.phone || '', whatsapp: m.whatsapp || '', instagram: m.instagram || '',
@@ -4582,6 +4650,53 @@ async function loadReportCount() {
 // baixa o folheto novo, extrai com IA e deixa aqui. Nada é publicado
 // sem o admin revisar e salvar na tela Novo.
 let queueState = { status: 'idle', items: [], newCount: 0 }
+let queueReportState = { status: 'idle', rows: [] }
+async function loadQueueReport() {
+  if (!sb || !isAdmin() || queueReportState.status === 'loading' || queueReportState.status === 'ready') return
+  queueReportState = { status: 'loading', rows: [] }
+  const { data, error } = await sb.from('flyer_review_queue')
+    .select('id,status,market_name,valid_from,valid_until,source_url,created_at,reviewed_at')
+    .order('created_at', { ascending: false }).limit(300)
+  queueReportState = error ? { status: 'error', rows: [] } : { status: 'ready', rows: data || [] }
+  if (view === 'folhetos') render()
+}
+// Item da fila que ja existe no site (mesmo post, ou mesmo mercado+validade)
+function queueAlreadyExists(q) {
+  const url = validSourceUrl(q.source_url)
+  if (url && S.flyers.some((f) => validSourceUrl(f.sourceUrl) === url)) return true
+  const market = S.markets.find((m) => norm(m.name) === norm(q.market_name || ''))
+  if (!market || !q.valid_until) return false
+  return S.flyers.some((f) => f.marketId === market.id
+    && normalizeValidity(f.validUntil, f.createdAt) === normalizeValidity(q.valid_until, q.created_at))
+}
+function queueReportHTML() {
+  if (!isAdmin()) return ''
+  if (queueReportState.status === 'idle') { loadQueueReport(); return '' }
+  if (queueReportState.status === 'loading')
+    return '<div class="card" style="margin-top:14px"><p class="small muted">Carregando relatório da vigia…</p></div>'
+  if (queueReportState.status === 'error')
+    return '<div class="card" style="margin-top:14px;border-color:var(--orange)"><h3 style="margin-top:0">🗞️ Relatório da vigia do Instagram</h3><p class="small muted">Não consegui carregar o histórico da vigia agora — sem dado.</p></div>'
+  const rows = queueReportState.rows
+  const pending = rows.filter((q) => q.status === 'pending')
+  const approved = rows.filter((q) => q.status === 'approved')
+  const discarded = rows.filter((q) => q.status === 'discarded')
+  const already = pending.filter(queueAlreadyExists)
+  const stat = (lbl, num, sub) => `<div class="card"><div class="lbl">${lbl}</div><div class="num">${num}</div><div class="lbl">${sub}</div></div>`
+  return `<div class="card" style="margin-top:14px">
+    <h3 style="margin-top:0">🗞️ Relatório da vigia do Instagram</h3>
+    <p class="small muted">A varredura roda <b>fora do app</b>: ela encontra post novo de folheto nos mercados monitorados, baixa as páginas, extrai as ofertas e deixa na fila. <b>Nada sobe sozinho para o site</b> — subir é sempre sua revisão/aprovação. O mesmo post nunca entra duas vezes na fila.</p>
+    <div class="grid kpis">
+      ${stat('Posts encontrados', rows.length, 'registrados pela vigia (histórico da fila)')}
+      ${stat('Novos na fila', pending.length, 'aguardando sua revisão')}
+      ${stat('Já no site', approved.length, 'aprovados e publicados por você')}
+      ${stat('Já existiam', already.length, 'na fila, mas já estão no site')}
+      ${stat('Descartados', discarded.length, 'que você descartou da fila')}
+    </div>
+    ${already.length ? `<p class="small">⚠️ Já existem no site e estão na fila: ${already.map((q) => `<b>${esc(q.market_name || 'mercado')}</b> (até ${fmtDate(q.valid_until)})`).join(' · ')} — pode descartar sem revisar.</p>` : ''}
+    ${rows.length ? `<p class="small muted">Últimos encontrados: ${rows.slice(0, 6).map((q) =>
+      `${esc(q.market_name || 'mercado')} · ${fmtDate(String(q.created_at || '').slice(0, 10))} · ${q.status === 'pending' ? 'na fila' : q.status === 'approved' ? 'no site' : 'descartado'}`).join(' | ')}</p>` : '<p class="small muted">Nenhum post registrado pela vigia ainda.</p>'}
+  </div>`
+}
 async function loadQueueCount() {
   if (!sb || !isAdmin()) { queueState.newCount = 0; return }
   const { count, error } = await sb.from('flyer_review_queue')
@@ -4789,7 +4904,7 @@ function render() {
     // Enquanto a sessão está sendo conferida, nunca mostrar a landing (nem
     // outra tela): só a abertura com o mascote. A landing aparece apenas
     // depois de confirmar que não há sessão; logado vai direto ao painel.
-    if (supaConfigured && (!authReady || !dataReady)) {
+    if (supaConfigured && (!authReady || !dataReady) && !bootFromCache) {
       // Não remontar se a abertura já está na tela: remontar reinicia o
       // vídeo do mascote a cada render do boot.
       if (!$('#app .boot-splash')) {
@@ -5463,6 +5578,11 @@ bindReview = function () {
     else { try { if (sessionStorage.getItem('pricelens-visitor')) view = 'inicio' } catch {} }
     pwa.registerSW()
     await load()
+    // F5 com cache local: primeira tela util imediata (dados publicos do
+    // ultimo acesso); sessao/perfil/dados frescos entram atras e a tela
+    // se atualiza. Splash so sem cache (primeiro acesso).
+    const hadSession = (() => { try { return Object.keys(localStorage).some((k) => k.includes('-auth-token')) } catch { return false } })()
+    if (S.offers.length && hadSession) { bootFromCache = true; if (view === 'landing') view = 'inicio' }
     render()
     await initSupabase()
     // Push/notificações não seguram a abertura nem o diálogo de Novidades:

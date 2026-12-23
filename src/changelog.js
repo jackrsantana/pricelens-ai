@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'boot-f5-vigia-relatorio-trava-duplicado-2026-12-22',
+    audience: 'admin',
+    at: '2026-12-22T23:45:00-03:00',
+    when: '22/12 · 23:45',
+    icon: '⚡',
+    title: 'Abertura sem travar, relatório da vigia e trava de duplicado',
+    desc: 'Corrigido o travamento ao atualizar a página (F5): a Dashboard recalculava a chave de comparação de ofertas vezes histórico, segundos de tela congelada; agora há índice e memoização, primeira tela a partir do cache local, histórico fora do caminho crítico e pré-carga do Estúdio só depois. A tela Folhetos ganhou o relatório da vigia do Instagram (posts encontrados, novos na fila, já no site, já existiam e descartados). E folheto idêntico a um já cadastrado não é mais importado nem extraído: o sistema só avisa e aponta para o existente.',
+  },
+  {
     id: 'estudio-rapido-prompt-ingles-referencia-layout-2026-12-22',
     audience: 'admin',
     at: '2026-12-22T23:20:00-03:00',
