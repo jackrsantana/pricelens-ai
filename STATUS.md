@@ -3,6 +3,23 @@
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
 
+- **O que mudou (fila de geração do Estúdio):** Jackson pediu
+  automatização máxima em 23/12 e mandou apagar os 3 rascunhos de
+  hoje (apagados do Supabase, tabela zerada). Nova tabela
+  studio_generation_queue (migração supabase/studio-generation-queue.sql
+  APLICADA, RLS só admin) + card Fila de geração no Estúdio: categoria
+  + mascote, adicionar/remover/reordenar/limpar, presets de um toque
+  (trio Natal/Hortifruti/Carnes e preset do dia), gerar post único
+  (1 item) ou carrossel (2-3, prompt por imagem, legenda única curta
+  só destaques), regerar conjunto e por slide sem repetir, rascunhos
+  já agrupados p/ ZIP. CTA nas legendas: @pricelens.ai + link do site
+  + reporte de divergência direto no site; rivalidade mesmo
+  produto+quantidade, marca pode variar. Vigia das 12:30 atualizada:
+  fila aguardando gera rascunhos só de ofertas vigentes aprovadas e
+  avisa no relatório; reserva: Estúdio gera ao abrir depois das
+  12:30. Arquivos: src/instagram-studio.js, src/changelog.js,
+  supabase/studio-generation-queue.sql, supabase/schema.sql, STATUS.md.
+  Build ok; teste logado/download com Jackson.
 - **O que mudou (hashtags 5):** conferência de Jackson em 23/12:
   legenda única tinha 5 hashtags fixas genéricas e carrossel unia as
   dos rascunhos até 8. Agora exatamente 5 contextuais por

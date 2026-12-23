@@ -48,6 +48,10 @@ export function createInstagramStudio(ctx) {
     openDraftSnapshot: '', // foto do rascunho aberto p/ detectar alteração
     carouselIds: [], // rascunhos agrupados p/ carrossel, na ordem dos slides
     carouselTouched: false, // Jackson mexeu na seleção (não pré-agrupar de novo)
+    queue: null, // fila de geração persistida (null = carregando)
+    queueError: '',
+    queueTheme: 'Natal', queueMascot: 'lupi',
+    generatingQueue: false, queueGenCount: 0,
   }
   const mascotName = () => ({ faro: 'Faro', olivia: 'Olívia' }[st.mascot] || 'Lupi')
   const baseDate = () => st.customDate || addDays(st.baseOffset)
@@ -874,6 +878,12 @@ export function createInstagramStudio(ctx) {
     return normalizeItems(items).map((r) => ({ ...r, opp: opportunityScore(r) }))
   }
   const criterionMeta = () => TOP_CRITERIA[st.resolvedCriterion || 'desconto'] || TOP_CRITERIA.desconto
+  // CTA padrão (Jackson, 23/12): Instagram + site + reporte de divergência.
+  const CTA_LINES = [
+    '👉 Siga @pricelens.ai pra não perder as próximas ofertas, salve este post e compartilhe com quem ama economizar!',
+    '🔎 Confira a comparação completa no site: tinyurl.com/pricelens-ai (link na bio do @pricelens.ai)',
+    '⚠️ Achou algum preço ou oferta divergente do folheto? Reporte direto no site: tinyurl.com/pricelens-ai — a gente confere e corrige. 💛',
+  ]
   function top14Caption(items) {
     const meta = criterionMeta()
     const lines = items.map((r, i) =>
@@ -898,9 +908,9 @@ export function createInstagramStudio(ctx) {
       parts.push('👀 Não é acusação: é o que o nosso histórico mostra até aqui. Compare pelo preço atual, não pelo desconto anunciado — e confira a validade no site.', '')
     }
     parts.push(
-      'Isso é só um recorte: a comparação completa, com histórico e veredito de cada oferta, está no link da bio. 👇',
+      'Isso é só um recorte: a comparação completa, com histórico e veredito de cada oferta, está no site. 👇',
       '',
-      '👉 Siga @pricelens.ai pra não perder as próximas ofertas, salve este post e compartilhe com quem ama economizar!',
+      ...CTA_LINES,
       '',
       'O PriceLens.AI ainda está em fase BETA: se ele te ajuda a economizar, apoie o projeto pelo link da bio e ajude a manter no ar. 💛',
       '',
@@ -1321,6 +1331,13 @@ export function createInstagramStudio(ctx) {
       <span class="ai-badge">conteúdo assistido por IA</span>
     </div>
     <div class="card" style="margin-bottom:14px">
+      <h3 style="margin-top:0">🎠 Fila de geração</h3>
+      <p class="small muted" style="margin-top:0">Monte a fileira: escolha categoria + mascote e adicione.
+        1 item = post único; 2 ou 3 = carrossel com um prompt para cada imagem e legenda única curta, só com destaques fortes.
+        A fila fica salva: se estiver aguardando às 12:30, a vigia gera os rascunhos a partir das ofertas vigentes aprovadas.</p>
+      ${queueHTML()}
+    </div>
+    <div class="card" style="margin-bottom:14px">
       <h3 style="margin-top:0">📝 Rascunhos salvos</h3>
       <p class="small muted" style="margin-top:0">Conjuntos guardados na sua conta de admin: abra de qualquer aparelho,
         copie ou baixe prompt, legenda e kit de referências direto da lista, sem abrir, e marque como postado depois de publicar no Instagram.</p>
@@ -1470,6 +1487,151 @@ export function createInstagramStudio(ctx) {
       if (picked.length >= 2) st.carouselIds = picked
     }
   }
+
+  // ---------- fila de geração (Jackson, 23/12) ----------
+  async function loadQueue() {
+    const sb = ctx.getSb?.()
+    if (!sb || !ctx.isAdmin?.()) { st.queue = []; return }
+    const { data, error } = await sb.from('studio_generation_queue')
+      .select('*').order('position', { ascending: true })
+      .order('created_at', { ascending: true }).limit(20)
+    if (error) { st.queue = []; st.queueError = error.message; return }
+    st.queue = data || []; st.queueError = ''
+  }
+  function queueHTML() {
+    if (st.queue === null) return '<p class="small muted">Carregando fila…</p>'
+    if (st.queueError) return `<p class="small muted">Não consegui carregar a fila (${esc(st.queueError)}).</p>`
+    const q = st.queue
+    const items = q.length ? q.map((item, i) => `
+      <div class="studio-draft">
+        <div class="grow"><b>${i + 1}. ${esc(MASCOT_LABEL[item.mascot] || item.mascot)} · ${esc(item.theme)}</b>
+          <span class="badge ${item.status === 'gerado' ? 'ok' : 'warn'}">${item.status === 'gerado' ? '✅ rascunho gerado' : '⏳ aguardando geração'}</span>
+          <span class="rival">${q.length === 1 ? 'post único' : `slide ${i + 1}/${q.length} do carrossel`}</span></div>
+        <div class="community-actions">
+          <button type="button" class="btn ghost narrow" data-queue-up="${item.id}" ${i === 0 ? 'disabled' : ''}>⬆️</button>
+          <button type="button" class="btn ghost narrow" data-queue-down="${item.id}" ${i === q.length - 1 ? 'disabled' : ''}>⬇️</button>
+          <button type="button" class="btn ghost narrow" data-queue-regen="${item.id}">🎲 Regerar este</button>
+          <button type="button" class="btn ghost narrow" data-queue-remove="${item.id}">Remover</button>
+        </div>
+      </div>`).join('')
+      : '<p class="small muted">Fila vazia. Adicione categoria + mascote abaixo ou use o preset de um toque.</p>'
+    return `
+      <div class="row" style="align-items:end;gap:8px;flex-wrap:wrap">
+        <div class="studio-field" style="flex:2 1 200px"><label>Categoria / tema</label>
+          <select id="studio-queue-theme">${THEME_CATEGORIES.map((c) =>
+            `<option ${st.queueTheme === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+        <div class="studio-field" style="flex:1 1 140px"><label>Mascote</label>
+          <select id="studio-queue-mascot">${[['lupi','🔎 Lupi'],['faro','🦊 Faro'],['olivia','🦉 Olívia']]
+            .map(([v, l]) => `<option value="${v}" ${st.queueMascot === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <button type="button" class="btn narrow" id="studio-queue-add" ${q.length >= 3 ? 'disabled' : ''}>➕ Adicionar à fila</button>
+      </div>
+      <div class="community-actions" style="margin:8px 0">
+        <button type="button" class="btn ghost narrow" id="studio-queue-preset">🎠 Preset: Lupi Natal + Faro Hortifruti + Olívia Carnes</button>
+        <button type="button" class="btn ghost narrow" id="studio-queue-preset-day">📅 Preset do dia (calendário)</button>
+        ${q.length ? '<button type="button" class="btn ghost narrow" id="studio-queue-clear">Limpar fila</button>' : ''}
+      </div>
+      ${items}
+      <div class="community-actions" style="margin-top:10px">
+        <button type="button" class="btn narrow" id="studio-queue-generate" ${!q.length || st.generatingQueue ? 'disabled' : ''}>
+          ${st.generatingQueue ? 'Gerando…' : q.length > 1 ? `✨ Gerar carrossel (${q.length} slides)` : '✨ Gerar post único'}</button>
+        <button type="button" class="btn ghost narrow" id="studio-queue-regenerate" ${!q.length || st.generatingQueue ? 'disabled' : ''}>🎲 Regerar conjunto</button>
+      </div>
+      <p class="small muted">Gerar cria/atualiza os rascunhos salvos abaixo já agrupados na ordem da fila, prontos para baixar o ZIP.
+        Regerar gira título, subtítulo, rodapé e seleção sem repetir o conjunto anterior. Nada é postado automaticamente.</p>`
+  }
+  async function queueInsert(rows) {
+    const sb = ctx.getSb?.(); if (!sb) return false
+    const base = (st.queue || []).length
+    const payload = rows.map((r, i) => ({ theme: r.theme, mascot: r.mascot,
+      position: base + i, status: 'aguardando' }))
+    const { data, error } = await sb.from('studio_generation_queue')
+      .insert(payload).select()
+    if (error) { toast('Não consegui salvar na fila.'); return false }
+    st.queue = [...(st.queue || []), ...(data || [])]
+      .sort((a, b) => a.position - b.position)
+    return true
+  }
+  async function queuePersistOrder() {
+    const sb = ctx.getSb?.(); if (!sb) return
+    await Promise.all(st.queue.map((item, i) => {
+      item.position = i
+      return sb.from('studio_generation_queue')
+        .update({ position: i, updated_at: new Date().toISOString() }).eq('id', item.id)
+    }))
+  }
+  // Gera um rascunho a partir de um item da fila, com variedade real:
+  // gira sugestões e título a cada geração, itens vigentes aprovados da
+  // base (candidatos já excluem sinalizados e vencidos), rivalidade
+  // mesmo produto+quantidade (marca pode variar), CTA e 5 hashtags.
+  async function generateQueueItem(item, slideIdx, slideTotal) {
+    const sb = ctx.getSb?.(); if (!sb) throw new Error('sem Supabase')
+    const keep = { themeSel: st.themeSel, mascot: st.mascot,
+      selectedIds: st.selectedIds, customTitle: st.customTitle,
+      customSubtitle: st.customSubtitle, footerText: st.footerText,
+      format: st.format }
+    try {
+      st.themeSel = item.theme; st.mascot = item.mascot
+      st.selectedIds = null; st.onlyNew = false
+      st.format = slideTotal > 1 ? 'carrossel' : 'unico'
+      st.titleVariant = (st.titleVariant || 0) + 1 + st.queueGenCount
+      studioCache = { key: '', items: [], insights: [] }
+      const items = selectedItems(candidates())
+      if (!items.length) throw new Error(`sem ofertas vigentes em ${item.theme}`)
+      const set = suggestSet(items, {
+        title: st.customTitle, subtitle: st.customSubtitle, footer: st.footerText })
+      st.customTitle = set.title; st.customSubtitle = set.subtitle
+      st.footerText = set.footer
+      const prompt = buildGeminiPrompt(items)
+      const caption = top14Caption(items)
+      const payload = draftPayload(items, { prompt, caption })
+      let draft
+      if (item.draft_id) {
+        const { data, error } = await sb.from('studio_drafts')
+          .update(payload).eq('id', item.draft_id).select().single()
+        if (error) throw error
+        draft = data
+      } else {
+        const { data, error } = await sb.from('studio_drafts')
+          .insert(payload).select().single()
+        if (error) throw error
+        draft = data
+      }
+      const { error: qErr } = await sb.from('studio_generation_queue')
+        .update({ status: 'gerado', draft_id: draft.id,
+          generated_at: new Date().toISOString(),
+          updated_at: new Date().toISOString() }).eq('id', item.id)
+      if (qErr) throw qErr
+      item.status = 'gerado'; item.draft_id = draft.id
+      st.drafts = [draft, ...(st.drafts || []).filter((d) => d.id !== draft.id)]
+      return draft
+    } finally {
+      Object.assign(st, keep)
+      studioCache = { key: '', items: [], insights: [] }
+    }
+  }
+  async function generateQueue(onlyId = null) {
+    if (st.generatingQueue || !(st.queue || []).length) return
+    st.generatingQueue = true; st.queueGenCount += 1; rerender()
+    try {
+      const targets = onlyId ? st.queue.filter((x) => x.id === onlyId) : st.queue
+      const drafts = []
+      for (const item of targets) {
+        drafts.push(await generateQueueItem(item,
+          st.queue.indexOf(item), st.queue.length))
+      }
+      // Agrupa na ordem da fila para baixar o ZIP do carrossel direto.
+      st.carouselTouched = true
+      st.carouselIds = st.queue.map((x) => x.draft_id).filter(Boolean)
+      toast(st.queue.length > 1
+        ? `Carrossel gerado: ${drafts.length} rascunhos prontos para baixar o ZIP 🎠`
+        : 'Post único gerado: rascunho pronto para baixar o ZIP ✨')
+    } catch (e) {
+      toast(`Não consegui gerar: ${e.message || e}`)
+    } finally {
+      st.generatingQueue = false; rerender()
+    }
+  }
+
   function draftsHTML() {
     if (st.drafts === null) return '<p class="small muted">Carregando rascunhos salvos…</p>'
     if (st.draftsError) return `<p class="small muted">Não consegui carregar os rascunhos (${esc(st.draftsError)}).
@@ -1693,8 +1855,8 @@ export function createInstagramStudio(ctx) {
       '',
       blocks.join('\n\n'),
       '',
-      '👉 Arraste para ver todos os slides e confira a lista completa, com validade de cada oferta, no site pelo link da bio: @pricelens.ai',
-      '📌 Siga @pricelens.ai pra não perder as próximas ofertas, salve este post e compartilhe com quem ama economizar!',
+      '👉 Arraste para ver todos os slides e confira a lista completa, com validade de cada oferta, no site.',
+      ...CTA_LINES,
       '💛 Estamos em fase BETA: apoie pelo link da bio e ajude o PriceLens.AI a crescer.',
       '',
       hashtags,
@@ -1776,7 +1938,7 @@ export function createInstagramStudio(ctx) {
     art_time: d.art_time || '', prompt: d.prompt || '', caption: d.caption || '',
     itemIds: Array.isArray(d.items) ? d.items.map((i) => i.id).filter(Boolean) : [],
   })
-  function draftPayload(items) {
+  function draftPayload(items, overrides = {}) {
     return {
       title: st.customTitle.trim() || suggestPreviewTitle(items),
       subtitle: st.customSubtitle.trim(),
@@ -1788,8 +1950,8 @@ export function createInstagramStudio(ctx) {
       format: st.format,
       art_date: baseDate(),
       art_time: artTime(),
-      prompt: document.querySelector('#studio-gemini-prompt')?.value || st.geminiPrompt,
-      caption: document.querySelector('#studio-caption')?.value || st.caption,
+      prompt: overrides.prompt ?? document.querySelector('#studio-gemini-prompt')?.value ?? st.geminiPrompt,
+      caption: overrides.caption ?? document.querySelector('#studio-caption')?.value ?? st.caption,
       items: items.map((r) => ({
         id: r.o.id, product: r.o.product, brand: r.o.brand || '', qty: r.o.qty,
         unit: r.o.unit, price: r.o.price, oldPrice: r.o.oldPrice || null,
@@ -1850,6 +2012,90 @@ export function createInstagramStudio(ctx) {
 
   function bind() {
     if (st.drafts === null) loadDrafts().then(() => rerender())
+    if (st.queue === null) loadQueue().then(async () => {
+      rerender()
+      // Reserva da automação das 12:30: fila aguardando criada antes do
+      // meio-dia e meia e ainda não gerada pela vigia gera ao abrir o
+      // Estúdio, com aviso — nunca de folheto ainda em revisão, só de
+      // ofertas vigentes aprovadas já na base.
+      const nowSP = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date())
+      const waiting = (st.queue || []).some((x) => x.status === 'aguardando')
+      if (waiting && nowSP >= '12:30' && !st.queueAutoTried) {
+        st.queueAutoTried = true
+        toast('Fila aguardando da vigia: gerando os rascunhos agora ✨')
+        generateQueue()
+      }
+    })
+    const qTheme = document.querySelector('#studio-queue-theme')
+    if (qTheme) qTheme.onchange = () => { st.queueTheme = qTheme.value }
+    const qMascot = document.querySelector('#studio-queue-mascot')
+    if (qMascot) qMascot.onchange = () => { st.queueMascot = qMascot.value }
+    const qAdd = document.querySelector('#studio-queue-add')
+    if (qAdd) qAdd.onclick = async () => {
+      if ((st.queue || []).length >= 3) { toast('Fila com no máximo 3 slides.'); return }
+      if (await queueInsert([{ theme: st.queueTheme, mascot: st.queueMascot }])) {
+        rerender(); toast('Adicionado à fila 🎠')
+      }
+    }
+    const qPreset = document.querySelector('#studio-queue-preset')
+    if (qPreset) qPreset.onclick = async () => {
+      const sb = ctx.getSb?.(); if (!sb) return
+      await sb.from('studio_generation_queue').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+      st.queue = []
+      if (await queueInsert([
+        { theme: 'Natal', mascot: 'lupi' },
+        { theme: 'Hortifruti', mascot: 'faro' },
+        { theme: 'Carnes', mascot: 'olivia' },
+      ])) { rerender(); toast('Preset montado: Lupi Natal, Faro Hortifruti, Olívia Carnes 🎠') }
+    }
+    const qPresetDay = document.querySelector('#studio-queue-preset-day')
+    if (qPresetDay) qPresetDay.onclick = async () => {
+      const plan = dayPlan()
+      const theme = plan.preset.category || seasonalTheme()
+      if (await queueInsert([{ theme, mascot: plan.preset.mascot || 'lupi' }])) {
+        rerender(); toast(`Preset do dia adicionado: ${theme} 📅`)
+      }
+    }
+    const qClear = document.querySelector('#studio-queue-clear')
+    if (qClear) qClear.onclick = async () => {
+      const sb = ctx.getSb?.(); if (!sb) return
+      if (!confirm('Limpar a fila de geração? Os rascunhos já gerados ficam.')) return
+      const { error } = await sb.from('studio_generation_queue')
+        .delete().neq('id', '00000000-0000-0000-0000-000000000000')
+      if (error) { toast('Não consegui limpar a fila.'); return }
+      st.queue = []; st.carouselIds = []; rerender(); toast('Fila limpa')
+    }
+    document.querySelectorAll('[data-queue-remove]').forEach((b) => {
+      b.onclick = async () => {
+        const sb = ctx.getSb?.(); if (!sb) return
+        const { error } = await sb.from('studio_generation_queue')
+          .delete().eq('id', b.dataset.queueRemove)
+        if (error) { toast('Não consegui remover da fila.'); return }
+        st.queue = st.queue.filter((x) => x.id !== b.dataset.queueRemove)
+        await queuePersistOrder(); rerender()
+      }
+    })
+    const moveQueue = async (id, dir) => {
+      const i = st.queue.findIndex((x) => x.id === id)
+      const j = i + dir
+      if (i < 0 || j < 0 || j >= st.queue.length) return
+      ;[st.queue[i], st.queue[j]] = [st.queue[j], st.queue[i]]
+      await queuePersistOrder(); rerender()
+    }
+    document.querySelectorAll('[data-queue-up]').forEach((b) => {
+      b.onclick = () => moveQueue(b.dataset.queueUp, -1)
+    })
+    document.querySelectorAll('[data-queue-down]').forEach((b) => {
+      b.onclick = () => moveQueue(b.dataset.queueDown, 1)
+    })
+    document.querySelectorAll('[data-queue-regen]').forEach((b) => {
+      b.onclick = () => generateQueue(b.dataset.queueRegen)
+    })
+    const qGen = document.querySelector('#studio-queue-generate')
+    if (qGen) qGen.onclick = () => generateQueue()
+    const qRegen = document.querySelector('#studio-queue-regenerate')
+    if (qRegen) qRegen.onclick = () => generateQueue()
     const copyDraftText = async (text, okMsg) => {
       try { await navigator.clipboard.writeText(text || ''); toast(okMsg) }
       catch { prompt('Copie o texto:', text || '') }

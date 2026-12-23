@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-fila-geracao-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T06:56:00-03:00',
+    when: '23/12 · 06:56',
+    icon: '🎠',
+    title: 'Estúdio: fila de geração personalizável e automática',
+    desc: 'Nova Fila de geração no topo do Estúdio: escolha categoria + mascote e adicione à fileira (1 item = post único; 2 ou 3 = carrossel com um prompt para cada imagem e legenda única curta, só com destaques fortes por slide). Dá para reordenar, remover, limpar e usar presets de um toque (Lupi Natal + Faro Hortifruti + Olívia Carnes, ou o preset do dia). Gerar cria os rascunhos já agrupados na ordem, prontos para baixar o ZIP; Regerar conjunto e Regerar este giram título, subtítulo, rodapé e seleção sem repetir. A fila fica salva: se estiver aguardando às 12:30, a vigia gera os rascunhos a partir das ofertas vigentes aprovadas e avisa no relatório (se algo falhar, o Estúdio gera ao abrir depois das 12:30). Legendas agora sempre trazem @pricelens.ai, o link do site e o pedido para reportar divergência de preço/oferta direto no site; comparativo só com mesmo produto + quantidade em outro mercado, mesmo variando a marca. Os 3 rascunhos de hoje foram apagados a pedido de Jackson para começar do zero com a fila.',
+  },
+  {
     id: 'estudio-hashtags-5-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T06:32:00-03:00',
