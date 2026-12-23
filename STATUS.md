@@ -2,6 +2,56 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Critério de seleção explícito + categoria única + trava de
+  auditoria no Estúdio (23/12, sobre 1eb37f5, conta [pessoal]):**
+  análise dos 3 slides do Jackson (Avivar 400g como 1kg em seleção,
+  farofa em Hortifruti, produto repetido entre slides/categorias,
+  subtítulo prometendo soma contra o 2º menor preço com 1 item só,
+  comparativo de R$ 0,01, rodapé incompleto, título/legenda
+  incoerentes). Confirmação da auditoria dentro da página (1eb37f5)
+  intacta. Novo `src/selection-rules.js` (fonte única): piso do
+  comparativo R$ 0,50 E 2% do 2º preço (abaixo disso não é
+  "economize" em seleção, card, prompt, legenda, subtítulo nem soma
+  do site), trava de auditoria (alerta/divergência qty-mismatch,
+  variant-missing, qty-missing, qty-uncertain-1kg fora de top/
+  seleção automática/arte/comparativo; branded-1kg-check sozinho só
+  lista para conferir, não trava) e os 3 critérios. Categoria ÚNICA
+  substitui o multi-tema: `src/offer-categories.js` reescrito
+  (singleCategoryOf: regras específicas primeiro — chester/peru/
+  tender/fiesta/panetone/chocotone = Natal e só Natal, farofa =
+  Mercearia — sobre a categoria principal grossa, que virou base
+  interna `principalCategoryOf` no main.js; `categoryOf` agora
+  devolve a única em toda tela; ocasião saiu da lista e tema antigo
+  gravado é normalizado). Vale igual lista/filtro/fila/prévia/
+  prompt/legenda/aba Ofertas/Dashboard; contagens somam o total.
+  Estúdio: seletor de critério (economia/desconto/unidade) ordena
+  candidatos, seleção e cards; subtítulo efetivo sempre declara
+  critério + conta dos itens exibidos (soma só com comparativo
+  válido, declarando quantos; 1 item = diferença, não soma);
+  legenda idem; título sempre com quantidade+categoria; produto
+  (produto+quantidade via comparisonKey) não repete entre slides/
+  categorias da fila (usedKeys sequencial e na regeração de um
+  slide), repetição só manual explícita com aviso na tela e na
+  legenda do carrossel agrupado; travada na seleção manual avisa,
+  fica fora de prompt/arte e bloqueia copiar/salvar/baixar até
+  auditar/limpar ou tirar da seleção; rodapé por slide conferido
+  (capa/intermediárias curto @+tinyurl, último/post único completo
+  beta+tinyurl+histórico+IA, inclusive prompt curto e CTA);
+  rascunho guarda critério e categoria do item, legenda do
+  carrossel declara critério por slide, destaques rotulados e
+  validade só de destaque listado. Main: groups() com piso
+  (saving zerado abaixo dele, comparisonValid), isComparable com
+  trava, aba Ofertas filtro/contagem/selo pela categoria única,
+  badges de economia só com comparativo válido. NENHUM dado de
+  oferta alterado; correção dos 3 registros auditados continua com
+  a sessão admin. Harness com casos reais (Avivar fora do top,
+  farofa fora de Hortifruti, Chester só Natal, sem repetição,
+  critério x ordenação/subtítulo/soma, R$ 0,01 fora, rodapé por
+  slide, título/legenda) todo verde; build de produção ok.
+  Arquivos: src/selection-rules.js (novo), src/offer-categories.js,
+  src/instagram-studio.js, src/main.js, src/changelog.js, STATUS.md.
+  Próximo: Jackson testar no Estúdio (critério, fila preset, trava
+  do Avivar) e sessão admin refazer as 3 correções auditadas.
 - **Auditoria: confirmação na página, sem diálogo nativo (23/12,
   sobre a06d1f3, conta [pessoal]):** o `confirm()` nativo do diff era
   cancelado sozinho pelo navegador do celular do Jackson e a correção

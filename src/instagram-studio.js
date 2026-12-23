@@ -4,8 +4,11 @@
 // itens reais do Top) e Jackson cola no Gemini junto da imagem de referência
 // aprovada, que gera a arte. Nada é publicado automaticamente.
 
-import { THEME_CATEGORIES, CESTA_TERMS, themeMatchOffer, themesOfOffer } from './offer-categories.js'
+import { THEME_CATEGORIES, CESTA_TERMS, normalizeCategoryTheme } from './offer-categories.js'
 import { auditOfferIssues } from './quantity-guard.js'
+import { comparisonKey } from './normalize.js'
+import { comparisonSaving, auditLockIssues, SELECTION_CRITERIA,
+  SELECTION_CRITERION_KEYS, normalizeSelectionCriterion } from './selection-rules.js'
 
 export function createInstagramStudio(ctx) {
   const { esc, money, marketName, todayISO, fmtDate, isValid, normalizeValidity, addDays,
@@ -40,14 +43,15 @@ export function createInstagramStudio(ctx) {
     artCount: 10, // itens por arte/slide/capa: livre de 1 a 10 (atalhos 3/5/10)
     coverSlide: false, // capa inicial genérica do carrossel (opcional)
     ctaSlide: false, // slide final de CTA do carrossel (opcional)
-    themeSel: 'Cesta Econômica', // categoria temática da arte
+    themeSel: 'Mercearia', // categoria ÚNICA da arte (uma por oferta)
+    selectionCriterion: 'economia', // economia | desconto | unidade (explícito, na tela)
     customDate: '', // AAAA-MM-DD (vazio = data-base)
     customTime: '', // HH:MM (vazio = agora, America/Sao_Paulo)
     onlyNew: false, // filtro "Novas ofertas" (incluídas há até 72h)
     // Filtros da lista de ofertas (23/12): categoria é o principal.
     // listCat null = segue a categoria temática da arte; '' = todas.
     // Filtrar a lista NUNCA desmarca seleção manual.
-    listCat: null, listText: '', listMarket: '', listSort: 'oportunidade',
+    listCat: null, listText: '', listMarket: '', listSort: 'criterio',
     selectedIds: null, // null = padrão (primeiros candidatos); depois, checkboxes
     customRef: (() => { try { return JSON.parse(localStorage.getItem('pricelens-studio-custom-ref') || 'null') } catch { return null } })(), // {name,dataUrl} layout anexado por Jack
     suggestIdx: {}, // contador isolado por campo do "Sugerir texto"
@@ -68,37 +72,42 @@ export function createInstagramStudio(ctx) {
   const artTime = () => st.customTime || new Intl.DateTimeFormat('pt-BR',
     { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date())
 
-  // Associação oferta↔categoria: fonte única em offer-categories.js,
-  // a mesma da aba Ofertas. Aqui só adaptamos o candidato do Estúdio
-  // (r.o + r.category) para a função compartilhada.
+  // Categoria ÚNICA (23/12): r.category já é a categoria única da
+  // oferta (categoryOf do main.js via offer-categories.js), a mesma da
+  // aba Ofertas. Um produto não aparece em duas categorias: Chester é
+  // Natal e só Natal, farofa é Mercearia e nunca Hortifruti.
   const themeMatch = (r, theme = st.themeSel) =>
-    themeMatchOffer(r.o.product, r.category, theme)
-  const themesOf = (r) => themesOfOffer(r.o.product, r.category)
+    r.category === normalizeCategoryTheme(theme)
+  const themesOf = (r) => [r.category]
+  // Produto para repetição/dedupe: mesmo produto+quantidade,
+  // independentemente de marca/mercado (chave de comparação do site).
+  const productKeyOf = (o) => comparisonKey(o)
+  // Trava de auditoria: alerta/divergência não entra em seleção
+  // automática nem arte até o admin auditar e limpar.
+  const lockOf = (o) => auditLockIssues(o, auditOfferIssues)
+  const isLocked = (o) => lockOf(o).locked
 
   // Inteligência de calendário: sugere a categoria temática do dia/data.
   function seasonalTheme(iso) {
     const d = new Date((iso || baseDate()) + 'T12:00:00Z')
     const m = d.getUTCMonth() + 1, day = d.getUTCDate(), dow = d.getUTCDay()
     const nthSunday = (month, n) => { const x = new Date(Date.UTC(d.getUTCFullYear(), month - 1, 1)); return 1 + ((7 - x.getUTCDay()) % 7) + (n - 1) * 7 }
+    // Só categoria única de produto: ocasião não é categoria.
     if (m === 12 && day <= 25) return 'Natal'
-    if ((m === 12 && day >= 26) || (m === 1 && day <= 2)) return 'Ano Novo'
-    if (m === 11 && day >= 20) return 'Black Friday'
-    if (m === 6 && day >= 10 && day <= 13) return 'Dia dos Namorados'
-    if (m === 6) return 'Festa Junina'
-    if (m === 5 && Math.abs(day - nthSunday(5, 2)) <= 7) return 'Dia das Mães'
-    if (m === 8 && Math.abs(day - nthSunday(8, 2)) <= 7) return 'Dia dos Pais'
-    if (m === 1 || m === 2) return day <= 7 && m === 2 ? 'Carnaval' : 'Volta às Aulas'
-    if (dow === 3) return 'Quarta Verde'
-    if (dow === 2) return 'Dia do Hortifruti'
-    if (dow === 5 || dow === 6) return 'Churrasco'
-    if (dow === 0) return 'Fim de Semana'
-    return 'Cesta Econômica'
+    if ((m === 12 && day >= 26) || (m === 1 && day <= 2)) return 'Bebidas'
+    if (m === 6 && day >= 10 && day <= 13) return 'Doces & Sobremesas'
+    if (m === 5 && Math.abs(day - nthSunday(5, 2)) <= 7) return 'Doces & Sobremesas'
+    if (m === 8 && Math.abs(day - nthSunday(8, 2)) <= 7) return 'Carnes'
+    if (dow === 2 || dow === 3) return 'Hortifruti'
+    if (dow === 5 || dow === 6) return 'Carnes'
+    if (dow === 0) return 'Mercearia'
+    return 'Mercearia'
   }
 
   // ---------- relatório do dia (só números reais) ----------
   function dayInsights() {
     const valid = ctx.getOffers().filter(isValid)
-    const comp = groups(true).filter((g) => g.markets >= 2)
+    const comp = groups(true).filter((g) => g.comparisonValid)
     const out = []
     const today = todayISO()
     const expiringToday = valid.filter((o) => normalizeValidity(o.validUntil, o.createdAt) === today)
@@ -265,11 +274,13 @@ export function createInstagramStudio(ctx) {
   // (hortifruti muda o critério). É só sugestão de um toque, nunca trava.
   const THEME_CATEGORY = [
     [/hortifruti|fruta|verdura|legume|feira/, 'Hortifruti'],
-    [/carne|churrasco|frango|frios/, 'Carnes e frios'],
+    [/natal|ceia/, 'Natal'],
+    [/frango|aves/, 'Frango & Aves'],
+    [/carne|churrasco|frios/, 'Carnes'],
     [/bebida|refrigerante|cerveja|suco/, 'Bebidas'],
-    [/limpeza/, 'Limpeza'], [/higiene|beleza/, 'Higiene'],
-    [/padaria|congelado/, 'Padaria e congelados'],
-    [/laticinio|leite|queijo|ovo/, 'Laticínios e ovos'],
+    [/limpeza/, 'Limpeza'], [/higiene|beleza/, 'Cuidados Pessoais'],
+    [/padaria/, 'Padaria & Café da Manhã'], [/congelado/, 'Congelados'],
+    [/laticinio|leite|queijo|ovo/, 'Laticínios & Ovos'],
     [/mercearia|basico|cesta/, 'Mercearia'],
   ]
   const themeCategory = () => {
@@ -358,7 +369,7 @@ export function createInstagramStudio(ctx) {
   // mercados vigentes, sem condição/alerta (groups já exclui sinalizados;
   // aqui reconfere). Sem rival confiável, retorna [] e nada é inventado.
   function rivalsOf(r) {
-    if (!r.g || r.condition || r.alert || !(r.o.price > 0)) return []
+    if (!r.g || r.condition || r.alert || isLocked(r.o) || !(r.o.price > 0)) return []
     const base = baseDate()
     const byMarket = new Map()
     for (const o of r.g.offers) {
@@ -367,7 +378,7 @@ export function createInstagramStudio(ctx) {
       // errado e normalizeHighlight troca antes de chegar aqui.
       if (o.marketId === r.o.marketId || !(o.price > r.o.price)) continue
       if (String(o.condition ?? o.condicao ?? '').trim()) continue
-      if (String(o.alert ?? o.alerta ?? '').trim()) continue
+      if (String(o.alert ?? o.alerta ?? '').trim() || isLocked(o)) continue
       const valid = normalizeValidity(o.validUntil, o.createdAt)
       if (valid && valid < base) continue
       const cur = byMarket.get(o.marketId)
@@ -375,7 +386,10 @@ export function createInstagramStudio(ctx) {
     }
     // Comparativo é 1º contra 2º colocado (pedido de 23/12): só o segundo
     // menor preço, de outro mercado, nunca o mais caro nem uma lista.
+    // Piso (23/12): abaixo de R$ 0,50 e 2% não é comparativo — o rival
+    // some do card/prompt/legenda em vez de virar "economize R$ 0,01".
     return [...byMarket.values()].sort((a, b) => a.price - b.price).slice(0, 1)
+      .filter((o) => comparisonSaving(r.o.price, o.price).valid)
       .map((o) => ({ marketId: o.marketId, price: o.price, brand: o.brand || '', o, valid: normalizeValidity(o.validUntil, o.createdAt) }))
   }
   // Comparativo rotulado e SÓ do rival (repetir o destaque na linhazinha
@@ -397,6 +411,78 @@ export function createInstagramStudio(ctx) {
         ? ` · marcas diferentes: ${r.o.brand} x ${r.rivals[0].brand}` : '')
     : ''
 
+  // ---------- critério de seleção explícito (23/12) ----------
+  // Escolhível na tela: maior economia contra o 2º menor preço, maior
+  // desconto anunciado ou menor preço por unidade/kg. Ordena os cards,
+  // fica escrito no subtítulo e na legenda, e a soma declarada é só
+  // sobre os itens exibidos com comparativo válido (piso aplicado),
+  // declarando quantos são. Nada de prometer soma contra o 2º preço
+  // quando só um item tem comparativo.
+  const selectionCriterion = () => normalizeSelectionCriterion(st.selectionCriterion)
+  const criterionInfo = () => SELECTION_CRITERIA[selectionCriterion()]
+  const rivalSavingOf = (r) => (r.rivals && r.rivals.length)
+    ? comparisonSaving(r.o.price, r.rivals[0].price).saving : 0
+  const eligibleForCriterion = (r) => {
+    if (isLocked(r.o)) return false
+    if (selectionCriterion() === 'economia') return rivalSavingOf(r) > 0
+    if (selectionCriterion() === 'desconto') return r.disc >= 1 && r.o.oldPrice > r.o.price
+    return r.o.price > 0 && r.unitBase && r.unitBase.value > 0
+  }
+  const criterionValue = (r) => selectionCriterion() === 'economia'
+    ? rivalSavingOf(r)
+    : selectionCriterion() === 'desconto' ? r.disc
+    : -(r.unitBase ? r.unitBase.value : Infinity)
+  const sortByCriterion = (rows) => [...rows].sort((a, b) =>
+    criterionValue(b) - criterionValue(a) || a.o.price - b.o.price ||
+    String(a.o.product).localeCompare(String(b.o.product)))
+  function criterionBadgeWhy(r) {
+    if (selectionCriterion() === 'economia') {
+      const saving = rivalSavingOf(r)
+      return saving > 0 && r.rivals.length
+        ? { badge: `-${money(saving)} vs 2º preço`,
+            why: `${money(saving)} mais barato que o 2º menor preço, no ${marketName(r.rivals[0].marketId)} (${money(r.rivals[0].price)})` }
+        : { badge: '', why: 'sem comparativo válido acima do piso (R$ 0,50 e 2%)' }
+    }
+    if (selectionCriterion() === 'desconto') {
+      return r.disc >= 1 && r.o.oldPrice > r.o.price
+        ? { badge: `-${Math.round(r.disc)}%`,
+            why: `desconto anunciado no folheto: de ${money(r.o.oldPrice)} por ${money(r.o.price)} (-${Math.round(r.disc)}%)` }
+        : { badge: '', why: 'sem desconto anunciado no folheto' }
+    }
+    return { badge: `${money(r.unitBase.value)}${r.unitBase.label}`,
+      why: `${money(r.unitBase.value)}${r.unitBase.label} — menor preço por unidade/kg da seleção` }
+  }
+  // Resumo honesto do comparativo dos itens EXIBIDOS.
+  function comparisonSummary(items) {
+    const withRivals = items.filter((r) => rivalSavingOf(r) > 0)
+    return { total: items.length, count: withRivals.length,
+      sum: withRivals.reduce((a, r) => a + rivalSavingOf(r), 0) }
+  }
+  function criterionDeclaration(items) {
+    const info = criterionInfo()
+    if (selectionCriterion() === 'economia') {
+      const c = comparisonSummary(items)
+      if (!c.count) return `Critério: ${info.short} — nenhum dos ${c.total} itens exibidos tem comparativo válido acima do piso (R$ 0,50 e 2%)`
+      if (c.count === 1) return `Critério: ${info.short} — em 1 de ${c.total} ${c.total === 1 ? 'item exibido' : 'itens exibidos'} há comparativo válido, com diferença de ${money(c.sum)} contra o 2º menor preço (1 un.)`
+      return `Critério: ${info.short} — em ${c.count} de ${c.total} itens exibidos com comparativo válido, a diferença soma ${money(c.sum)} contra o 2º menor preço de cada um (1 un. de cada)`
+    }
+    if (selectionCriterion() === 'desconto') {
+      const withDisc = items.filter((r) => r.disc >= 1 && r.o.oldPrice > r.o.price)
+      const maxDisc = withDisc.reduce((a, r) => Math.max(a, r.disc), 0)
+      return `Critério: ${info.short} — ${withDisc.length} de ${items.length} itens exibidos têm desconto anunciado${maxDisc ? `, o maior de -${Math.round(maxDisc)}%` : ''}, ordenados do maior para o menor`
+    }
+    return `Critério: ${info.short} — cards ordenados do menor para o maior preço por unidade/kg (valor no card)`
+  }
+  // Subtítulo efetivo da arte: sempre declara o critério, mesmo quando
+  // o Jackson edita o texto (a arte não promete o que não entrega).
+  function effectiveSubtitle(items, baseText = '') {
+    const base = String(baseText || '').trim()
+    const declaration = criterionDeclaration(items)
+    if (!base) return declaration
+    if (/crit[ée]rio:/i.test(base)) return base
+    return `${base} • ${declaration}`
+  }
+
   const basicRow = (o) => ({ o, disc: discountPct(o),
     valid: normalizeValidity(o.validUntil, o.createdAt),
     condition: String(o.condition ?? o.condicao ?? '').trim(),
@@ -414,8 +500,9 @@ export function createInstagramStudio(ctx) {
       return { ...r, g, verdict: priceVerdict(r.o),
         daysLeft: r.valid ? Math.round((Date.parse(r.valid + 'T12:00:00Z') - Date.parse(base + 'T12:00:00Z')) / 864e5) : 99,
         isBest: Boolean(g && g.best.id === r.o.id && g.markets >= 2),
-        saving: g && g.best.id === r.o.id ? g.saving : 0,
-        savingPct: g && g.best.id === r.o.id ? g.savingPct : 0,
+        // saving só com comparativo válido (piso R$ 0,50 e 2%).
+        saving: g && g.best.id === r.o.id && g.comparisonValid ? g.saving : 0,
+        savingPct: g && g.best.id === r.o.id && g.comparisonValid ? g.savingPct : 0,
         unitBase: unitBaseOf(r.o),
         ghost: ghostOfferScore ? ghostOfferScore(r.o) : null,
         pubDaysAgo: pub ? Math.floor((Date.now() - pub.at) / 864e5) : null,
@@ -437,7 +524,7 @@ export function createInstagramStudio(ctx) {
     for (const o of r.g.offers) {
       if (!(o.price > 0)) continue
       if (String(o.condition ?? o.condicao ?? '').trim()) continue
-      if (String(o.alert ?? o.alerta ?? '').trim()) continue
+      if (String(o.alert ?? o.alerta ?? '').trim() || isLocked(o)) continue
       const valid = normalizeValidity(o.validUntil, o.createdAt)
       if (valid && valid < base) continue
       if (!best || o.price < best.price) best = o
@@ -455,20 +542,39 @@ export function createInstagramStudio(ctx) {
     return { ...swapped, badge: scored.badge || r.badge || '', why: scored.why || r.why || '',
       opp: r.opp, score: r.score, matched: r.matched, swappedFrom: r.o.id }
   }
-  const normalizeItems = (items) => {
+  // Sem repetir o mesmo produto (produto+quantidade, marca/mercado não
+  // importam) entre slides/categorias. Exceção única: seleção MANUAL
+  // explícita do Jackson, com aviso na tela (allowRepeat) — seleção
+  // automática nunca repete.
+  const normalizeItems = (items, { allowRepeat = false } = {}) => {
     const seen = new Set(), out = []
+    const keyCount = {}
+    for (const r of items) keyCount[productKeyOf(r.o)] = (keyCount[productKeyOf(r.o)] || 0) + 1
     for (const r of items) {
-      const n = normalizeHighlight(r)
-      const k = `${normTxt(n.o.product)}|${n.o.qty}${n.o.unit}`
-      if (seen.has(k)) continue
+      // Repetição manual explícita mantém as ofertas escolhidas como
+      // estão (sem trocar o destaque por baixo dos panos); a tela avisa.
+      const n = allowRepeat && keyCount[productKeyOf(r.o)] > 1 ? r : normalizeHighlight(r)
+      const k = productKeyOf(n.o)
+      if (!allowRepeat && seen.has(k)) continue
       seen.add(k); out.push(n)
     }
     return out
   }
+  const repeatedProducts = (items) => {
+    const seen = new Set(), repeated = []
+    for (const r of items) {
+      const k = productKeyOf(r.o)
+      if (seen.has(k) && !repeated.some((x) => productKeyOf(x.o) === k)) repeated.push(r)
+      seen.add(k)
+    }
+    return repeated
+  }
   function topPool() {
     const base = baseDate()
+    // Trava de auditoria: alerta/divergência fora do pool (top, seleção
+    // automática e arte) até o admin auditar e limpar.
     return enrichRows(ctx.getOffers().map(basicRow)
-      .filter((r) => !r.alert && (!r.valid || r.valid >= base)))
+      .filter((r) => !r.alert && !isLocked(r.o) && (!r.valid || r.valid >= base)))
   }
   // Score de oportunidade 0–100 (pesos do ChatGPT aprovados por Jackson):
   // desconto 20 · economia R$ 15 · histórico 25 · concorrência 20 ·
@@ -584,7 +690,7 @@ export function createInstagramStudio(ctx) {
       case 'emcomum': return r.g && r.g.markets >= 3 ? { score: r.g.markets * 10 + r.savingPct, badge: `${r.g.markets} mercados`,
         why: `comparado em ${r.g.markets} mercados, menor aqui` } : (r.isBest && r.g?.markets === 2
         ? { score: 20 + r.savingPct, badge: '2 mercados', why: 'comparado em 2 mercados, menor aqui' } : null)
-      case 'disputa': return r.g && r.g.markets >= 2 && r.savingPct > 0 && r.savingPct <= 5
+      case 'disputa': return r.g && r.g.comparisonValid && r.savingPct > 0 && r.savingPct <= 5
         ? { score: 40 - r.savingPct * 4, badge: `dif. ${r.savingPct.toFixed(1)}%`,
             why: `mercados quase empatados: diferença de só ${money(r.saving)}` } : null
       case 'exclusividade': return (!r.g || r.g.markets === 1) && r.disc >= 10
@@ -859,22 +965,17 @@ export function createInstagramStudio(ctx) {
     const parts = [
       `🔎 ${st.customTitle.trim() || suggestPreviewTitle(items)} — São Gotardo, ${fmtDate(baseDate())} às ${artTime()}!`,
       '',
-      `${st.customSubtitle.trim() || `${st.themeSel} conferido mercado a mercado em São Gotardo`}. O ${mascotName()} conferiu os folhetos e separou o que realmente ajuda você a economizar; a validade de cada item está no card e na lista. 🛒💛`,
+      `${effectiveSubtitle(items, st.customSubtitle.trim() || `${st.themeSel} conferido mercado a mercado em São Gotardo`)}. O ${mascotName()} conferiu os folhetos e separou o que realmente ajuda você a economizar; a validade de cada item está no card e na lista. 🛒💛`,
       ...(paginated ? ['', `🎠 São ${items.length} ofertas no post inteiro em ${pkgTotal} slides${st.coverSlide ? ', começando pela capa de apresentação' : ''}: as ofertas vêm ${st.artCount} por slide, na lista abaixo${st.ctaSlide ? ', e o último slide é o convite para salvar e conferir no site' : ''}.`] : []),
       '', ...lines, '',
     ]
-    const withRivals = items.filter((r) => rivalLine(r))
-    if (withRivals.length) {
-      parts.push(`⚔️ Comparativo de verdade: em ${withRivals.length} de ${items.length} itens mostramos o 1º menor preço contra o 2º menor preço de outro mercado vigente, mesmo produto + quantidade, com os dois mercados nomeados na lista acima. Quem ganha é o seu bolso.`, '')
-    }
-    if (st.resolvedCriterion === 'cesta' && items.length) {
-      parts.push(`🧺 Total da cesta com esses básicos: ${money(items.reduce((a, r) => a + r.o.price, 0))} (somando o menor preço de cada item).`, '')
-    }
-    if (st.resolvedCriterion === 'batalha' && items.length) {
-      parts.push(`⚔️ Economia somada destes itens contra o 2º menor preço de cada um: ${money(items.reduce((a, r) => a + r.saving, 0))} (1 unidade de cada item no mercado em destaque).`, '')
-    }
-    if (st.resolvedCriterion === 'investigacao') {
-      parts.push('👀 Não é acusação: é o que o nosso histórico mostra até aqui. Compare pelo preço atual, não pelo desconto anunciado — e confira a validade no site.', '')
+    // Comparativo/soma só sobre itens exibidos com comparativo válido,
+    // declarando quantos são (nada de soma prometida com 1 item só).
+    const cmp = comparisonSummary(items)
+    if (cmp.count) {
+      parts.push(`⚔️ Comparativo de verdade: em ${cmp.count} de ${items.length} itens exibidos mostramos o 1º menor preço contra o 2º menor preço de outro mercado vigente, mesmo produto + quantidade, com os dois mercados nomeados na lista acima${selectionCriterion() === 'economia' ? (cmp.count === 1 ? `; nesse item a diferença é de ${money(cmp.sum)} (1 un.)` : `; nesses ${cmp.count} itens a diferença soma ${money(cmp.sum)} (1 un. de cada)`) : ''}. Quem ganha é o seu bolso.`, '')
+    } else if (selectionCriterion() === 'economia' && items.length) {
+      parts.push('⚔️ Nenhum item exibido tem comparativo válido acima do piso (R$ 0,50 e 2% contra o 2º menor preço), então nenhuma economia comparativa é prometida aqui.', '')
     }
     parts.push(
       `Isso é só um recorte: ${HISTORY_NOTE} 👇`,
@@ -883,7 +984,7 @@ export function createInstagramStudio(ctx) {
       '',
       'O PriceLens.AI ainda está em fase BETA: se ele te ajuda a economizar, apoie o projeto pelo link da bio e ajude a manter no ar. 💛',
       '',
-      captionHashtags({ themes: [st.themeSel, st.focusTheme].filter(Boolean), criterion: st.resolvedCriterion || '', mascot: st.mascot, date: baseDate() }))
+      captionHashtags({ themes: [st.themeSel, st.focusTheme].filter(Boolean), criterion: selectionCriterion(), mascot: st.mascot, date: baseDate() }))
     return parts.join('\n')
   }
 
@@ -898,11 +999,10 @@ export function createInstagramStudio(ctx) {
     const seen = new Set(), out = []
     for (const r of topPool().map((x) => normalizeHighlight({ ...x, opp: opportunityScore(x) }))
       .sort((a, b) => (b.opp.total + Math.min(b.disc, 50)) - (a.opp.total + Math.min(a.disc, 50)))) {
-      const k = `${normTxt(r.o.product)}|${r.o.qty}${r.o.unit}`
+      const k = productKeyOf(r.o)
       if (seen.has(k)) continue
       seen.add(k)
-      const scored = scoreCriterion(r, 'batalha') || scoreCriterion(r, 'desconto') ||
-        scoreCriterion(r, 'preco') || {}
+      const scored = criterionBadgeWhy(r)
       out.push({ ...r, badge: scored.badge || '', why: scored.why || '' })
     }
     return out
@@ -919,22 +1019,27 @@ export function createInstagramStudio(ctx) {
       for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) >>> 0
       h = (h * 31 + Math.round((o.price || 0) * 100) + String(o.validUntil || '').length) >>> 0
     }
-    const key = `${h}|${baseDate()}|`
+    const key = `${h}|${baseDate()}|${selectionCriterion()}|`
     if (_poolCache.key !== key) _poolCache = { key, rows: poolRows() }
     return _poolCache.rows
   }
   const isNewOffer = (r) => Boolean(r.o.createdAt &&
     Date.now() - Date.parse(r.o.createdAt) < 72 * 3600e3)
-  function candidates() {
-    return cachedPool().filter((r) => themeMatch(r) &&
-      (!st.onlyNew || isNewOffer(r))).slice(0, 24)
+  // Candidatos da seleção AUTOMÁTICA: categoria única da arte, elegíveis
+  // no critério escolhido, sem trava de auditoria, ordenados pelo
+  // critério e sem repetir produto já usado em outro slide da fila.
+  function candidates(excludeKeys = null) {
+    return sortByCriterion(cachedPool().filter((r) => themeMatch(r) &&
+      eligibleForCriterion(r) &&
+      (!excludeKeys || !excludeKeys.has(productKeyOf(r.o))) &&
+      (!st.onlyNew || isNewOffer(r)))).slice(0, 24)
   }
   // Contagem por categoria temática sobre o pool vigente deduplicado,
   // para o filtro principal mostrar quantas ofertas cada categoria tem.
   function categoryCounts(pool) {
     const counts = {}
     for (const c of THEME_CATEGORIES) counts[c] = 0
-    for (const r of pool) for (const c of themesOf(r)) counts[c]++
+    for (const r of pool) counts[r.category] = (counts[r.category] || 0) + 1
     return counts
   }
   const activeListCat = () => st.listCat === null ? st.themeSel : st.listCat
@@ -944,13 +1049,14 @@ export function createInstagramStudio(ctx) {
     const cat = activeListCat()
     const text = normTxt(st.listText).trim()
     let rows = pool.filter((r) =>
-      (!cat || themesOf(r).includes(cat)) &&
+      (!cat || r.category === normalizeCategoryTheme(cat)) &&
       (!st.onlyNew || isNewOffer(r)) &&
       (!st.listMarket || r.o.marketId === st.listMarket) &&
       (!text || normTxt(`${r.o.product} ${r.o.brand || ''}`).includes(text)))
     const savingOf = (r) => Math.max(r.saving || 0,
       r.o.oldPrice > r.o.price ? r.o.oldPrice - r.o.price : 0)
-    if (st.listSort === 'economia') rows = [...rows].sort((a, b) => savingOf(b) - savingOf(a))
+    if (st.listSort === 'criterio') rows = sortByCriterion(rows)
+    else if (st.listSort === 'economia') rows = [...rows].sort((a, b) => savingOf(b) - savingOf(a))
     else if (st.listSort === 'desconto') rows = [...rows].sort((a, b) => b.disc - a.disc)
     else if (st.listSort === 'preco') rows = [...rows].sort((a, b) => a.o.price - b.o.price)
     else if (st.listSort === 'validade') rows = [...rows].sort((a, b) =>
@@ -958,16 +1064,34 @@ export function createInstagramStudio(ctx) {
     return rows
   }
   const selectedItems = (cands) => {
-    const ids = st.selectedIds === null
-      ? new Set(cands.slice(0, 10).map((r) => r.o.id)) : new Set(st.selectedIds)
+    const manual = st.selectedIds !== null
+    const ids = manual
+      ? new Set(st.selectedIds) : new Set(cands.slice(0, 10).map((r) => r.o.id))
     // Resolve pelo pool inteiro: item marcado continua na arte mesmo
-    // quando o filtro da lista o esconde (filtrar não desmarca).
+    // quando o filtro da lista o esconde (filtrar não desmarca). Oferta
+    // travada na auditoria não está no pool e nunca entra aqui.
     const byId = new Map(cachedPool().map((r) => [r.o.id, r]))
-    const rows = [...ids].map((id) => byId.get(id)).filter(Boolean)
-    // Mantém a ordem de oportunidade dos candidatos/pool.
-    const order = new Map(cachedPool().map((r, i) => [r.o.id, i]))
-    rows.sort((a, b) => (order.get(a.o.id) ?? 0) - (order.get(b.o.id) ?? 0))
-    return normalizeItems(rows)
+    const rows = [...ids].map((id) => {
+      if (byId.has(id)) return byId.get(id)
+      if (!manual) return null
+      // Manual explícito fora do pool deduplicado (ex.: mesmo produto
+      // em outro mercado): resolve da base, mas travada/vencida nunca.
+      const o = ctx.getOffers().find((x) => x.id === id)
+      if (!o || isLocked(o) || !isValid(o)) return null
+      const [row] = enrichRows([basicRow(o)])
+      const scored = criterionBadgeWhy(row)
+      return { ...row, badge: scored.badge, why: scored.why }
+    }).filter(Boolean)
+    // Cards ordenados pelo critério escolhido; repetição de produto só
+    // na seleção manual explícita (com aviso na tela).
+    return sortByCriterion(normalizeItems(rows, { allowRepeat: manual }))
+  }
+  // Ofertas travadas que estavam na seleção manual (ex.: rascunho
+  // aberto): aviso claro na tela e fora de prompt/arte até limpar.
+  const lockedManualOffers = () => {
+    if (st.selectedIds === null) return []
+    const byId = new Map(ctx.getOffers().map((o) => [o.id, o]))
+    return st.selectedIds.map((id) => byId.get(id)).filter((o) => o && isLocked(o))
   }
   const ART_COUNTS = [3, 5, 10] // atalhos; a quantidade é livre de 1 a 10
   const clampArtCount = (n) => { const v = Number(n); return Math.min(10, Math.max(1, Number.isFinite(v) ? Math.round(v) : 10)) }
@@ -1004,13 +1128,13 @@ export function createInstagramStudio(ctx) {
   function suggestContext(items) {
     const n = items.length
     const total = items.reduce((a, r) => a + (r.o.price || 0), 0)
-    const saving = items.reduce((a, r) => a + Math.max(0, r.saving || 0,
-      (r.rivals && r.rivals.length) ? r.rivals[0].price - r.o.price : 0), 0)
+    // Soma só de comparativo válido dos itens exibidos (piso aplicado).
+    const saving = comparisonSummary(items).sum
     const maxDisc = items.reduce((a, r) => Math.max(a, r.disc || 0), 0)
     const expiring = items.filter((r) => r.valid && r.valid === baseDate()).length
     const markets = new Set(items.flatMap((r) => [r.o.marketId, ...(r.rivals || []).map((x) => x.marketId)])).size
     const maxDiscItem = items.reduce((a, r) => ((r.disc || 0) > (a?.disc || 0) ? r : a), null)
-    const rivals = items.filter((r) => r.rivals && r.rivals.length).length
+    const rivals = comparisonSummary(items).count
     const plan = dayPlan()
     const month = Number(baseDate().slice(5, 7))
     const day = Number(baseDate().slice(8, 10))
@@ -1026,54 +1150,43 @@ export function createInstagramStudio(ctx) {
   const uniq = (arr) => [...new Set(arr.filter(Boolean))]
   function titleOptions(items) {
     const c = suggestContext(items)
-    const moneyBit = c.total > 0 ? money(c.total) : ''
-    const saveBit = c.saving >= 1 ? money(c.saving) : ''
-    const base = [
-      `${c.CAT}: ${c.n} OFERTAS PRA ECONOMIZAR`,
+    const info = criterionInfo()
+    const OF = c.n === 1 ? 'OFERTA' : 'OFERTAS'
+    const AC = c.n === 1 ? 'ACHADO' : 'ACHADOS'
+    const PR = c.n === 1 ? 'PREÇO' : 'PREÇOS'
+    // Título coerente com quantidade, categoria única e critério reais:
+    // toda opção traz a categoria e o número de itens exibidos.
+    return uniq([
+      `${c.CAT}: ${c.n} ${OF} · ${info.title}`,
       `TOP ${c.n} · ${c.CAT} EM SÃO GOTARDO`,
-      `${c.n} ACHADOS DE ${c.CAT} HOJE`,
-      `${c.voice.hooks[0].toUpperCase()}: ${c.n} PREÇOS`,
-      `${c.CAT} SEM SUSTO: ${c.n} PREÇOS QUE VALEM`,
-      `${c.n} PREÇOS DE ${c.CAT} QUE O ${c.voice.name.toUpperCase()} APROVOU`,
-      `ECONOMIA DE VERDADE: ${c.n} OFERTAS DE ${c.CAT}`,
-      `${c.weekday.toUpperCase()} DE ECONOMIA: ${c.n} ACHADOS`,
-      c.seasonal ? `${c.seasonal.toUpperCase()} SEM PAGAR CARO: ${c.n} OFERTAS` : '',
-      c.seasonal ? `ESPECIAL DE ${c.seasonal.toUpperCase()}: ${c.CAT} EM ${c.n} PREÇOS` : '',
-      c.maxDisc >= 10 && c.maxDiscItem ? `${Math.round(c.maxDisc)}% OFF ANUNCIADO: ${c.maxDiscItem.o.product.toUpperCase()} ${c.maxDiscItem.o.qty}${c.maxDiscItem.o.unit}` : '',
-      c.expiring ? `CORRE: ${c.expiring} DE ${c.n} OFERTAS VENCEM HOJE` : '',
-      c.rivals ? `BATALHA DE PREÇOS: ${c.rivals} DE ${c.n} ITENS COM COMPARATIVO` : '',
-      c.markets > 1 ? `${c.markets} MERCADOS COMPARADOS, ${c.n} ITENS` : '',
-      `${c.voice.name.toUpperCase()} CONFERIU: ${c.n} OFERTAS BOAS`,
-      `PREÇO BAIXO TEM NOME: ${c.CAT} HOJE`,
-      `SEU BOLSO PEDIU, A GENTE ACHOU: ${c.n}`,
-      `${c.CAT} DO JEITO QUE O BOLSO GOSTA`,
-    ]
-    // Easter eggs entram na rotação, não em toda sugestão.
-    const eggs = c.voice.eggs.map((e) => e.toUpperCase())
-    const mixed = []
-    base.forEach((t, i) => { mixed.push(t); if (i % 6 === 5 && eggs.length) mixed.push(eggs[(i / 6 | 0) % eggs.length]) })
-    return uniq(mixed).filter((t) => t.length <= 62)
+      `${c.n} ${AC} DE ${c.CAT} HOJE`,
+      `${c.CAT} SEM SUSTO: ${c.n} ${PR} QUE VALEM`,
+      `${c.n} ${PR} DE ${c.CAT} QUE O ${c.voice.name.toUpperCase()} APROVOU`,
+      `ECONOMIA DE VERDADE: ${c.n} ${OF} DE ${c.CAT}`,
+      c.seasonal && normTxt(c.cat) === normTxt(c.seasonal)
+        ? `${c.seasonal.toUpperCase()} SEM PAGAR CARO: ${c.n} ${OF} DE ${c.CAT}` : '',
+      selectionCriterion() === 'desconto' && c.maxDisc >= 10
+        ? `${c.CAT}: ${c.n} ${OF}, ATÉ -${Math.round(c.maxDisc)}% ANUNCIADO` : '',
+      c.expiring ? `${c.CAT}: ${c.n} ${OF}, ${c.expiring} VENCEM HOJE` : '',
+      selectionCriterion() === 'economia' && c.rivals
+        ? `${c.CAT}: ${c.n} ${OF}, ${c.rivals} COM COMPARATIVO` : '',
+      `${c.voice.name.toUpperCase()} CONFERIU: ${c.n} ${OF} DE ${c.CAT}`,
+    ]).filter((t) => t.length <= 62)
   }
   function subtitleOptions(items) {
     const c = suggestContext(items)
+    // Primeira opção é a declaração do critério com a conta dos itens
+    // exibidos; as demais também declaram o critério ao virar arte
+    // (effectiveSubtitle), então nenhuma promete soma que não existe.
     return uniq([
+      criterionDeclaration(items),
       `${c.cat} conferido nos folhetos de São Gotardo, validade no card`,
-      'Comparativo real entre mercados, sem oferta falsa',
       'Preço conferido mercado a mercado, com validade no card',
-      'Quem ganha na comparação é o seu bolso',
       `${c.voice.name}, ${c.voice.tag}, separou só o que vale a pena`,
-      c.rivals ? `Em ${c.rivals} de ${c.n} itens, 1º menor preço contra o 2º, mercados nomeados` : '',
       c.expiring ? `${c.expiring} de ${c.n} ofertas vencem hoje (${fmtDate(baseDate())}): confira a validade no card` : '',
-      c.markets > 1 ? `Preços comparados entre ${c.markets} mercados, item a item` : '',
-      c.saving >= 1 ? `Contra o 2º menor preço de cada item, a diferença soma ${money(c.saving)} (1 un. de cada)` : '',
-      c.total > 0 ? `1 un. de cada um dos ${c.n} itens no menor preço soma ${money(c.total)} (mercados podem diferir)` : '',
-      c.seasonal ? `Especial de ${c.seasonal} com preço conferido, não só enfeite` : '',
-      `${c.weekday} com economia de verdade, direto dos folhetos conferidos`,
-      `${c.voice.hooks[1]}: seleção conferida item a item`,
+      c.total > 0 ? `1 un. de cada um dos ${c.n} itens exibidos soma ${money(c.total)} (mercados podem diferir)` : '',
       'Oferta boa é oferta com validade, mercado e preço claros',
-      'Se o preço não convence, não entra na arte',
-      c.voice.eggs[0],
-    ]).filter((t) => t.length <= 95)
+    ]).filter((t) => t.length <= 160)
   }
   function footerOptions() {
     const c = suggestContext([])
@@ -1085,16 +1198,10 @@ export function createInstagramStudio(ctx) {
       `${c.voice.name} agradece: apoie pelo link da bio`,
       'Compartilha com quem ama economizar e apoie no link da bio',
     ]
-    const extras = [
-      HISTORY_NOTE,
-      'Preços dos folhetos vigentes, confira a validade no site.',
-      'Achou preço divergente? Reporte direto no site.',
-      'Conteúdo assistido por IA: imagens ilustrativas.',
-      'São Gotardo/MG, comparando mercado a mercado.',
-    ]
+    // Rodapé completo nunca perde beta, tinyurl nem a nota do histórico.
     const out = []
-    calls.forEach((call, i) => out.push(
-      `Sistema em fase BETA • ${call}\n@pricelens.ai • tinyurl.com/pricelens-ai\n${extras[i % extras.length]}`))
+    calls.forEach((call) => out.push(
+      `Sistema em fase BETA • ${call}\n@pricelens.ai • tinyurl.com/pricelens-ai\n${HISTORY_NOTE}\nConteúdo assistido por IA: imagens ilustrativas. Preços dos folhetos vigentes, confira a validade no site.`))
     return uniq(out)
   }
   function suggest(field, items, current = '') {
@@ -1167,13 +1274,17 @@ export function createInstagramStudio(ctx) {
     }).join('; ')
     const reserved = carousel && !st.coverSlide && items.length > drawn.length
       ? ` Items ${drawn.length + 1}-${items.length} are RESERVED for the following slides, do NOT draw them on this cover; the headline count refers to the whole post, so keep the swipe hint visible.` : ''
+    const subtitle = effectiveSubtitle(items, st.customSubtitle.trim() || subtitleOptions(items)[0] || '')
+    // Rodapé conforme o slide: capa/intermediária curto; post único e
+    // último slide completo (beta + tinyurl + histórico + IA).
+    const fullFooter = !carousel || (plan.length === 1 && !st.coverSlide && !st.ctaSlide)
     return `Dark charcoal, gold and orange promotional Instagram flyer for PriceLens.AI in Sao Gotardo MG, ` +
       `locked PriceLens.AI logo copied exactly from the approved reference, never redraw its icon or letters, 3D mascot ${(MASCOT_NAME[st.mascot] || 'Lupi').toUpperCase()} identical to the attached official character sheet front view (${MASCOT_IDENTITY[st.mascot] || MASCOT_IDENTITY.lupi}), never a generic robot, whole with zero cropping, ` +
       `${carousel && st.coverSlide ? `CAROUSEL INTRO COVER slide 1/${pkgTotal} with NO offer cards and NO prices: giant golden headline, mascot whole and large, invitation in Portuguese 'Confira as ofertas no site e deslize para ver', small '1/${pkgTotal}' indicator and 'deslize →' hint, no fake pagination dots` : carousel ? `CAROUSEL slide ${1 + packageOffset()}/${pkgTotal} with EXACTLY ${drawn.length} full-width horizontal cards stacked under the header, small '${1 + packageOffset()}/${pkgTotal}' indicator${pkgTotal > 1 + packageOffset() ? ` and 'deslize →' hint` : ''} in a discreet corner, no fake pagination dots` : `${st.layout === 'pilha' ? 'STACK' : 'GRID'} layout with exactly ${items.length} cards`}, theme ${st.themeSel}, headline '${title}', ` +
-      `date/time '${fmtDate(baseDate())} ${artTime()}', one identical card anatomy on every card: medal/number at the top left never overlapping the image, generic product image with NO readable packaging or brand text on the left with a small 'IA' badge at its top right corner, product name, brand-quantity, highlighted market + validity glued together, struck-through 'De:' price when one exists, large current price, orange discount badge always at the card top right corner, no empty gap in the middle of any card, generous padding so no text touches borders or other text, comparison between the TWO LOWEST prices of the same product+quantity ONLY as a small labeled 'Comparativo (2º menor preço):' line at the card bottom on its own row, never duplicated by a reason line and with no saving percentage, NO pill/badge repeating a rival market or price, NO floating 'conteúdo assistido por IA' pill, NO 'Oferta ativa', 'Oferta válida' or 'Preço Exclusivo' text anywhere, ` +
-      (carousel
-        ? `short footer on the dark band with exactly this Portuguese line, always present and readable: '${FOOTER_SHORT}', `
-        : `full footer on the dark band including '@pricelens.ai • tinyurl.com/pricelens-ai' and this exact Portuguese line in smaller but fully readable type: '${HISTORY_NOTE}', `) +
+      `subtitle band verbatim in Portuguese '${subtitle} • atualizado em ${fmtDate(baseDate())} às ${artTime()}', date/time '${fmtDate(baseDate())} ${artTime()}', one identical card anatomy on every card: medal/number at the top left never overlapping the image, generic product image with NO readable packaging or brand text on the left with a small 'IA' badge at its top right corner, product name, brand-quantity, highlighted market + validity glued together, struck-through 'De:' price when one exists, large current price, orange discount badge always at the card top right corner, no empty gap in the middle of any card, generous padding so no text touches borders or other text, comparison between the TWO LOWEST prices of the same product+quantity ONLY as a small labeled 'Comparativo (2º menor preço):' line at the card bottom on its own row, never duplicated by a reason line and with no saving percentage, NO pill/badge repeating a rival market or price, NO floating 'conteúdo assistido por IA' pill, NO 'Oferta ativa', 'Oferta válida' or 'Preço Exclusivo' text anywhere, ` +
+      (fullFooter
+        ? `full footer on the dark band, verbatim Portuguese lines: 'Sistema em fase BETA • Apoie o projeto no link da bio e ajude a manter no ar', '@pricelens.ai • tinyurl.com/pricelens-ai', '${HISTORY_NOTE}', 'Conteúdo assistido por IA: imagens ilustrativas.', `
+        : `short footer on the dark band with exactly this Portuguese line, always present and readable: '${FOOTER_SHORT}', `) +
       `${st.customRef?.dataUrl ? 'diagramming inspired by the attached new layout reference, keeping PriceLens.AI logo, mascot and graphite/gold/orange palette, ' : ''}high legibility, no watermark clutter. All artwork text in Portuguese verbatim.${reserved} Exact offers to draw (never invent prices): ${offers || 'none selected'} --ar 4:5`
   }
   const suggestPreviewTitle = (items) => titleOptions(items)[0] || `${st.themeSel.toUpperCase()}: ${items.length} OFERTAS`
@@ -1220,7 +1331,6 @@ export function createInstagramStudio(ctx) {
       '- Giant golden 3D headline, verbatim in Portuguese: "GOSTOU? SALVA PRA NÃO PERDER!"',
       '- Four short action lines in Portuguese, verbatim, each with a simple gold icon: "❤️ Curta se te ajudou a economizar", "💬 Comenta qual oferta você vai aproveitar", "↗️ Compartilha com quem ama economizar", "🔖 Salve este conteúdo para quando você precisar"',
       '- One inviting line in Portuguese, verbatim: "Confira o comparativo completo e o folheto original no site, clicando na oferta."',
-      `- Small history line in Portuguese, verbatim: "${HISTORY_NOTE}"`,
       '- NO offer cards, NO product, NO price, NO market name and NO validity on this final slide.',
     ]
     return [
@@ -1250,6 +1360,7 @@ export function createInstagramStudio(ctx) {
         : ['FULL FOOTER (verbatim Portuguese, on the dark band; @ and link in yellow and larger):',
           '- "Sistema em fase BETA • Apoie o projeto no link da bio e ajude a manter no ar"',
           `- "${FOOTER_SHORT}"`,
+          `- "${HISTORY_NOTE}"`,
           '- "Conteúdo assistido por IA: imagens ilustrativas. Preços dos folhetos vigentes, confira a validade no site."'].join('\n'),
       '',
       'FINAL CHECKLIST — before delivering, verify item by item and FIX any divergence:',
@@ -1260,7 +1371,7 @@ export function createInstagramStudio(ctx) {
       '[ ] Every artwork text is in Portuguese verbatim; no English instruction text leaked into the artwork.',
       isCover
         ? `[ ] Short footer present and verbatim, exactly "${FOOTER_SHORT}".`
-        : '[ ] Full footer complete and verbatim, with @pricelens.ai, tinyurl.com/pricelens-ai and the discreet beta/AI disclosure readable.',
+        : '[ ] Full footer complete and verbatim, with beta line, @pricelens.ai, tinyurl.com/pricelens-ai, the history note and the discreet AI disclosure readable.',
       '',
       'Context: PriceLens.AI is a system in development (BETA) that compares market prices in Sao Gotardo/MG with a focus on real savings for the consumer; the site keeps the full price history of every product from flyers collected since January 2026, with daily scans continuing. Do not add any other text, price, product or market beyond those listed above.',
       '',
@@ -1304,7 +1415,7 @@ export function createInstagramStudio(ctx) {
       }
       return buildGeminiPrompt(items, { slide: { ...plan[0], index: 0, total: 1 } })
     }
-    const criterion = st.resolvedCriterion || 'desconto'
+    const criterion = selectionCriterion()
     const n = items.length
     const slide = opts.slide || { role: 'single', index: 0, total: 1, start: 0, end: n }
     const role = slide.role
@@ -1314,7 +1425,8 @@ export function createInstagramStudio(ctx) {
     const drawn = items.slice(slide.start, slide.end)
     const reserved = isCarousel && role !== 'draft' ? items.slice(slide.end) : []
     const title = st.customTitle.trim() || suggestPreviewTitle(items)
-    const subtitle = st.customSubtitle.trim() || subtitleOptions(items)[0] || `${st.themeSel} conferido nos folhetos vigentes de São Gotardo`
+    const subtitle = effectiveSubtitle(items,
+      st.customSubtitle.trim() || subtitleOptions(items)[0] || `${st.themeSel} conferido nos folhetos vigentes de São Gotardo`)
     const reference = st.referenceFormat.trim() ||
       'attached approved reference artwork: black background with golden glow, logo at the top left, giant golden 3D headline, subtitle band, dark cards with golden frames in 2 columns, gold/silver/bronze medals on the first 3, confetti only on the edges and footer on a dark band'
     // Rodapé por slide (23/12): capa e páginas intermediárias levam só
@@ -1333,6 +1445,7 @@ export function createInstagramStudio(ctx) {
         'Preços dos folhetos vigentes, confira a validade no site. Achou alguma oferta divergente? Reporte direto no site.',
         'Conteúdo assistido por IA: imagens ilustrativas.',
       ].join('\n')).split('\n').map((l) => l.trim()).filter(Boolean)
+      if (!footerLines.some((l) => /fase BETA/i.test(l))) footerLines.unshift('Sistema em fase BETA • Apoie o projeto no link da bio e ajude a manter no ar')
       if (!footerLines.some((l) => l.includes('tinyurl.com/pricelens-ai'))) footerLines.push(FOOTER_SHORT)
       if (!footerLines.some((l) => l.includes('desde jan/2026'))) footerLines.push(HISTORY_NOTE)
       if (!footerLines.some((l) => /assistido por IA/i.test(l))) footerLines.push('Conteúdo assistido por IA: imagens ilustrativas.')
@@ -1376,9 +1489,14 @@ export function createInstagramStudio(ctx) {
     const reservedLines = reserved.map((r, i) =>
       `- ${slide.end + i + 1}. "${r.o.product}" ${[r.o.brand, `${r.o.qty}${r.o.unit}`].filter(Boolean).join(' · ')} — ${money(r.o.price)} no ${marketName(r.o.marketId)} · ${r.valid ? `válido até ${fmtDate(r.valid)}` : 'validade não especificada no folheto'}${r.condition ? ` · condição: "${r.condition}"` : ''}`)
     const extras = []
-    if ((role === 'single' || role === 'last' || role === 'draft') && criterion === 'cesta' && items.length) extras.push(`- Basket total summing the items: ${money(items.reduce((a, r) => a + r.o.price, 0))} (show this total prominently in the subtitle or in a band; any artwork text in Portuguese).`)
-    if ((role === 'single' || role === 'last' || role === 'draft') && criterion === 'batalha' && items.length) extras.push(`- Total savings from choosing the right market: ${money(items.reduce((a, r) => a + r.saving, 0))} (show prominently; any artwork text in Portuguese).`)
-    if (criterion === 'investigacao') extras.push('- Investigative tone, accusing no one: make clear the announced discount was not confirmed by PriceLens.AI price history (artwork text in Portuguese).')
+    // Soma declarada só sobre itens exibidos com comparativo válido,
+    // dizendo quantos são — nunca soma prometida com um item só.
+    if (selectionCriterion() === 'economia' && items.length) {
+      const cmp = comparisonSummary(items)
+      extras.push(cmp.count
+        ? `- Selection criterion declared in the subtitle: ${criterionDeclaration(items)} Do not state any other savings total in the artwork.`
+        : '- Selection criterion declared in the subtitle: maior economia contra o 2º menor preço, but NO displayed item has a valid comparison above the floor (R$ 0,50 and 2%); do not state any savings total in the artwork.')
+    }
     const mascotName = MASCOT_NAME[st.mascot] || 'Lupi'
     const mascotIdentity = MASCOT_IDENTITY[st.mascot] || MASCOT_IDENTITY.lupi
     const customRef = Boolean(st.customRef?.dataUrl)
@@ -1520,7 +1638,8 @@ export function createInstagramStudio(ctx) {
     }
     return [h, st.baseOffset, st.topCount, st.sortBy, st.criteria.join(','), st.fMinDiscount,
       st.fMinSaving, st.fCategory, st.fMarket, st.fMaxPrice, st.fValidityDays, st.fHistory,
-      st.fBrand, st.avoidRepeat, st.focusTheme, st.themeSel, st.onlyNew, st.customDate].join('|')
+      st.fBrand, st.avoidRepeat, st.focusTheme, st.themeSel, st.onlyNew, st.customDate,
+      st.selectionCriterion].join('|')
   }
   function viewHTML() {
     const key = studioKey()
@@ -1541,6 +1660,10 @@ export function createInstagramStudio(ctx) {
       .sort((a, b) => a.name.localeCompare(b.name))
     const items = postItems(selected)
     const leftOut = st.format === 'carrossel' ? 0 : selected.length - items.length
+    const lockedManual = lockedManualOffers()
+    const repeated = repeatedProducts(items)
+    const ineligibleManual = st.selectedIds === null ? []
+      : items.filter((r) => !eligibleForCriterion(r))
     if (!st.captionDirty) st.caption = top14Caption(items)
     if (!st.promptDirty) st.geminiPrompt = buildGeminiPrompt(items)
     const shortPrompt = buildShortPrompt(items)
@@ -1557,8 +1680,8 @@ export function createInstagramStudio(ctx) {
       const rival = rivalBest(r)
       if (!rival) return ''
       const diff = rival.price - r.o.price
-      return `<span class="rival">⚔️ Comparativo: ${esc(shortMarket(rival.marketId))}: ${money(rival.price)}` +
-        (diff > 0 ? ` (${money(diff)} a mais)` : '') +
+      return `<span class="rival">⚔️ Comparativo (2º menor preço): ${esc(shortMarket(rival.marketId))}: ${money(rival.price)}` +
+        (diff > 0 ? ` — economize ${money(diff)}` : '') +
         (rival.valid && rival.valid !== r.valid ? ` · válido até ${fmtDate(rival.valid)}` : '') +
         `</span>`
     }
@@ -1579,7 +1702,7 @@ export function createInstagramStudio(ctx) {
     const auditStripHTML = auditSuspects.length ? `
           <div class="notice err" style="margin:10px 0">
             <b>🔎 Auditoria de quantidade: ${pl(auditSuspects.length,'oferta vigente para conferir','ofertas vigentes para conferir')}</b>
-            <span class="small" style="display:block;margin-top:2px">Quantidade do nome/texto divergente da gravada, variante sumida ou embalado com marca em 1kg. Com alerta de conferência, a oferta fica fora da comparação e da arte até você auditar no folheto e aprovar a correção (ou confirmar que está certo e limpar o alerta).</span>
+            <span class="small" style="display:block;margin-top:2px">Quantidade do nome/texto divergente da gravada, variante sumida ou embalado com marca em 1kg. Oferta com alerta ou divergência fica TRAVADA: fora de top, seleção automática, comparativo e arte até você auditar no folheto e aprovar a correção (ou confirmar que está certo e limpar o alerta). Suspeita de 1kg com marca, sozinha, só lista aqui para conferir.</span>
             <div class="studio-audit-list">
             ${auditSuspects.slice(0, 15).map(({ o, issues }) => `
               <div class="studio-audit-item">
@@ -1594,8 +1717,10 @@ export function createInstagramStudio(ctx) {
           </div>` : ''
     const previewCard = (r, i) => `<div class="studio-card">
               <b>${i + 1}. ${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
+              <span class="badge info" title="Categoria única">${esc(r.category)}</span>
               <span class="small muted">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · válido até ${fmtDate(r.valid)}` : ' · validade não especificada no folheto'}</span><br>
-              <span class="price">${money(r.o.price)}</span>${r.condition ? ` <span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}${r.alert ? ` <span class="badge warn">📌 ${esc(r.alert)}</span>` : ''}${r.disc >= 1 ? ` <span class="badge ok">−${r.disc.toFixed(0)}% anunciado</span>` : ''}${r.savingPct >= 1 ? ` <span class="badge ok">−${r.savingPct.toFixed(0)}% vs 2º preço</span>` : ''}
+              <span class="price">${money(r.o.price)}</span>${r.condition ? ` <span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}${r.disc >= 1 ? ` <span class="badge ok">−${r.disc.toFixed(0)}% anunciado</span>` : ''}${rivalSavingOf(r) > 0 ? ` <span class="badge ok">economize ${money(rivalSavingOf(r))} vs 2º preço</span>` : ''}
+              <span class="small muted" style="display:block">${esc(criterionBadgeWhy(r).why)}</span>
               ${rivalHtml(r)}
             </div>`
     const artCountChips = (label) => `
@@ -1615,6 +1740,9 @@ export function createInstagramStudio(ctx) {
                   Slide final de CTA (curta, comenta, compartilha, salva)</label>
               </div>
               <p class="small muted" style="margin:4px 0 0">Capa e CTA entram na numeração dos slides e no ZIP único; sem bolinhas desenhadas, o Instagram mostra as dele.</p>`
+    const footerPreview = (full) => `<p class="small muted" style="margin:4px 0 8px">Rodapé ${full ? 'completo' : 'curto'} deste slide: ${full
+      ? `Sistema em fase BETA • Apoie o projeto no link da bio · @pricelens.ai • tinyurl.com/pricelens-ai · ${esc(HISTORY_NOTE)} · Conteúdo assistido por IA: imagens ilustrativas.`
+      : '@pricelens.ai • tinyurl.com/pricelens-ai'}</p>`
     return `
     <div class="studio-head">
       <img class="logo-fixed" src="/logo.webp" alt="PriceLens.AI" width="52" height="52">
@@ -1626,7 +1754,9 @@ export function createInstagramStudio(ctx) {
       <h3 style="margin-top:0">🎠 Fila de geração</h3>
       <p class="small muted" style="margin-top:0">Monte a fileira: escolha categoria + mascote e adicione.
         1 item = post único; 2 ou 3 = carrossel com um prompt para cada imagem e legenda única curta, só com destaques fortes.
-        A fila fica salva: se estiver aguardando às 12:30, a vigia gera os rascunhos a partir das ofertas vigentes aprovadas.</p>
+        A fila fica salva: se estiver aguardando às 12:30, a vigia gera os rascunhos a partir das ofertas vigentes aprovadas.
+        Cada oferta tem uma categoria única, produto não repete entre slides e oferta travada na auditoria não entra.
+        Critério de seleção atual: <b>${esc(criterionInfo().label)}</b> (troque no editor abaixo; vale para a fila e para a arte).</p>
       ${queueHTML()}
     </div>
     <div class="card" style="margin-bottom:14px">
@@ -1677,11 +1807,16 @@ export function createInstagramStudio(ctx) {
               <input type="file" id="studio-ref-file" accept="image/*" aria-label="Anexar nova referência de layout">
               ${st.customRef ? '<button type="button" class="btn ghost narrow" id="studio-ref-reset">Restaurar padrão</button>' : ''}
             </div></div>
-          <div class="studio-field"><label>Categoria temática</label>
+          <div class="studio-field"><label>Categoria única da arte</label>
             <p class="small muted" style="margin:2px 0 6px">Pelo calendário, hoje combina com
               <button type="button" class="chip" data-studio-seasonal="${esc(seasonalTheme())}">${esc(seasonalTheme())}</button></p>
             <select id="studio-theme">${THEME_CATEGORIES.map((c) =>
-              `<option ${st.themeSel === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+              `<option ${normalizeCategoryTheme(st.themeSel) === c ? 'selected' : ''}>${esc(c)} (${catCounts[c] || 0})</option>`).join('')}</select>
+            <p class="small muted" style="margin:4px 0 0">Um produto, uma categoria: a que mais se adequa a ele. Chester é Natal e só Natal; farofa é Mercearia, nunca Hortifruti. A mesma categoria vale na lista, na fila, na prévia, no prompt, na legenda e na aba Ofertas.</p></div>
+          <div class="studio-field"><label>Critério de seleção (explícito)</label>
+            <div>${SELECTION_CRITERION_KEYS.map((k) =>
+              `<button type="button" class="chip ${selectionCriterion() === k ? 'on' : ''}" data-studio-criterion="${k}">${esc(SELECTION_CRITERIA[k].label)}</button>`).join('')}</div>
+            <p class="small muted" style="margin:4px 0 0">${esc(criterionDeclaration(items))}. Cards ordenados por esse critério; comparativo só acima do piso de R$ 0,50 e 2% contra o 2º menor preço.</p></div>
           <div class="row" style="align-items:center;gap:8px;margin:4px 0 2px">
             <button type="button" class="btn ghost narrow" data-studio-suggest-all>🎲 Sugerir conjunto</button>
             <span class="small muted">título + subtítulo + rodapé combinando com tema, mascote e ofertas reais; cada campo também gira sozinho</span></div>
@@ -1690,7 +1825,8 @@ export function createInstagramStudio(ctx) {
               placeholder="${esc(suggestPreviewTitle(items))}">${esc(st.customTitle)}</textarea>${suggestBtn('title')}</div></div>
           <div class="studio-field"><label>Subtítulo / chamada</label>
             <div class="row"><textarea id="studio-custom-subtitle" class="auto-grow" rows="1" maxlength="90"
-              placeholder="${esc(subtitleOptions(items)[0] || '')}">${esc(st.customSubtitle)}</textarea>${suggestBtn('subtitle')}</div></div>
+              placeholder="${esc(effectiveSubtitle(items, subtitleOptions(items)[0] || ''))}">${esc(st.customSubtitle)}</textarea>${suggestBtn('subtitle')}</div>
+            <p class="small muted" style="margin:4px 0 0">Subtítulo que vai para a arte: ${esc(effectiveSubtitle(items, st.customSubtitle.trim() || subtitleOptions(items)[0] || ''))}</p></div>
           <div class="studio-datetime">
             <div class="studio-field"><label>Data</label>
               <div class="row"><input id="studio-date" type="date" value="${esc(baseDate())}">${suggestBtn('date')}</div></div>
@@ -1723,7 +1859,7 @@ export function createInstagramStudio(ctx) {
               </select></div>
             <div class="studio-field" style="flex:1 1 140px"><label>Ordenar por</label>
               <select id="studio-list-sort">
-                ${[['oportunidade', 'Melhor oportunidade'], ['economia', 'Maior economia'],
+                ${[['criterio', 'Critério escolhido'], ['economia', 'Maior economia vs 2º preço'],
                   ['desconto', 'Maior desconto'], ['preco', 'Menor preço'],
                   ['validade', 'Vence primeiro']].map(([v, l]) =>
                   `<option value="${v}" ${st.listSort === v ? 'selected' : ''}>${l}</option>`).join('')}
@@ -1735,15 +1871,20 @@ export function createInstagramStudio(ctx) {
             <button type="button" class="btn ghost narrow" id="studio-list-clear">Limpar filtros</button>
           </div>
           ${auditStripHTML}
+          ${lockedManual.length ? `<div class="notice err" style="margin:10px 0"><b>🔒 Oferta travada na auditoria na seleção manual:</b>
+            ${lockedManual.map((o) => `<span style="display:block;margin-top:4px"><b>${esc(o.product)} ${o.qty}${esc(o.unit)}</b>${o.brand ? ' ' + esc(o.brand) : ''} — ${esc(lockOf(o).alert || lockOf(o).issues[0]?.message || 'divergência para auditar')} ${auditBtn(o)} <button type="button" class="chip" data-studio-remove-locked="${o.id}">Tirar da seleção</button></span>`).join('')}
+            <span class="small" style="display:block;margin-top:4px">Ela NÃO entra no prompt nem na arte até você auditar no folheto e limpar a trava. Copiar prompt, salvar rascunho e baixar pacote ficam bloqueados enquanto ela estiver selecionada, para nada sair faltando em silêncio.</span></div>` : ''}
+          ${repeated.length ? `<div class="notice err" style="margin:10px 0"><b>⚠️ Produto repetido na seleção manual:</b> ${repeated.map((r) => `${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}`).join(', ')} aparece mais de uma vez (mesmo produto+quantidade, marca/mercado não importam). Seleção automática nunca repete; se foi de propósito, confira os slides antes de gerar — nas repetições o destaque fica como você escolheu e pode não ser o menor preço do equivalente.</div>` : ''}
+          ${ineligibleManual.length ? `<div class="notice" style="margin:10px 0"><b>⚠️ Fora do critério escolhido:</b> ${ineligibleManual.length} de ${items.length} itens marcados manualmente não são elegíveis em “${esc(criterionInfo().label)}” (${ineligibleManual.map((r) => esc(r.o.product)).join(', ')}). Eles ficam na arte porque você marcou, mas o subtítulo e a legenda declaram a conta só dos elegíveis/comparativo válido.</div>` : ''}
           <p class="small muted" style="margin:4px 0 8px">${list.length} oferta${list.length === 1 ? '' : 's'} no filtro${list.length > listShown.length ? ` · mostrando as ${listShown.length} primeiras` : ''} · ${selected.length} marcada${selected.length === 1 ? '' : 's'}${selectedOutsideList ? ` · ${selectedOutsideList} marcada${selectedOutsideList > 1 ? 's' : ''} fora do filtro (continua${selectedOutsideList > 1 ? 'm' : ''} na arte)` : ''}. Filtrar não desmarca nada.</p>
           ${listShown.length ? listShown.map((r) => `
             <label class="studio-pick">
               <input type="checkbox" data-studio-pick="${r.o.id}" ${selected.some((x) => x.o.id === r.o.id) ? 'checked' : ''}>
               <span class="grow"><b>${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
-                <span class="badge info" title="Categoria principal">${esc(r.category)}</span>${themesOf(r).length > 1 ? ` <span class="small muted">${esc(themesOf(r).slice(0, 4).join(' · '))}</span>` : ''}
+                <span class="badge info" title="Categoria única">${esc(r.category)}</span>
                 ${r.condition ? `<span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}
                 ${r.alert ? `<span class="badge warn">📌 ${esc(r.alert)}</span>` : ''}
-                ${r.disc >= 1 ? `<span class="badge ok">−${r.disc.toFixed(0)}% anunciado no folheto</span>` : ''}${r.savingPct >= 1 ? `<span class="badge ok">−${r.savingPct.toFixed(0)}% vs 2º menor preço</span>` : ''}
+                ${r.disc >= 1 ? `<span class="badge ok">−${r.disc.toFixed(0)}% anunciado no folheto</span>` : ''}${rivalSavingOf(r) > 0 ? `<span class="badge ok">economize ${money(rivalSavingOf(r))} vs 2º menor preço</span>` : ''}${eligibleForCriterion(r) ? '' : `<span class="badge warn">fora do critério escolhido</span>`}
                 <span class="rival">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · validade não especificada'}${selected.some((x) => x.o.id === r.o.id) && !items.some((x) => x.o.id === r.o.id) ? ' · marcada, mas fora da arte pela quantidade escolhida' : ''}</span>
                 ${rivalHtml(r)}
                 ${auditOfferIssues(r.o, { sourceText: r.o.sourceText || '' }).length
@@ -1760,32 +1901,27 @@ export function createInstagramStudio(ctx) {
           <h3 style="margin-top:0">Prévia dos cards <span class="ai-badge">IA</span></h3>
           ${items.length ? (st.format === 'carrossel' && carouselPlan(items.length).length + packageExtras() > 1
             ? [
-                ...(st.coverSlide ? [`<p class="small muted" style="margin:8px 0 4px"><b>Slide 1/${carouselPlan(items.length).length + packageExtras()} (capa inicial)</b> — apresentação da edição, sem ofertas; deslize para ver</p>`] : []),
+                ...(st.coverSlide ? [`<p class="small muted" style="margin:8px 0 4px"><b>Slide 1/${carouselPlan(items.length).length + packageExtras()} (capa inicial)</b> — apresentação da edição, sem ofertas; deslize para ver</p>${footerPreview(false)}`] : []),
                 ...carouselPlan(items.length).map((p, si) => `
               <p class="small muted" style="margin:8px 0 4px"><b>Slide ${si + 1 + packageOffset()}/${carouselPlan(items.length).length + packageExtras()}</b> — itens ${p.start + 1} a ${p.end} de ${items.length}</p>
-              <div class="studio-cards ${st.layout}">${items.slice(p.start, p.end).map((r, i) => previewCard(r, p.start + i)).join('')}</div>`),
-                ...(st.ctaSlide ? [`<p class="small muted" style="margin:8px 0 4px"><b>Slide ${carouselPlan(items.length).length + packageExtras()}/${carouselPlan(items.length).length + packageExtras()} (CTA final)</b> — curta, comenta, compartilha e salva; confira comparativo e folheto original no site</p>`] : []),
+              <div class="studio-cards ${st.layout}">${items.slice(p.start, p.end).map((r, i) => previewCard(r, p.start + i)).join('')}</div>
+              ${footerPreview(!st.ctaSlide && si === carouselPlan(items.length).length - 1)}`),
+                ...(st.ctaSlide ? [`<p class="small muted" style="margin:8px 0 4px"><b>Slide ${carouselPlan(items.length).length + packageExtras()}/${carouselPlan(items.length).length + packageExtras()} (CTA final)</b> — curta, comenta, compartilha e salva; confira comparativo e folheto original no site</p>${footerPreview(true)}`] : []),
               ].join('')
-            : `<div class="studio-cards ${st.layout}">
-            ${items.map((r, i) => `<div class="studio-card">
-              <b>${i + 1}. ${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
-              <span class="small muted">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · válido até ${fmtDate(r.valid)}` : ' · validade não especificada no folheto'}</span><br>
-              <span class="price">${money(r.o.price)}</span>${r.condition ? ` <span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}${r.alert ? ` <span class="badge warn">📌 ${esc(r.alert)}</span>` : ''}${r.disc >= 1 ? ` <span class="badge ok">−${r.disc.toFixed(0)}% anunciado</span>` : ''}${r.savingPct >= 1 ? ` <span class="badge ok">−${r.savingPct.toFixed(0)}% vs 2º preço</span>` : ''}
-              ${rivalHtml(r)}
-            </div>`).join('')}
-          </div>`) : '<p class="small muted">Marque pelo menos uma oferta para gerar a arte.</p>'}
+            : `<div class="studio-cards ${st.layout}">${items.map((r, i) => previewCard(r, i)).join('')}</div>${footerPreview(true)}`)
+            : '<p class="small muted">Nenhuma oferta elegível na categoria única e no critério escolhidos, sem trava de auditoria — nada é inventado para preencher. Troque o critério/categoria ou marque manualmente na lista.</p>'}
           <label>Prompt para o Gemini (instruções em inglês, textos da arte em português; anexos: ${st.customRef ? 'layout personalizado' : 'layout aprovado'} + folha do mascote${st.format === 'carrossel' ? '; carrossel vem em blocos, cole um bloco por slide' : ''})</label>
           <textarea id="studio-gemini-prompt" rows="14">${esc(st.geminiPrompt)}</textarea>
           <div class="community-actions" style="margin-top:10px">
-            <button class="btn narrow" id="studio-copy-prompt">Copiar prompt</button>
-            <button class="btn narrow" id="studio-save-draft" ${st.savingDraft || (st.openDraftId && !draftDirty) ? 'disabled' : ''}>${saveDraftLabel}</button>
+            <button class="btn narrow" id="studio-copy-prompt" ${lockedManual.length ? 'disabled title="Oferta travada na auditoria na seleção"' : ''}>Copiar prompt</button>
+            <button class="btn narrow" id="studio-save-draft" ${lockedManual.length || st.savingDraft || (st.openDraftId && !draftDirty) ? 'disabled' : ''}>${saveDraftLabel}</button>
             <button class="btn ghost narrow" id="studio-download-kit">⬇️ Kit de referências</button>
-            ${st.format === 'carrossel' ? '<button class="btn narrow" id="studio-download-package">⬇️ Baixar pacote do carrossel (.zip)</button>' : ''}
+            ${st.format === 'carrossel' ? `<button class="btn narrow" id="studio-download-package" ${lockedManual.length ? 'disabled title="Oferta travada na auditoria na seleção"' : ''}>⬇️ Baixar pacote do carrossel (.zip)</button>` : ''}
             <button class="btn ghost narrow" id="studio-regen-prompt">Regerar</button>
           </div>
           <details><summary>Prompt curto (arte / Midjourney)</summary>
             <textarea id="studio-short-prompt" rows="5" readonly>${esc(shortPrompt)}</textarea>
-            <button class="btn ghost narrow" id="studio-copy-short">Copiar prompt curto</button>
+            <button class="btn ghost narrow" id="studio-copy-short" ${lockedManual.length ? 'disabled title="Oferta travada na auditoria na seleção"' : ''}>Copiar prompt curto</button>
           </details>
           <details><summary>Legenda + hashtags</summary>
             <textarea id="studio-caption" rows="10">${esc(st.caption)}</textarea>
@@ -1855,9 +1991,9 @@ export function createInstagramStudio(ctx) {
       : '<p class="small muted">Fila vazia. Adicione categoria + mascote abaixo ou use o preset de um toque.</p>'
     return `
       <div class="row" style="align-items:end;gap:8px;flex-wrap:wrap">
-        <div class="studio-field" style="flex:2 1 200px"><label>Categoria / tema</label>
+        <div class="studio-field" style="flex:2 1 200px"><label>Categoria única</label>
           <select id="studio-queue-theme">${THEME_CATEGORIES.map((c) =>
-            `<option ${st.queueTheme === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+            `<option ${normalizeCategoryTheme(st.queueTheme) === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
         <div class="studio-field" style="flex:1 1 140px"><label>Mascote</label>
           <select id="studio-queue-mascot">${[['lupi','🔎 Lupi'],['faro','🦊 Faro'],['olivia','🦉 Olívia']]
             .map(([v, l]) => `<option value="${v}" ${st.queueMascot === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -1919,23 +2055,27 @@ export function createInstagramStudio(ctx) {
   // gira sugestões e título a cada geração, itens vigentes aprovados da
   // base (candidatos já excluem sinalizados e vencidos), rivalidade
   // mesmo produto+quantidade (marca pode variar), CTA e 5 hashtags.
-  async function generateQueueItem(item, slideIdx, slideTotal) {
+  async function generateQueueItem(item, slideIdx, slideTotal, usedKeys = new Set()) {
     const sb = ctx.getSb?.(); if (!sb) throw new Error('sem Supabase')
     const keep = { themeSel: st.themeSel, mascot: st.mascot,
       selectedIds: st.selectedIds, customTitle: st.customTitle,
       customSubtitle: st.customSubtitle, footerText: st.footerText,
       format: st.format }
     try {
-      st.themeSel = item.theme; st.mascot = item.mascot
+      st.themeSel = normalizeCategoryTheme(item.theme); st.mascot = item.mascot
       st.selectedIds = null; st.onlyNew = false
       st.format = slideTotal + packageExtras() > 1 ? 'carrossel' : 'unico'
       st.titleVariant = (st.titleVariant || 0) + 1 + st.queueGenCount
       studioCache = { key: '', items: [], insights: [] }
-      const items = artItems(selectedItems(candidates()))
-      if (!items.length) throw new Error(`sem ofertas vigentes em ${item.theme}`)
+      // Sem repetir produto entre slides/categorias da fila e sem
+      // oferta travada na auditoria: candidatos já excluem os dois.
+      const items = artItems(selectedItems(candidates(usedKeys)))
+      if (!items.length) throw new Error(`sem ofertas elegíveis em ${st.themeSel} pelo critério "${criterionInfo().label}" (categoria única, sem trava de auditoria e sem repetir produto dos outros slides)`)
+      for (const r of items) usedKeys.add(productKeyOf(r.o))
       const set = suggestSet(items, {
         title: st.customTitle, subtitle: st.customSubtitle, footer: st.footerText })
-      st.customTitle = set.title; st.customSubtitle = set.subtitle
+      st.customTitle = set.title
+      st.customSubtitle = effectiveSubtitle(items, set.subtitle)
       st.footerText = set.footer
       // Cada item da fila é UM slide do carrossel de categorias (grade
       // completa daquela categoria), não a capa de 3 de uma seleção:
@@ -1978,9 +2118,17 @@ export function createInstagramStudio(ctx) {
     try {
       const targets = onlyId ? st.queue.filter((x) => x.id === onlyId) : st.queue
       const drafts = []
+      // Produtos já usados nos outros slides não voltam neste carrossel.
+      const usedKeys = new Set()
+      if (onlyId) {
+        for (const other of st.queue.filter((x) => x.id !== onlyId)) {
+          const d = (st.drafts || []).find((x) => x.id === other.draft_id)
+          for (const i of (d?.items || [])) usedKeys.add(productKeyOf(i))
+        }
+      }
       for (const item of targets) {
         drafts.push(await generateQueueItem(item,
-          st.queue.indexOf(item), st.queue.length))
+          st.queue.indexOf(item), st.queue.length, usedKeys))
       }
       // Agrupa na ordem da fila para baixar o ZIP do carrossel direto.
       st.carouselTouched = true
@@ -2208,13 +2356,15 @@ export function createInstagramStudio(ctx) {
   function carouselHighlights(d) {
     const items = Array.isArray(d.items) ? d.items.filter((i) => i && i.price) : []
     if (items.length) {
+      const validRival = (i) => i.rivalPrice > i.price &&
+        comparisonSaving(i.price, i.rivalPrice).valid
       const score = (i) => (i.oldPrice > i.price ? (i.oldPrice - i.price) / i.oldPrice : 0)
-        + (i.rivalPrice > i.price ? 0.5 + (i.rivalPrice - i.price) / i.rivalPrice : 0)
+        + (validRival(i) ? 0.5 + (i.rivalPrice - i.price) / i.rivalPrice : 0)
       const picked = [...items].sort((a, b) => score(b) - score(a)).slice(0, 3)
       return { total: items.length, picked, lines: picked.map((i) =>
         `• ${i.product} ${i.qty}${i.unit} — ${money(i.price)} no ${i.market}` +
-        (i.rivalPrice > i.price
-          ? ` (no ${i.rivalMarket}: ${money(i.rivalPrice)} · economiza ${money(i.rivalPrice - i.price)})` : '')) }
+        (validRival(i)
+          ? ` (no ${i.rivalMarket}: ${money(i.rivalPrice)} · economiza ${money(i.rivalPrice - i.price)} contra o 2º menor preço)` : '')) }
     }
     // Rascunho sem itens gravados: extrai da legenda salva só os trechos
     // com preço, preferindo os com rivalidade ("contra R$ ...").
@@ -2248,16 +2398,25 @@ export function createInstagramStudio(ctx) {
       // slide; título de outra quantidade não contradiz a arte.
       const titleNum = String(d.title || '').match(/(\d+)\s*(ofertas|itens|achados|preços)/i)
       const titleOk = d.title && (!titleNum || Number(titleNum[1]) === total)
+      const crit = SELECTION_CRITERIA[normalizeSelectionCriterion(
+        Array.isArray(d.criteria) ? d.criteria[0] : '')]
       return [
-        `${i + 1 + packageOffset()}/${pkgTotal} ${MASCOT_LABEL[d.mascot] || d.mascot} · ${d.theme || ''}${total ? ` — ${total} ofertas neste slide` : ''}${titleOk ? ` · ${d.title}` : ''}`,
+        `${i + 1 + packageOffset()}/${pkgTotal} ${MASCOT_LABEL[d.mascot] || d.mascot} · ${normalizeCategoryTheme(d.theme)}${total ? ` — ${total} ofertas neste slide` : ''} · critério: ${crit.short}${titleOk ? ` · ${d.title}` : ''}`,
         ...(hl.lines.length
           ? [`⭐ Destaques deste slide (${hl.lines.length} de ${total || hl.lines.length}):`, ...hl.lines]
           : []),
         validity,
       ].filter(Boolean).join('\n')
     })
+    const seenKeys = new Set(), dupNames = []
+    for (const d of drafts) for (const i of (d.items || [])) {
+      const k = productKeyOf(i)
+      if (seenKeys.has(k) && !dupNames.includes(i.product)) dupNames.push(i.product)
+      seenKeys.add(k)
+    }
     return [
       `🎠 ${drafts.length} conjunto${drafts.length === 1 ? '' : 's'} de ofertas num post só, em ${pkgTotal} slides — deslize e compare! 🔎`,
+      ...(dupNames.length ? [`⚠️ Atenção: produto repetido entre slides neste agrupamento manual: ${dupNames.join(', ')}.`] : []),
       '',
       ...(st.coverSlide ? [`1/${pkgTotal} 🎠 Capa — apresentação da edição; deslize para ver as ofertas.`, ''] : []),
       blocks.join('\n\n'),
@@ -2423,8 +2582,9 @@ export function createInstagramStudio(ctx) {
   function draftComparable(items) {
     return JSON.stringify({
       title: st.customTitle.trim() || suggestPreviewTitle(items),
-      subtitle: st.customSubtitle.trim(), footer: st.footerText.trim(),
-      theme: st.themeSel, criteria: st.criteria, mascot: st.mascot,
+      subtitle: effectiveSubtitle(items, st.customSubtitle.trim() || subtitleOptions(items)[0] || ''),
+      footer: st.footerText.trim(),
+      theme: st.themeSel, criteria: [selectionCriterion()], mascot: st.mascot,
       layout: st.layout, format: st.format,
       art_date: baseDate(), art_time: artTime(),
       prompt: st.geminiPrompt, caption: st.caption,
@@ -2442,10 +2602,10 @@ export function createInstagramStudio(ctx) {
   function draftPayload(items, overrides = {}) {
     return {
       title: st.customTitle.trim() || suggestPreviewTitle(items),
-      subtitle: st.customSubtitle.trim(),
+      subtitle: effectiveSubtitle(items, st.customSubtitle.trim() || subtitleOptions(items)[0] || ''),
       footer: st.footerText.trim(),
       theme: st.themeSel,
-      criteria: st.criteria,
+      criteria: [selectionCriterion()],
       mascot: st.mascot,
       layout: st.layout,
       format: st.format,
@@ -2457,7 +2617,7 @@ export function createInstagramStudio(ctx) {
         id: r.o.id, product: r.o.product, brand: r.o.brand || '', qty: r.o.qty,
         unit: r.o.unit, price: r.o.price, oldPrice: r.o.oldPrice || null,
         market: marketName(r.o.marketId), validUntil: r.valid || '',
-        condition: r.condition || '', alert: r.alert || '',
+        condition: r.condition || '', alert: r.alert || '', category: r.category,
         rivalMarket: rivalBest(r) ? marketName(rivalBest(r).marketId) : '',
         rivalPrice: rivalBest(r) ? rivalBest(r).price : null,
       })),
@@ -2466,9 +2626,12 @@ export function createInstagramStudio(ctx) {
     }
   }
   function openDraft(d) {
-    st.themeSel = THEME_CATEGORIES.includes(d.theme) ? d.theme : st.themeSel
+    st.themeSel = normalizeCategoryTheme(d.theme)
     st.listCat = st.themeSel; st.listText = ''; st.listMarket = ''
     st.criteria = Array.isArray(d.criteria) ? d.criteria : []
+    if (SELECTION_CRITERION_KEYS.includes(st.criteria[0])) {
+      st.selectionCriterion = st.criteria[0]
+    }
     st.mascot = ['lupi', 'faro', 'olivia'].includes(d.mascot) ? d.mascot : 'lupi'
     st.layout = d.layout || 'grade'
     st.format = d.format || 'unico'
@@ -2696,6 +2859,7 @@ export function createInstagramStudio(ctx) {
     if (retryDrafts) retryDrafts.onclick = () => { st.drafts = null; rerender() }
     const saveDraft = document.querySelector('#studio-save-draft')
     if (saveDraft) saveDraft.onclick = async () => {
+      if (lockedManualOffers().length) { toast('Oferta travada na auditoria na seleção: audite e limpe, ou tire da seleção, antes de salvar.'); return }
       const sb = ctx.getSb?.()
       if (!sb || !ctx.isAdmin?.()) { toast('Entre como admin para salvar rascunho.'); return }
       st.savingDraft = true
@@ -2723,6 +2887,20 @@ export function createInstagramStudio(ctx) {
     }
     fitAllAutoGrow()
     requestAnimationFrame(fitAllAutoGrow)
+    document.querySelectorAll('[data-studio-criterion]').forEach((b) => {
+      b.onclick = () => {
+        st.selectionCriterion = normalizeSelectionCriterion(b.dataset.studioCriterion)
+        studioCache = { key: '', items: [], insights: [] }
+        refresh()
+      }
+    })
+    document.querySelectorAll('[data-studio-remove-locked]').forEach((b) => {
+      b.onclick = () => {
+        st.selectedIds = (st.selectedIds || []).filter((id) => id !== b.dataset.studioRemoveLocked)
+        refresh()
+        toast('Oferta travada tirada da seleção — ela continua na fila de auditoria 🔎')
+      }
+    })
     document.querySelectorAll('[data-studio-mascot]').forEach((b) => {
       b.onclick = () => { st.mascot = b.dataset.studioMascot; refresh() }
     })
@@ -2751,7 +2929,10 @@ export function createInstagramStudio(ctx) {
       box.onchange = () => { st.ctaSlide = box.checked; refresh() }
     })
     const packageBtn = document.querySelector('#studio-download-package')
-    if (packageBtn) packageBtn.onclick = () => downloadEditorPackageZip()
+    if (packageBtn) packageBtn.onclick = () => {
+      if (lockedManualOffers().length) { toast('Oferta travada na auditoria na seleção: audite e limpe, ou tire da seleção, antes de baixar.'); return }
+      downloadEditorPackageZip()
+    }
     document.querySelectorAll('[data-studio-seasonal]').forEach((b) => {
       b.onclick = () => { st.themeSel = b.dataset.studioSeasonal; st.listCat = st.themeSel; refresh() }
     })
@@ -2759,7 +2940,7 @@ export function createInstagramStudio(ctx) {
     if (theme) theme.onchange = () => {
       // Trocar a categoria temática sincroniza o filtro principal e
       // preserva a seleção manual (filtrar nunca desmarca).
-      st.themeSel = theme.value; st.listCat = theme.value; refresh()
+      st.themeSel = normalizeCategoryTheme(theme.value); st.listCat = st.themeSel; refresh()
     }
     const onlyNew = document.querySelector('#studio-only-new')
     if (onlyNew) onlyNew.onchange = () => {
@@ -2774,7 +2955,7 @@ export function createInstagramStudio(ctx) {
     const listClear = document.querySelector('#studio-list-clear')
     if (listClear) listClear.onclick = () => {
       st.listCat = ''; st.listText = ''; st.listMarket = ''
-      st.listSort = 'oportunidade'; st.onlyNew = false; refresh()
+      st.listSort = 'criterio'; st.onlyNew = false; refresh()
     }
     const listText = document.querySelector('#studio-list-text')
     if (listText) {
@@ -2929,13 +3110,16 @@ export function createInstagramStudio(ctx) {
     }
     const copyPrompt = document.querySelector('#studio-copy-prompt')
     if (copyPrompt) copyPrompt.onclick = async () => {
+      if (lockedManualOffers().length) { toast('Oferta travada na auditoria na seleção: audite e limpe, ou tire da seleção, antes de copiar o prompt.'); return }
       const text = document.querySelector('#studio-gemini-prompt')?.value || st.geminiPrompt
       await copyText(text, 'Prompt copiado — cole no Gemini com as 2 referências ✨')
-      recordPublished(currentItems(), st.resolvedCriterion || 'automatico')
+      recordPublished(currentItems(), selectionCriterion())
     }
     const copyShort = document.querySelector('#studio-copy-short')
-    if (copyShort) copyShort.onclick = () =>
+    if (copyShort) copyShort.onclick = () => {
+      if (lockedManualOffers().length) { toast('Oferta travada na auditoria na seleção: audite e limpe, ou tire da seleção, antes de copiar o prompt.'); return }
       copyText(document.querySelector('#studio-short-prompt')?.value || '', 'Prompt curto copiado')
+    }
     const caption = document.querySelector('#studio-caption')
     if (caption) caption.oninput = () => { st.caption = caption.value; st.captionDirty = true; refreshSaveDraftBtn() }
     const regen = document.querySelector('#studio-regen-caption')
@@ -2947,5 +3131,9 @@ export function createInstagramStudio(ctx) {
 
   return { viewHTML, bind, suggestSet, titleOptions, subtitleOptions, footerOptions, themesOf, themeMatch,
     _test: { st, auditOfferIssues, carouselPlan, buildGeminiPrompt, buildShortPrompt, top14Caption,
-      carouselCaption, carouselPrompt, specialSlidePrompt, clampArtCount, makeZip } }
+      carouselCaption, carouselPrompt, specialSlidePrompt, clampArtCount, makeZip,
+      candidates, selectedItems, lockedManualOffers, repeatedProducts,
+      criterionDeclaration, effectiveSubtitle, comparisonSummary,
+      eligibleForCriterion, sortByCriterion, poolRows, categoryCounts,
+      listRows, titleOptions, subtitleOptions, footerOptions, viewHTML } }
 }

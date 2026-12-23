@@ -18,6 +18,24 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-criterio-selecao-categoria-unica-2026-12-23',
+    audience: 'admin',
+    at: '2026-12-23T18:33:00-03:00',
+    when: '23/12 · 18:33',
+    icon: '🎯',
+    title: 'Estúdio: critério de seleção explícito, categoria única e trava de auditoria',
+    desc: 'Depois da análise dos 3 slides, o Estúdio ganhou critério de seleção escolhível na tela (maior economia contra o 2º menor preço, maior desconto anunciado no folheto ou menor preço por unidade/kg): os cards seguem a ordem do critério e ele fica escrito no subtítulo da arte e na legenda, com a soma só dos itens exibidos com comparativo válido e dizendo quantos são — nada de prometer soma contra o 2º preço quando só um item tem comparativo. Cada oferta agora tem uma categoria única, a que mais se adequa ao produto, igual na lista, no filtro, na fila, na prévia, no prompt, na legenda e na aba Ofertas: Chester é Natal e só Natal, farofa é Mercearia e nunca Hortifruti, e tema de ocasião saiu da lista de categorias. Produto não repete entre slides/categorias da fila (repetição só manual explícita, com aviso na tela). Comparativo só entra acima do piso de R$ 0,50 e 2% contra o 2º menor preço: economize R$ 0,01 não aparece mais em seleção, card, prompt, legenda nem subtítulo. Oferta com alerta ou divergência de quantidade fica travada fora de top, seleção automática e arte até auditar e limpar; se estiver na seleção manual, a tela avisa e bloqueia copiar prompt, salvar rascunho e baixar pacote. Rodapé conferido por slide: capa e intermediárias com @pricelens.ai • tinyurl.com/pricelens-ai, último slide e post único com rodapé completo (beta, tinyurl, nota do histórico desde jan/2026 e divulgação de IA). Título e legenda seguem quantidade, categoria e critério reais, e a legenda só cita item e validade do slide declarado, com destaques rotulados.',
+  },
+  {
+    id: 'categoria-unica-comparativo-piso-2026-12-23',
+    audience: 'todos',
+    at: '2026-12-23T18:33:00-03:00',
+    when: '23/12 · 18:33',
+    icon: '🏷️',
+    title: 'Categoria única por oferta e comparativo só com economia de verdade',
+    desc: 'Cada oferta passou a ter uma categoria só, a que mais se adequa ao produto: o filtro da aba Ofertas, os selos dos cards e as contagens usam essa categoria única, sem o mesmo produto aparecer em duas categorias ao mesmo tempo. E o comparativo entre mercados só conta como economia quando a diferença do 1º para o 2º menor preço é de pelo menos R$ 0,50 e 2%: diferença de centavos não vira mais "economize" nem entra nas somas de economia do site.',
+  },
+  {
     id: 'auditoria-confirmacao-na-pagina-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T21:21:00-03:00',

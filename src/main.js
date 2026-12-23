@@ -4,7 +4,8 @@ import { parseFlyerLines, parseFlyerText, parseFlyerWords, guessMarketAndValidit
 import { createPwa } from './pwa.js'
 import { createNews } from './news.js'
 import { initAnalytics, trackEvent, trackPageView } from './analytics.js'
-import { THEME_CATEGORIES, themesOfOffer } from './offer-categories.js'
+import { THEME_CATEGORIES, singleCategoryOf, normalizeCategoryTheme } from './offer-categories.js'
+import { comparisonSaving, isAuditLocked } from './selection-rules.js'
 import { applyQuantityGuard, auditOfferIssues } from './quantity-guard.js'
 
 // GA4 + UTM (23/12/2026): só mede se VITE_GA_MEASUREMENT_ID estiver
@@ -359,7 +360,20 @@ const groupKey = (o) => comparisonKey(o)
 const offerCondition = (o) => String(o?.condition ?? o?.condicao ?? '').trim()
 const offerAlert = (o) => String(o?.alert ?? o?.alerta ?? '').trim()
 const isFlagged = (o) => Boolean(offerCondition(o) || offerAlert(o))
-const isComparable = (o) => !isFlagged(o)
+// Trava de auditoria (23/12): alerta ou divergência de quantidade/
+// variante (caso Avivar 400g gravado 1kg) tira a oferta de top,
+// comparativo e arte até o admin auditar e limpar. Suspeita de
+// conferência de 1kg com marca, sozinha, não trava (selection-rules).
+const _auditLockCache = new Map()
+const auditLocked = (o) => {
+  const key = `${o?.id || ''}|${o?.product || ''}|${o?.brand || ''}|${o?.qty}${o?.unit}|${offerAlert(o)}|${o?.sourceText || o?.texto || ''}`
+  if (!_auditLockCache.has(key)) {
+    if (_auditLockCache.size > 20000) _auditLockCache.clear()
+    _auditLockCache.set(key, isAuditLocked(o, auditOfferIssues))
+  }
+  return _auditLockCache.get(key)
+}
+const isComparable = (o) => !isFlagged(o) && !auditLocked(o)
 const conditionBadge = (o) => offerCondition(o)
   ? `<span class="badge warn" title="Preço com condição impressa no folheto">🏷️ ${esc(offerCondition(o))}</span>` : ''
 const alertBadge = (o) => offerAlert(o)
@@ -577,7 +591,10 @@ const CATEGORIES = [
   ['Utilidades e casa', ['pilha', 'bateria', 'lampada', 'vela', 'fosforo', 'isqueiro', 'guardanapo', 'copo descartavel', 'prato descartavel', 'talher descartavel', 'papel aluminio', 'filme pvc', 'saco plastico', 'marmita', 'panela', 'frigideira', 'copo', 'prato', 'talher', 'faca', 'garfo', 'colher', 'pote', 'vasilha', 'balde', 'bacia', 'cabide', 'toalha', 'lencol', 'travesseiro', 'cobertor', 'chinelo', 'sandalia', 'meia', 'cueca', 'calcinha', 'camiseta', 'bermuda', 'calca', 'vestido', 'brinquedo', 'caderno', 'caneta', 'lapis', 'cola', 'tesoura', 'fita adesiva']],
 ]
 const _catCache = new Map()
-function categoryOf(product) {
+// Taxonomia grossa interna; a categoria que vale em toda tela é a
+// ÚNICA de offer-categories.js (categoryOf abaixo). Principal não
+// aparece mais para o usuário nem filtra nada sozinha.
+function principalCategoryOf(product) {
   const key = String(product || '')
   if (_catCache.has(key)) return _catCache.get(key)
   const tokens = canonicalProduct(product).split(/[^a-z0-9]+/).filter(Boolean)
@@ -617,19 +634,20 @@ function categoryOf(product) {
   return cat
 }
 
-// Temas da oferta pela MESMA associação do Estúdio de Prompts
-// (offer-categories.js): categoria principal + temas aplicáveis.
-// A aba Ofertas filtra e rotula por aqui, sem critério paralelo.
-const _themesCache = new Map()
-function offerThemes(o) {
-  const key = String(o.product || '')
-  if (!_themesCache.has(key)) _themesCache.set(key, themesOfOffer(o.product, categoryOf(o.product)))
-  return _themesCache.get(key)
+// Categoria ÚNICA da oferta (23/12): uma só, a que mais se adequa ao
+// produto, igual na lista, filtro, fila, prévia, prompt, legenda, aba
+// Ofertas e Dashboard. Chester é Natal e só Natal; farofa é Mercearia.
+const _singleCatCache = new Map()
+function categoryOf(product) {
+  const key = String(product || '')
+  if (!_singleCatCache.has(key)) {
+    if (_singleCatCache.size > 20000) _singleCatCache.clear()
+    _singleCatCache.set(key, singleCategoryOf(product, principalCategoryOf(product)))
+  }
+  return _singleCatCache.get(key)
 }
-const offerCategoryHTML = (o) => {
-  const themes = offerThemes(o)
-  return `<span class="badge info" title="Categoria principal">${esc(categoryOf(o.product))}</span>${themes.length > 1 ? ` <span class="small muted">${esc(themes.slice(0, 4).join(' · '))}</span>` : ''}`
-}
+const offerCategoryHTML = (o) =>
+  `<span class="badge info" title="Categoria única da oferta">${esc(categoryOf(o.product))}</span>`
 
 let _groupsCache = { key: '', value: null }
 function groups(onlyValid = true) {
@@ -651,9 +669,14 @@ function groups(onlyValid = true) {
     // inflava a "economia". Sem segundo mercado, rival = o próprio best
     // e a economia é zero (nada de comparar consigo mesmo).
     const rival = sorted.find((o) => o.marketId !== best.marketId) || best
+    // Piso do comparativo (23/12): abaixo de R$ 0,50 e 2% não é
+    // "economize" em lugar nenhum — saving/savingPct zeram e nenhuma
+    // soma/badge conta centavos como economia (selection-rules.js).
+    const cmp = rival === best ? { saving: 0, savingPct: 0, valid: false, rawSaving: 0 }
+      : comparisonSaving(best.price, rival.price)
     return { product: best.product, qty: best.qty, unit: best.unit, offers: sorted, best, worst, rival,
-      saving: Math.max(0, rival.price - best.price),
-      savingPct: rival.price ? (Math.max(0, rival.price - best.price) / rival.price) * 100 : 0,
+      saving: cmp.saving, savingPct: cmp.savingPct,
+      comparisonValid: cmp.valid, rawSaving: cmp.rawSaving,
       markets: new Set(sorted.map((o) => o.marketId)).size }
   }).sort((a, b) => b.savingPct - a.savingPct)
   _groupsCache = { key: ck, value }
@@ -2079,7 +2102,7 @@ function dashboardChartsHTML(valid, comp, wins, catSaving, byCat) {
   const savingData = savingSorted.slice(0, 6)
     .map(([label, value]) => {
       const gs = comp.filter((g) => categoryOf(g.product) === label)
-      const top = [...gs].sort((a, b) => b.saving - a.saving)[0]
+      const top = [...gs].filter((g) => g.comparisonValid).sort((a, b) => b.saving - a.saving)[0]
       return { label, value, detail: `${label}: ${money(value)} de economia somada (${savingTotal ? (value / savingTotal * 100).toFixed(0) : 0}% da economia somada de todas as categorias) nos ${pl(gs.length, 'produto comparado', 'produtos comparados')} da categoria — soma da diferença do 1º para o 2º menor preço de cada produto, na premissa de comprar 1 unidade de cada um no mercado mais barato${top ? ` · maior economia individual: ${comparedDetail(top)}` : ''}.` }
     })
   // Categorias alem das 6 maiores entram agrupadas: a soma das barras
@@ -2291,7 +2314,7 @@ function vInicioVisitante() {
       <p class="small muted">Toque num produto para ver o gráfico do histórico e conferir se a oferta é de verdade.</p></div></section>` : '' })()}
 
   <section class="dash-sec"><h2>Maiores economias por produto</h2><p class="small muted">Diferença do 1º para o 2º menor preço, mesmo produto + quantidade entre ofertas vigentes.</p>
-  ${comp.length ? `<div class="card">${[...comp].sort((a, b) => b.saving - a.saving).slice(0, 8).map((g) => `
+  ${comp.some((g) => g.comparisonValid) ? `<div class="card">${[...comp].filter((g) => g.comparisonValid).sort((a, b) => b.saving - a.saving).slice(0, 8).map((g) => `
     <button class="dash-row" data-kpi="melhores"><div class="row"><span><b>${esc(g.product)}</b> ${g.qty}${esc(g.unit)}
       <span class="muted small">1º: ${esc(marketName(g.best.marketId))} ${money(g.best.price)} · 2º: ${esc(marketName(g.rival.marketId))} ${money(g.rival.price)}</span></span>
       <span class="narrow" style="color:var(--green);font-weight:800">−${money(g.saving)} (${g.savingPct.toFixed(0)}%)</span></div>
@@ -2340,8 +2363,8 @@ function vInicioVisitante() {
       <span class="num">${valid.length}</span>
       <span class="lbl">em ${pl(regionMarkets().length,'mercado','mercados')} da cidade</span></div>
     <div class="card kpi"><span class="lbl">Maior diferença vs 2º preço</span>
-      <span class="num">${comp.length ? comp[0].savingPct.toFixed(0) + '%' : '—'}</span>
-      <span class="lbl">${comp.length ? `${esc(comp[0].product)} ${comp[0].qty}${esc(comp[0].unit)}: ${money(comp[0].best.price)} no ${esc(marketName(comp[0].best.marketId))} contra ${money(comp[0].rival.price)} no ${esc(marketName(comp[0].rival.marketId))}` : 'sem comparação ainda'}</span></div>
+      <span class="num">${comp[0]?.comparisonValid ? comp[0].savingPct.toFixed(0) + '%' : '—'}</span>
+      <span class="lbl">${comp[0]?.comparisonValid ? `${esc(comp[0].product)} ${comp[0].qty}${esc(comp[0].unit)}: ${money(comp[0].best.price)} no ${esc(marketName(comp[0].best.marketId))} contra ${money(comp[0].rival.price)} no ${esc(marketName(comp[0].rival.marketId))}` : 'sem comparação ainda'}</span></div>
     <div class="card kpi"><span class="lbl">Economia potencial</span>
       <span class="num">${comp.length ? money(potentialSaving()) : '—'}</span>
       <span class="lbl">soma da diferença para o 2º menor preço, 1 unidade de cada produto comparado no mercado mais barato</span></div>
@@ -2369,8 +2392,8 @@ function vInicioVisitante() {
 function insights() {
   const out = []
   const comp = comparedGroups()
-  if (comp.length) {
-    const top = [...comp].sort((a, b) => b.saving - a.saving)[0]
+  if (comp.some((g) => g.comparisonValid)) {
+    const top = [...comp].filter((g) => g.comparisonValid).sort((a, b) => b.saving - a.saving)[0]
     out.push(`Maior economia em reais por embalagem agora: <b>${esc(top.product)} ${top.qty}${esc(top.unit)}</b> — ${money(top.best.price)} no ${esc(marketName(top.best.marketId))} (${esc(validityLabel(top.best))}) contra o 2º menor preço, ${money(top.rival.price)} no ${esc(marketName(top.rival.marketId))} (${esc(validityLabel(top.rival))}): ${money(top.saving)} a menos (${top.savingPct.toFixed(0)}% abaixo do 2º colocado), mesmo produto e quantidade.`)
     out.push(`Somando a diferença do 1º para o 2º menor preço nos ${pl(comp.length,'produto comparado','produtos comparados')}, a economia somada é de <b>${money(potentialSaving())}</b> — premissa: comprar 1 unidade de cada produto comparado, sempre no mercado mais barato. Não é a economia de uma cesta específica; para a sua cesta, use a Lista.`)
   }
@@ -2426,7 +2449,7 @@ function insightsSummary() {
       return d && d <= addDays(7) }).sort((a, b) => a.price - b.price)).slice(0, 20).map((o) => ({
       produto: `${o.product} ${o.qty}${o.unit}`, mercado: marketName(o.marketId),
       preco: o.price, vence: normalizeValidity(o.validUntil, o.createdAt) })),
-    maioresEconomias: [...comp].sort((a, b) => b.saving - a.saving).slice(0, 15).map((g) => ({
+    maioresEconomias: [...comp].filter((g) => g.comparisonValid).sort((a, b) => b.saving - a.saving).slice(0, 15).map((g) => ({
       produto: `${g.product} ${g.qty}${g.unit}`, menorPreco: g.best.price, mercadoMenor: marketName(g.best.marketId),
       segundoPreco: g.rival.price, mercadoSegundo: marketName(g.rival.marketId),
       economia: Number(g.saving.toFixed(2)), economiaPct: Number(g.savingPct.toFixed(1)) })),
@@ -2542,8 +2565,8 @@ function vInicio() {
       <span class="lbl">${leader && leader[1] > 0 ? `mais barato em ${leader[1]} de ${pl(comp.length,'produto comparado','produtos comparados')}${leaderTies.length ? ` (empate com ${leaderTies.map(([id]) => esc(marketName(id))).join(', ')})` : ''} — não é a cesta mais barata, confira a Lista` : 'sem comparação ainda'}</span>
       <span class="kpi-link">Ver mercados ›</span></button>
     <button class="card kpi" data-kpi="maior-economia"><span class="lbl">Maior diferença vs 2º preço</span>
-      <span class="num">${comp.length ? comp[0].savingPct.toFixed(0) + '%' : '—'}</span>
-      <span class="lbl">${comp.length ? `${esc(comp[0].product)} ${comp[0].qty}${esc(comp[0].unit)}: ${money(comp[0].best.price)} no ${esc(marketName(comp[0].best.marketId))} contra ${money(comp[0].rival.price)} no ${esc(marketName(comp[0].rival.marketId))}` : 'nenhum produto comparado'}</span>
+      <span class="num">${comp[0]?.comparisonValid ? comp[0].savingPct.toFixed(0) + '%' : '—'}</span>
+      <span class="lbl">${comp[0]?.comparisonValid ? `${esc(comp[0].product)} ${comp[0].qty}${esc(comp[0].unit)}: ${money(comp[0].best.price)} no ${esc(marketName(comp[0].best.marketId))} contra ${money(comp[0].rival.price)} no ${esc(marketName(comp[0].rival.marketId))}` : 'nenhum produto comparado'}</span>
       <span class="kpi-link">Ver o ranking ›</span></button>
     <button class="card kpi" data-kpi="vencendo"><span class="lbl">Vencendo em 7 dias</span>
       <span class="num">${expiringCount}</span>
@@ -2594,15 +2617,15 @@ function bestCardHTML(g, gi) {
         <span class="badge info">${esc(categoryOf(g.product))}</span>
         <span class="badge warn">${pl(g.markets,'mercado','mercados')}</span></span>
         <span class="narrow">${discountBadge(g.best)} ${verdictBadge(g.best)}
-        ${g.markets >= 2 ? `<span class="badge ok">−${g.savingPct.toFixed(0)}% vs 2º preço · economize ${money(g.saving)}</span>` : ''}
+        ${g.comparisonValid ? `<span class="badge ok">−${g.savingPct.toFixed(0)}% vs 2º preço · economize ${money(g.saving)}</span>` : ''}
         <button class="chip" data-history="${g.best.id}">Histórico</button></span></div>
       <div class="best-stats">
         <div><span class="lbl">Menor preço</span><span>${oldPriceHTML(g.best)}<b class="price">${money(g.best.price)}</b></span>
           <span class="small muted">${esc(marketName(g.best.marketId))}${g.best.brand ? ' · ' + esc(g.best.brand) : ''}</span></div>
         <div><span class="lbl">2º menor preço</span><b>${g.markets >= 2 ? money(g.rival.price) : '—'}</b>
           <span class="small muted">${g.markets >= 2 ? `${esc(marketName(g.rival.marketId))}${g.rival.brand ? ' · ' + esc(g.rival.brand) : ''} · ${esc(validityLabel(g.rival))}` : 'sem segundo mercado'}</span></div>
-        <div><span class="lbl">Economia vs 2º preço</span><b style="color:var(--green)">${g.markets >= 2 ? money(g.saving) + ' (' + g.savingPct.toFixed(0) + '%)' : '—'}</b>
-          <span class="small muted">por embalagem, 1º contra 2º colocado</span></div>
+        <div><span class="lbl">Economia vs 2º preço</span><b style="color:var(--green)">${g.comparisonValid ? money(g.saving) + ' (' + g.savingPct.toFixed(0) + '%)' : '—'}</b>
+          <span class="small muted">${g.markets >= 2 && !g.comparisonValid ? 'diferença abaixo do piso do comparativo (R$ 0,50 e 2%): não conta como economia' : 'por embalagem, 1º contra 2º colocado'}</span></div>
         <div><span class="lbl">Preço por ${g.unit === 'g' ? 'kg' : g.unit === 'ml' ? 'L' : esc(g.unit)}</span><b>${unitPriceLabel(g.best)}</b>
           <span class="small muted">no menor preço</span></div>
         <div><span class="lbl">Validade</span><b>${fmtDate(normalizeValidity(g.best.validUntil, g.best.createdAt))}</b>
@@ -2663,7 +2686,7 @@ function vMelhores() {
       <div class="lbl">soma da diferença do 1º para o 2º menor preço, 1 unidade de cada produto comparado no mercado mais barato</div></div>
     ${stat('Produtos comparados', compared.length, `de ${pl(allGroups.length,'produto + quantidade vigente','produtos + quantidades vigentes')} sem condição/alerta`)}
     ${stat('Diferença média vs 2º preço', compared.length ? avgPct.toFixed(0) + '%' : '—', `média da diferença do 1º para o 2º menor preço nos ${pl(compared.length,'produto comparado','produtos comparados')}`)}
-    ${(() => { const t = [...compared].sort((a, b) => b.saving - a.saving)[0]
+    ${(() => { const t = [...compared].filter((g) => g.comparisonValid).sort((a, b) => b.saving - a.saving)[0]
       return stat('Maior economia vs 2º preço', t ? money(t.saving) : '—',
         t ? `${esc(t.product)} ${t.qty}${esc(t.unit)}: ${money(t.best.price)} no ${esc(marketName(t.best.marketId))} contra ${money(t.rival.price)} no ${esc(marketName(t.rival.marketId))} (${t.savingPct.toFixed(0)}%)` : 'aguardando 2 mercados') })()}
     ${stat('⏰ Melhor preço vencendo já', compared.length ? exp48 : '—',
@@ -2701,7 +2724,7 @@ function vMelhores() {
 function offerCard(o, gmap) {
   const g = gmap.get(groupKey(o))
   const isBest = g && g.best.id === o.id
-  const saving = g && g.markets >= 2 && isBest ? Math.max(0, g.rival.price - o.price) : 0
+  const saving = g && g.comparisonValid && isBest ? g.saving : 0
   const cheaper = g && g.markets >= 2 && !isBest && g.best.price < o.price ? g.best : null
   return `<div class="card offer-card">
     ${o.crop ? `<button class="preview" data-view-offer="${o.id}" title="Ver no folheto">
@@ -2754,12 +2777,17 @@ function vOfertas() {
   // (vigência + mercado + desconto + busca), antes do filtro de
   // categoria: o número de cada categoria é quantas ofertas dela
   // aparecem ao escolhê-la, pela mesma associação do Estúdio.
+  // Categoria única: cada oferta conta em UMA categoria só, então a
+  // soma das contagens bate com o total mostrado (sem sobreposição).
   const catCounts = {}
   for (const c of THEME_CATEGORIES) catCounts[c] = 0
-  for (const o of list) for (const c of offerThemes(o)) catCounts[c]++
+  for (const o of list) catCounts[categoryOf(o.product)]++
   const poolCount = list.length
-  if (ui.offersCat) list = list.filter((o) => offerThemes(o).includes(ui.offersCat))
-  const savingOf = (o) => { const g = gmap.get(groupKey(o)); return g && g.markets >= 2 && g.best.id === o.id ? Math.max(0, g.rival.price - o.price) : 0 }
+  if (ui.offersCat) {
+    ui.offersCat = normalizeCategoryTheme(ui.offersCat)
+    list = list.filter((o) => categoryOf(o.product) === ui.offersCat)
+  }
+  const savingOf = (o) => { const g = gmap.get(groupKey(o)); return g && g.comparisonValid && g.best.id === o.id ? g.saving : 0 }
   if (ui.offersSort === 'economia') list.sort((a, b) => savingOf(b) - savingOf(a))
   if (ui.offersSort === 'preco') list.sort((a, b) => a.price - b.price)
   if (ui.offersSort === 'nome') list.sort((a, b) => a.product.localeCompare(b.product))
@@ -2794,7 +2822,7 @@ function vOfertas() {
   </div>
   <label>Buscar produto ou marca</label>
   <input id="offers-q" placeholder="Ex.: leite, arroz..." value="${esc(ui.offersQ)}">
-  <div class="row"><div><label>Categoria / tema</label><select id="offers-cat">
+  <div class="row"><div><label>Categoria (única por oferta)</label><select id="offers-cat">
     <option value="">Todas as categorias (${poolCount})</option>
     ${THEME_CATEGORIES.map((c) => `<option value="${esc(c)}" ${ui.offersCat === c ? 'selected' : ''}>${esc(c)} (${catCounts[c]})</option>`).join('')}</select></div>
     <div><label>Mercado</label><select id="offers-market">
