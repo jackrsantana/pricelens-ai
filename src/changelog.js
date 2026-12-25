@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-ajustes-especialista-2026-12-25',
+    audience: 'admin',
+    at: '2026-12-25T12:06:00-03:00',
+    when: '25/12 · 12:06',
+    icon: '✨',
+    title: 'Estúdio: campo aberto de ajustes, tipo de arte e organização dos cards',
+    desc: 'O passo 2 ganhou tipo de arte (categoria temática, panfleto de um mercado/grupo, top ofertas comparativo, carrossel por categoria e lista rápida em pilha), atalho de 14 produtos e critério de organização dos cards (ordem da seleção, menor preço, maior desconto, agrupar por categoria ou mercado, validade mais próxima e ordem alfabética), valendo para prévia, prompt, legenda e pacote. No passo 4 entrou o campo aberto de ajustes e detalhes do prompt final: escreva livre, um ajuste por linha, e toque em Otimizar ajustes para o especialista estruturar por layout, design, texto e destaque dentro das travas de dados e identidade; linha que pede mudar preço, validade, mercado, condição, logo, mascote, paleta ou rodapé, ou inventar desconto, fica fora do prompt e aparece avisada. O passo 5 virou Conferência e gerar pacote, com a conferência do especialista antes de gerar: quantidade, tipo, organização, densidade por slide, condição do grupo, quantidade não informada, validade de hoje, ajustes e rodapé dinâmico no padrão. Tipo, organização e ajustes ficam salvos no rascunho.',
+  },
+  {
     id: 'giromax-grupo-prompt-2026-12-25',
     audience: 'admin',
     at: '2026-12-25T12:03:00-03:00',

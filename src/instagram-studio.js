@@ -53,6 +53,12 @@ export function createInstagramStudio(ctx) {
     ctaMascot: 'olivia', // mascote do CTA final (padrão: Olívia fecha)
     themeSel: 'Mercearia', // categoria ÚNICA da arte (uma por oferta)
     selectionCriterion: 'economia', // economia | desconto | unidade (explícito, na tela)
+    artType: 'categoria', // categoria | panfleto-mercado | top-ofertas | carrossel-categoria | lista-rapida
+    orderBy: 'cascata', // organização dos cards: cascata | menor-preco | maior-desconto | categoria | validade | alfabetica | mercado
+    customAdjustments: '', // campo aberto: ajustes/detalhes do prompt final (texto do Jackson)
+    optimizedAdjustments: '', // versão otimizada pelo especialista local
+    adjustmentsOptimizedFor: '', // texto bruto que gerou a versão otimizada
+    adjustmentsExcluded: [], // linhas em conflito com dados/identidade, fora do prompt
     customDate: '', // AAAA-MM-DD (vazio = data-base)
     customTime: '', // HH:MM (vazio = agora, America/Sao_Paulo)
     onlyNew: false, // filtro "Novas ofertas" (incluídas há até 72h)
@@ -551,6 +557,142 @@ export function createInstagramStudio(ctx) {
     ? 'quantidade não informada' : `${r.o.qty}${r.o.unit}`
   const brandQtyText = (r) =>
     [r.o.brand, qtyText(r)].filter(Boolean).join(' · ')
+
+  // Tipo de arte (25/12, pedido de Jackson): preset que ajusta formato,
+  // layout e organização de uma vez; os controles individuais continuam
+  // mandando depois. Quantidade de produtos segue no total de ofertas.
+  const ART_TYPES = {
+    'categoria': 'Categoria temática',
+    'panfleto-mercado': 'Panfleto de um mercado/grupo',
+    'top-ofertas': 'Top ofertas comparativo',
+    'carrossel-categoria': 'Carrossel por categoria',
+    'lista-rapida': 'Lista rápida (pilha)',
+  }
+  const ORDER_OPTIONS = {
+    cascata: 'Ordem da seleção (cascata/manual)',
+    'menor-preco': 'Menor preço primeiro',
+    'maior-desconto': 'Maior desconto anunciado',
+    categoria: 'Agrupar por categoria',
+    validade: 'Validade mais próxima',
+    alfabetica: 'Ordem alfabética do produto',
+    mercado: 'Agrupar por mercado',
+  }
+  const artTypeLabel = () => ART_TYPES[st.artType] || ART_TYPES.categoria
+  const orderLabel = () => ORDER_OPTIONS[st.orderBy] || ORDER_OPTIONS.cascata
+  // Critério de ORGANIZAÇÃO dos cards na arte (não muda quem entra na
+  // seleção automática; na seleção manual maior que o total, decide
+  // quem fica na frente). Empate mantém a ordem anterior.
+  const orderedItems = (items) => {
+    const rows = (items || []).map((r, i) => ({ r, i }))
+    const by = {
+      'menor-preco': (a, b) => a.r.o.price - b.r.o.price,
+      'maior-desconto': (a, b) => (b.r.disc || 0) - (a.r.disc || 0) || a.r.o.price - b.r.o.price,
+      categoria: (a, b) => String(a.r.category).localeCompare(String(b.r.category), 'pt-BR') ||
+        String(a.r.subcategory || '').localeCompare(String(b.r.subcategory || ''), 'pt-BR') ||
+        String(a.r.o.product).localeCompare(String(b.r.o.product), 'pt-BR'),
+      validade: (a, b) => String(a.r.valid || '9999-12-31').localeCompare(String(b.r.valid || '9999-12-31')) ||
+        a.r.o.price - b.r.o.price,
+      alfabetica: (a, b) => String(a.r.o.product).localeCompare(String(b.r.o.product), 'pt-BR'),
+      mercado: (a, b) => marketName(a.r.o.marketId).localeCompare(marketName(b.r.o.marketId), 'pt-BR') ||
+        String(a.r.category).localeCompare(String(b.r.category), 'pt-BR') ||
+        String(a.r.o.product).localeCompare(String(b.r.o.product), 'pt-BR'),
+    }[st.orderBy]
+    if (!by) return items || []
+    return rows.sort((a, b) => by(a, b) || a.i - b.i).map((x) => x.r)
+  }
+  // Campo aberto de ajustes (25/12): o Jackson escreve livre; o
+  // especialista local estrutura em instruções claras por área, com
+  // travas de identidade/dados. Linha que pede mudar preço, validade,
+  // mercado, condição, logo, mascote, paleta ou rodapé, ou inventar
+  // desconto, sai do prompt e fica listada como excluída, nunca entra
+  // em silêncio brigando com as regras travadas do panfleto.
+  const ADJUSTMENT_CONFLICT = /(mudar|trocar|alterar|remover|tirar|esconder|apagar|sem)\b[^.]*\b(preço|preco|validade|mercado|condição|condicao|logo|mascote|paleta|rodapé|rodape)|inventar|criar desconto|preço antigo|preco antigo/i
+  const adjustmentArea = (line) => {
+    const t = line.toLowerCase()
+    if (/destaque|destacar|enfatiz|atenção|atencao|badge|selo|etiqueta/.test(t)) return 'Destaque'
+    if (/texto|título|titulo|subtítulo|subtitulo|fonte|letra|negrito|caixa alta|legível|legivel/.test(t)) return 'Texto'
+    if (/cor|fundo|brilho|confete|ícone|icone|imagem|foto|ilustra|visual/.test(t)) return 'Design'
+    if (/layout|grade|coluna|linha|espaço|espaco|margem|centraliz|alinh|tamanho|maior|menor|respiro/.test(t)) return 'Layout'
+    return 'Detalhes'
+  }
+  function optimizeAdjustments(raw) {
+    const lines = String(raw || '').split(/\n|;/).map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean)
+    const excluded = lines.filter((l) => ADJUSTMENT_CONFLICT.test(l))
+    const kept = lines.filter((l) => !ADJUSTMENT_CONFLICT.test(l))
+    const groups = {}
+    for (const line of kept) {
+      const area = adjustmentArea(line)
+      const clean = line.charAt(0).toUpperCase() + line.slice(1)
+      ;(groups[area] = groups[area] || []).push(clean.endsWith('.') ? clean : clean + '.')
+    }
+    const order = ['Layout', 'Design', 'Texto', 'Destaque', 'Detalhes']
+    const text = order.filter((a) => groups[a]?.length)
+      .map((a) => `- ${a}: ${groups[a].join(' ')}`).join('\n')
+    return { text, excluded, count: kept.length }
+  }
+  const effectiveAdjustments = () => {
+    const raw = st.customAdjustments.trim()
+    if (!raw) return { text: '', excluded: [], count: 0, optimized: true }
+    if (st.adjustmentsOptimizedFor === raw && st.optimizedAdjustments) {
+      return { text: st.optimizedAdjustments, excluded: st.adjustmentsExcluded || [],
+        count: st.optimizedAdjustments.split('\n').filter(Boolean).length, optimized: true }
+    }
+    return { ...optimizeAdjustments(raw), optimized: false }
+  }
+  // Conferência do especialista antes de gerar (25/12): quantidade,
+  // tipo, organização, densidade, condição, quantidade não informada,
+  // validade, ajustes e rodapé dinâmico, com aviso acionável. Não
+  // bloqueia além das travas que já existem (auditoria/quarentena).
+  function specialistReview(items) {
+    const out = []
+    const n = items.length
+    const markets = [...new Set(items.map((r) => r.o.marketId))]
+    const conditioned = items.filter((r) => r.condition).length
+    const unknownQty = items.filter((r) => qtyUnknown(r)).length
+    const expiringToday = items.filter((r) => r.valid && r.valid === baseDate()).length
+    const noValidity = items.filter((r) => !r.valid).length
+    const repeated = repeatedProducts(items).length
+    const adj = effectiveAdjustments()
+    out.push({ level: n ? 'ok' : 'block',
+      text: n ? `${n} produto${n === 1 ? '' : 's'} na arte · tipo: ${artTypeLabel()} · organização: ${orderLabel()}.`
+        : 'Nenhum produto selecionado: marque ofertas ou troque categoria/critério antes de gerar.' })
+    if (st.format === 'unico' && n > 10) out.push({ level: 'warn',
+      text: `Post único com ${n} cards fica denso em 4:5; para legibilidade de panfleto, considere carrossel em ${Math.ceil(n / 7)} páginas ou reduza o total. Se for panfleto impresso/grupo, mantenha e peça texto grande nos ajustes.` })
+    if (st.format === 'carrossel' && n) {
+      const perSlide = Math.max(...carouselPlan(n).map((p) => p.end - p.start))
+      out.push({ level: perSlide > 7 ? 'warn' : 'ok',
+        text: `Carrossel com até ${perSlide} cards por slide${perSlide > 7 ? ': acima de 7 a leitura cai, aumente as páginas' : ', dentro do padrão legível'}.` })
+    }
+    if (st.artType === 'panfleto-mercado') out.push({ level: markets.length === 1 ? 'ok' : 'warn',
+      text: markets.length === 1
+        ? `Panfleto coerente: todas as ofertas são de ${marketName(markets[0])}.`
+        : `Tipo panfleto de um mercado, mas a seleção tem ${markets.length} mercados: filtre por mercado ou troque o tipo.` })
+    if (conditioned) out.push({ level: 'ok',
+      text: `${conditioned} oferta${conditioned === 1 ? '' : 's'} com condição (grupo/clube/pack): a condição exata vai ao lado do preço no prompt, na legenda e no card, sem virar preço geral.` })
+    if (unknownQty) out.push({ level: 'warn',
+      text: `${unknownQty} item${unknownQty === 1 ? '' : 'ns'} sem quantidade informada na origem: o prompt declara a ausência e não exibe 1un nem preço por unidade.` })
+    if (expiringToday) out.push({ level: 'warn',
+      text: `${expiringToday} oferta${expiringToday === 1 ? '' : 's'} vence${expiringToday === 1 ? '' : 'm'} hoje (${fmtDate(baseDate())}): gere e poste hoje, com a validade colada no mercado em cada card.` })
+    if (noValidity) out.push({ level: 'warn',
+      text: `${noValidity} item${noValidity === 1 ? '' : 'ns'} sem validade no folheto: o card escreve isso exatamente, sem inventar data.` })
+    if (repeated) out.push({ level: 'warn',
+      text: 'Produto repetido na seleção manual: confira se é de propósito antes de gerar.' })
+    if ((st.customTitle.trim() || '').length > 60) out.push({ level: 'warn',
+      text: 'Título longo para a fonte 3D do cabeçalho: encurte para não espremer os cards.' })
+    if (st.customAdjustments.trim()) {
+      out.push({ level: adj.optimized ? 'ok' : 'warn',
+        text: adj.optimized
+          ? 'Ajustes do campo aberto otimizados e incluídos no prompt final, dentro das travas de dados e identidade.'
+          : 'Ajustes escritos no campo aberto: o prompt já sai otimizado; toque em Otimizar ajustes para ver a versão estruturada aqui.' })
+      if (adj.excluded.length) out.push({ level: 'warn',
+        text: `${adj.excluded.length} linha${adj.excluded.length === 1 ? '' : 's'} de ajuste em conflito com dados/identidade ficou fora do prompt: ${adj.excluded.join(' · ')}` })
+    } else {
+      out.push({ level: 'ok', text: 'Campo aberto de ajustes vazio: vale o padrão de panfleto do PriceLens.AI.' })
+    }
+    out.push({ level: 'ok',
+      text: `Rodapé dinâmico no padrão: ${st.format === 'carrossel' ? 'curto nas páginas intermediárias e completo no último slide' : 'completo no post único'} (beta, @pricelens.ai, tinyurl, histórico desde jan/2026 e divulgação de IA quando completo).` })
+    return out
+  }
   function enrichRows(rows) {
     const base = baseDate()
     const groupByOffer = new Map()
@@ -1172,7 +1314,7 @@ export function createInstagramStudio(ctx) {
     const byId = new Map(ctx.getOffers().map((o) => [o.id, o]))
     return st.selectedIds.map((id) => byId.get(id)).filter((o) => o && isLocked(o))
   }
-  const ART_COUNTS = [3, 5, 10] // atalhos; a quantidade é livre de 1 a 10
+  const ART_COUNTS = [3, 5, 10, 14] // atalhos; a quantidade é livre
   const clampArtCount = (n) => { const v = Number(n); return Math.min(10, Math.max(1, Number.isFinite(v) ? Math.round(v) : 10)) }
   // Pacote do carrossel: capa inicial e CTA final opcionais entram na
   // numeração X/N; sem eles, o comportamento é o de antes.
@@ -1187,7 +1329,7 @@ export function createInstagramStudio(ctx) {
   const slideBaseName = (index, kind, mascot, theme = '') =>
     `${String(index + 1).padStart(2, '0')}-${kind}${theme ? `-${slugify(theme)}` : ''}-${validMascot(mascot)}`
   const artItems = (items) => items.slice(0, st.totalOffers)
-  const postItems = (items) => st.format === 'carrossel' ? items : artItems(items)
+  const postItems = (items) => st.format === 'carrossel' ? orderedItems(items) : artItems(orderedItems(items))
   // Comparativo equivalente: mesmo produto+quantidade (grupo já validado)
   // em outro mercado vigente e sem condição/alerta. Sem match, oculta.
   const rivalBest = (r) => (r.rivals && r.rivals.length ? r.rivals[0] : null)
@@ -1371,6 +1513,7 @@ export function createInstagramStudio(ctx) {
     const reserved = carousel && !st.coverSlide && items.length > drawn.length
       ? ` Items ${drawn.length + 1}-${items.length} are RESERVED for the following slides, do NOT draw them on this cover; the headline count refers to the whole post, so keep the swipe hint visible.` : ''
     const subtitle = effectiveSubtitle(items, st.customSubtitle.trim() || subtitleOptions(items)[0] || '')
+    const adj = effectiveAdjustments()
     // Rodapé conforme o slide: capa/intermediária curto; post único e
     // último slide completo (beta + tinyurl + histórico + IA).
     const fullFooter = !carousel || (plan.length === 1 && !st.coverSlide && !st.ctaSlide)
@@ -1381,7 +1524,7 @@ export function createInstagramStudio(ctx) {
       (fullFooter
         ? `full footer on the dark band, verbatim Portuguese lines: 'Sistema em fase BETA • Apoie o projeto no link da bio e ajude a manter no ar', '@pricelens.ai • tinyurl.com/pricelens-ai', '${HISTORY_NOTE}', 'Conteúdo assistido por IA: imagens ilustrativas.', `
         : `short footer on the dark band with exactly this Portuguese line, always present and readable: '${FOOTER_SHORT}', `) +
-      `${st.customRef?.dataUrl ? 'diagramming inspired by the attached new layout reference, keeping PriceLens.AI logo, mascot and graphite/gold/orange palette, ' : ''}high legibility, no watermark clutter. All artwork text in Portuguese verbatim.${reserved} Exact offers to draw (never invent prices): ${offers || 'none selected'} --ar 4:5`
+      `${st.customRef?.dataUrl ? 'diagramming inspired by the attached new layout reference, keeping PriceLens.AI logo, mascot and graphite/gold/orange palette, ' : ''}art type '${artTypeLabel()}', card order criterion '${orderLabel()}' (keep the exact item order listed), high legibility, no watermark clutter. All artwork text in Portuguese verbatim.${adj.text ? ` Owner custom adjustments, optimized and mandatory ONLY within the locked data/identity guardrails (never change prices, quantities, validity, condition, market, logo, mascot, palette, card count/order or footer; if an adjustment conflicts, the locked rule wins): ${adj.text.replace(/\n/g, ' ')}` : ''}${reserved} Exact offers to draw (never invent prices): ${offers || 'none selected'} --ar 4:5`
   }
   const suggestPreviewTitle = (items) => titleOptions(items)[0] || `${st.themeSel.toUpperCase()}: ${items.length} OFERTAS`
 
@@ -1663,7 +1806,14 @@ export function createInstagramStudio(ctx) {
       `- Headline (same golden 3D artistic font${isCover || role === 'single' || role === 'draft' ? ' and size as the current artwork' : ', smaller compact header'}), verbatim in Portuguese: "${title}"`,
       `- Subtitle band, verbatim in Portuguese: "${subtitle} • atualizado em ${stamp}"`,
       ...(isCover && slide.total > 1 ? [`- Headline count rule: the headline refers to the ${n} offers of the WHOLE post; this cover draws only items ${slide.start + 1}-${slide.end}. Keep the "deslize →" hint clearly visible so nobody reads the cover as if all ${n} were on it.`] : []),
-      `- Thematic category of this edition: ${st.themeSel}. Mode: ${role === 'single' ? `SINGLE POST, ${st.layout === 'pilha' ? 'STACK (1 column)' : 'GRID (2 columns)'}` : `CAROUSEL slide ${slide.index + 1}/${slide.total} (${role})`}. Locked PriceLens.AI logo and locked graphite/black, gold and orange/amber palette — do not change. The item order below is final, do not reorder.`,
+      `- Thematic category of this edition: ${st.themeSel}. Art type: ${artTypeLabel()}. Card organization criterion: ${orderLabel()}. Mode: ${role === 'single' ? `SINGLE POST, ${st.layout === 'pilha' ? 'STACK (1 column)' : 'GRID (2 columns)'}` : `CAROUSEL slide ${slide.index + 1}/${slide.total} (${role})`}. Locked PriceLens.AI logo and locked graphite/black, gold and orange/amber palette — do not change. The item order below is final, do not reorder.`,
+      ...(effectiveAdjustments().text ? [
+        '',
+        'OWNER CUSTOM ADJUSTMENTS (optimized by the prompt specialist, mandatory within guardrails):',
+        effectiveAdjustments().text,
+        '- Guardrails: these adjustments refine layout, design, text emphasis and details ONLY. They never override prices, quantities, validity, mandatory condition, market names, card count, item order, logo, mascot identity, graphite/gold/orange palette or the dynamic footer standard. If any adjustment conflicts with a locked rule above, the locked rule wins and the conflicting part is ignored.',
+        '- Keep the standard PriceLens.AI flyer anatomy: header with logo/headline/subtitle/mascot, identical dark cards with golden frames, generic product image with IA badge, market+validity glued above the large price, condition next to the price when stated, comparison line only when indicated, footer band. Adjustments must improve legibility and hierarchy, never squeeze text or overlap elements.',
+      ] : []),
       showBanner
         ? `- Orange badge/band at the top, in the same place as the current artwork, verbatim in Portuguese: "Novas ofertas incluídas nas últimas 72h!" (recent offers came in from: ${recentMarkets.join(', ')}; do NOT claim new markets, only new offers).`
         : '- No new-markets badge on this slide: draw no badge at the top.',
@@ -1706,6 +1856,7 @@ export function createInstagramStudio(ctx) {
         ? '[ ] Full footer complete and verbatim, with @pricelens.ai and tinyurl.com/pricelens-ai readable and the history note present.'
         : `[ ] Short footer present and verbatim, exactly "${FOOTER_SHORT}", readable on the dark band.`,
       '[ ] Every artwork text is in Portuguese verbatim; no English instruction text leaked into the artwork.',
+      ...(effectiveAdjustments().text ? ['[ ] Owner custom adjustments applied exactly as optimized, without changing any price, quantity, validity, condition, market, logo, mascot, palette, card count/order or footer.'] : []),
       '',
       'Context: PriceLens.AI is a system in development (BETA) that compares market prices in Sao Gotardo/MG with a focus on real savings for the consumer; the site keeps the full price history of every product from flyers collected since January 2026, with daily scans continuing. We thank everyone who uses and shares it. Do not add any other text, price, product or market beyond those listed above.',
       '',
@@ -1890,7 +2041,12 @@ export function createInstagramStudio(ctx) {
               `<button type="button" class="chip ${selectionCriterion() === k ? 'on' : ''}" data-studio-criterion="${k}">${esc(SELECTION_CRITERIA[k].label)}</button>`).join('')}</div>
             <p class="small muted" style="margin:4px 0 0">${esc(criterionDeclaration(items))}. A cascata preenche na ordem a partir do primário escolhido e cada card rotula o motivo de estar ali; comparativo só acima do piso de R$ 0,50 e 2% contra o 2º menor preço e a soma é só dos itens com comparativo.</p></div>
 </section>
-      <section class="card studio-step"><div class="step-head"><span class="step-num">2</span><div><h3>Formato, páginas e quantidade</h3><p class="small muted">Post único é uma imagem. Carrossel distribui o total de ofertas entre as páginas; capa e CTA são slides extras, contados à parte.</p></div></div>
+      <section class="card studio-step"><div class="step-head"><span class="step-num">2</span><div><h3>Tipo, formato, quantidade e organização</h3><p class="small muted">Escolha o tipo de arte, quantos produtos entram e como os cards se organizam. Post único é uma imagem; carrossel distribui o total entre as páginas, com capa e CTA contados à parte.</p></div></div>
+                      <label>Tipo de arte</label>
+              <div>
+                ${Object.entries(ART_TYPES).map(([k, label]) => `<button type="button" class="chip ${st.artType === k ? 'on' : ''}" data-studio-art-type="${k}">${esc(label)}</button>`).join('')}
+              </div>
+              <p class="small muted" style="margin:4px 0 0">O tipo ajusta formato, layout e organização de uma vez; depois você pode mudar cada controle. Panfleto de um mercado/grupo combina com filtrar a lista por mercado no passo 3 e marcar as ofertas dele.</p>
                       <label>Formato</label>
               <div>
                 <button class="chip ${st.format === 'unico' ? 'on' : ''}" data-studio-format="unico">Post único</button>
@@ -1910,6 +2066,11 @@ export function createInstagramStudio(ctx) {
                 <button type="button" class="chip" data-studio-pages-step="1" ${st.offerPages >= 10 ? 'disabled' : ''} aria-label="Aumentar páginas">+</button>
               </div>
               ${packageOptions()}` : ''}
+              <div class="studio-field"><label>Critério de organização dos cards</label>
+                <select id="studio-order-by">
+                  ${Object.entries(ORDER_OPTIONS).map(([k, label]) => `<option value="${k}" ${st.orderBy === k ? 'selected' : ''}>${esc(label)}</option>`).join('')}
+                </select>
+                <p class="small muted" style="margin:4px 0 0">Vale para prévia, prompt, legenda e pacote, na ordem final dos cards. O critério de seleção da cascata continua no passo 1.</p></div>
               <p class="small muted" style="margin:4px 0 0">${st.format === 'carrossel'
                 ? `Distribuição: <b>${items.length} ofertas em ${carouselPlan(items.length).length} páginas de ofertas (${carouselPlan(items.length).map((p) => p.end - p.start).join('/')})</b>${packageExtras() ? `, mais ${packageExtras()} slide${packageExtras() > 1 ? 's' : ''} de capa/CTA, total ${carouselPlan(items.length).length + packageExtras()} slides na numeração` : ''}.`
                 : `A arte mostra ${items.length} de ${st.totalOffers} ofertas pedidas${leftOut ? `; ${leftOut} marcada${leftOut > 1 ? 's ficam' : ' fica'} de fora` : ''}.`}</p>
@@ -2034,10 +2195,26 @@ export function createInstagramStudio(ctx) {
           <div class="studio-field"><label>Rodapé / CTA</label>
             <div class="row"><textarea id="studio-footer" class="auto-grow" rows="1"
               placeholder="@pricelens.ai • tinyurl.com/pricelens-ai">${esc(st.footerText)}</textarea>${suggestBtn('footer')}</div></div>
+          <div class="studio-field"><label>Ajustes e detalhes do prompt final (campo aberto)</label>
+            <textarea id="studio-custom-adjustments" rows="4" maxlength="2000"
+              placeholder="Ex.: destacar o preço do grupo com selo maior; mais respiro entre os cards; mascote um pouco maior; fundo com brilho dourado mais forte nas bordas; título em caixa alta">${esc(st.customAdjustments)}</textarea>
+            <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">
+              <button type="button" class="btn ghost narrow" id="studio-optimize-adjustments">✨ Otimizar ajustes</button>
+              ${st.customAdjustments.trim() ? '<button type="button" class="btn ghost narrow" id="studio-clear-adjustments">Limpar ajustes</button>' : ''}
+              <span class="small muted">Escreva livre, um ajuste por linha. O especialista estrutura por layout/design/texto/destaque e inclui no prompt final, sem mudar preço, validade, condição, mercado, logo, mascote, paleta ou rodapé.</span>
+            </div>
+            ${effectiveAdjustments().text ? `<label style="margin-top:10px">Versão otimizada que entra no prompt</label>
+              <textarea id="studio-optimized-adjustments" rows="${Math.min(8, effectiveAdjustments().text.split('\n').length + 1)}" readonly>${esc(effectiveAdjustments().text)}</textarea>
+              ${effectiveAdjustments().optimized ? '' : '<p class="small muted" style="margin:4px 0 0">Prévia otimizada automática; toque em Otimizar ajustes para fixar esta versão.</p>'}` : ''}
+            ${effectiveAdjustments().excluded.length ? `<p class="small" style="color:var(--yellow);margin:6px 0 0">⚠️ Fora do prompt por conflito com dados/identidade: ${esc(effectiveAdjustments().excluded.join(' · '))}</p>` : ''}
+          </div>
           <p class="small muted">Logo e paleta grafite/dourado/laranja são fixas. Preços, mercados e
-            validades vêm das ofertas vigentes; comparativo só com mesmo produto + quantidade em outro mercado.</p>
+            validades vêm das ofertas vigentes; comparativo só com mesmo produto + quantidade em outro mercado. O rodapé segue o padrão dinâmico por formato/slide.</p>
       </section>
-      <section class="card studio-step"><div class="step-head"><span class="step-num">5</span><div><h3>Gerar pacote</h3><p class="small muted">Copie o prompt para o Gemini ou baixe o pacote. No carrossel, gere um slide por vez, na ordem dos arquivos.</p></div></div>
+      <section class="card studio-step"><div class="step-head"><span class="step-num">5</span><div><h3>Conferência e gerar pacote</h3><p class="small muted">Antes de gerar, o especialista confere quantidade, tipo, organização, densidade, condição, validade, ajustes e rodapé. Depois copie o prompt para o Gemini ou baixe o pacote; no carrossel, gere um slide por vez, na ordem dos arquivos.</p></div></div>
+                  <div class="notice" style="margin:0 0 12px"><b>🔎 Conferência do especialista antes de gerar</b>
+                    ${specialistReview(items).map((r) => `<span style="display:block;margin-top:4px">${r.level === 'block' ? '⛔' : r.level === 'warn' ? '⚠️' : '✅'} ${esc(r.text)}</span>`).join('')}
+                  </div>
                   <label>Prompt para o Gemini (instruções em inglês, textos da arte em português; anexos: ${st.customRef ? 'layout personalizado' : 'layout aprovado'} + folha do mascote${st.format === 'carrossel' ? '; carrossel vem em blocos, cole um bloco por slide' : ''})</label>
           <textarea id="studio-gemini-prompt" rows="14">${esc(st.geminiPrompt)}</textarea>
           <div class="community-actions" style="margin-top:10px">
@@ -2211,10 +2388,16 @@ export function createInstagramStudio(ctx) {
     const keep = { themeSel: st.themeSel, mascot: st.mascot,
       selectedIds: st.selectedIds, customTitle: st.customTitle,
       customSubtitle: st.customSubtitle, footerText: st.footerText,
-      format: st.format }
+      format: st.format, artType: st.artType, orderBy: st.orderBy,
+      customAdjustments: st.customAdjustments,
+      optimizedAdjustments: st.optimizedAdjustments,
+      adjustmentsOptimizedFor: st.adjustmentsOptimizedFor,
+      adjustmentsExcluded: st.adjustmentsExcluded }
     try {
       st.themeSel = normalizeCategoryTheme(item.theme); st.mascot = item.mascot
       st.selectedIds = null; st.onlyNew = false
+      st.artType = 'categoria'; st.orderBy = 'cascata'; st.customAdjustments = ''
+      st.optimizedAdjustments = ''; st.adjustmentsOptimizedFor = ''; st.adjustmentsExcluded = []
       st.format = slideTotal + packageExtras() > 1 ? 'carrossel' : 'unico'
       st.titleVariant = (st.titleVariant || 0) + 1 + st.queueGenCount
       studioCache = { key: '', items: [], insights: [] }
@@ -2757,7 +2940,10 @@ export function createInstagramStudio(ctx) {
       title: st.customTitle.trim() || suggestPreviewTitle(items),
       subtitle: effectiveSubtitle(items, st.customSubtitle.trim() || subtitleOptions(items)[0] || ''),
       footer: st.footerText.trim(),
-      theme: st.themeSel, criteria: [selectionCriterion()], mascot: st.mascot,
+      theme: st.themeSel, criteria: [selectionCriterion(), `tipo=${st.artType}`,
+        `ordem=${st.orderBy}`,
+        ...(st.customAdjustments.trim() ? [`ajustes=${encodeURIComponent(st.customAdjustments.trim())}`] : [])],
+      mascot: st.mascot,
       layout: st.layout, format: st.format,
       art_date: baseDate(), art_time: artTime(),
       prompt: st.geminiPrompt, caption: st.caption,
@@ -2778,7 +2964,8 @@ export function createInstagramStudio(ctx) {
       subtitle: effectiveSubtitle(items, st.customSubtitle.trim() || subtitleOptions(items)[0] || ''),
       footer: st.footerText.trim(),
       theme: st.themeSel,
-      criteria: [selectionCriterion()],
+      criteria: [selectionCriterion(), `tipo=${st.artType}`, `ordem=${st.orderBy}`,
+        ...(st.customAdjustments.trim() ? [`ajustes=${encodeURIComponent(st.customAdjustments.trim())}`] : [])],
       mascot: st.mascot,
       layout: st.layout,
       format: st.format,
@@ -2805,6 +2992,14 @@ export function createInstagramStudio(ctx) {
     if (SELECTION_CRITERION_KEYS.includes(st.criteria[0])) {
       st.selectionCriterion = st.criteria[0]
     }
+    const metaOf = (prefix) => {
+      const hit = st.criteria.find((c) => String(c).startsWith(prefix))
+      return hit ? String(hit).slice(prefix.length) : ''
+    }
+    if (ART_TYPES[metaOf('tipo=')]) st.artType = metaOf('tipo=')
+    if (ORDER_OPTIONS[metaOf('ordem=')]) st.orderBy = metaOf('ordem=')
+    try { st.customAdjustments = decodeURIComponent(metaOf('ajustes=')) } catch { st.customAdjustments = '' }
+    st.optimizedAdjustments = ''; st.adjustmentsOptimizedFor = ''; st.adjustmentsExcluded = []
     st.mascot = ['lupi', 'faro', 'olivia'].includes(d.mascot) ? d.mascot : 'lupi'
     st.layout = d.layout || 'grade'
     st.format = d.format || 'unico'
@@ -3083,6 +3278,48 @@ export function createInstagramStudio(ctx) {
     document.querySelectorAll('[data-studio-format]').forEach((b) => {
       b.onclick = () => { st.format = b.dataset.studioFormat; refresh() }
     })
+    document.querySelectorAll('[data-studio-art-type]').forEach((b) => {
+      b.onclick = () => {
+        st.artType = b.dataset.studioArtType
+        if (st.artType === 'panfleto-mercado') {
+          st.format = 'unico'; st.layout = 'grade'; st.orderBy = 'categoria'
+          st.listCat = ''; st.coverSlide = false; st.ctaSlide = false
+          if (st.totalOffers < 14) st.totalOffers = 14
+        } else if (st.artType === 'top-ofertas') {
+          st.format = 'unico'; st.layout = 'grade'; st.orderBy = 'cascata'
+        } else if (st.artType === 'carrossel-categoria') {
+          st.format = 'carrossel'; st.layout = 'grade'; st.orderBy = 'cascata'
+          st.coverSlide = true; st.ctaSlide = true
+          if (st.offerPages < 2) st.offerPages = 3
+        } else if (st.artType === 'lista-rapida') {
+          st.format = 'unico'; st.layout = 'pilha'; st.orderBy = 'menor-preco'
+        } else {
+          st.format = 'unico'; st.layout = 'grade'; st.orderBy = 'cascata'; st.listCat = st.themeSel
+        }
+        refresh()
+      }
+    })
+    const orderByEl = document.querySelector('#studio-order-by')
+    if (orderByEl) orderByEl.onchange = () => { st.orderBy = orderByEl.value; refresh() }
+    const optimizeBtn = document.querySelector('#studio-optimize-adjustments')
+    if (optimizeBtn) optimizeBtn.onclick = () => {
+      const raw = st.customAdjustments.trim()
+      if (!raw) { toast('Escreva um ajuste no campo aberto primeiro ✍️'); return }
+      const opt = optimizeAdjustments(raw)
+      st.optimizedAdjustments = opt.text
+      st.adjustmentsOptimizedFor = raw
+      st.adjustmentsExcluded = opt.excluded
+      refresh()
+      toast(opt.excluded.length
+        ? 'Ajustes otimizados; linha em conflito ficou fora do prompt ⚠️'
+        : 'Ajustes otimizados e incluídos no prompt final ✨')
+    }
+    const clearAdjBtn = document.querySelector('#studio-clear-adjustments')
+    if (clearAdjBtn) clearAdjBtn.onclick = () => {
+      st.customAdjustments = ''; st.optimizedAdjustments = ''
+      st.adjustmentsOptimizedFor = ''; st.adjustmentsExcluded = []
+      refresh()
+    }
     document.querySelectorAll('[data-studio-art-count]').forEach((b) => {
       b.onclick = () => { st.artCount = clampArtCount(b.dataset.studioArtCount); refresh() }
     })
@@ -3207,6 +3444,7 @@ export function createInstagramStudio(ctx) {
         }, 250)
       }
     }
+    bindText('#studio-custom-adjustments', 'customAdjustments')
     bindText('#studio-custom-title', 'customTitle')
     bindText('#studio-custom-subtitle', 'customSubtitle')
     bindText('#studio-footer', 'footerText')
@@ -3333,5 +3571,7 @@ export function createInstagramStudio(ctx) {
       candidates, selectedItems, lockedManualOffers, repeatedProducts,
       criterionDeclaration, effectiveSubtitle, comparisonSummary,
       eligibleForCriterion, sortByCriterion, poolRows, categoryCounts,
-      listRows, titleOptions, subtitleOptions, footerOptions, viewHTML } }
+      listRows, titleOptions, subtitleOptions, footerOptions, viewHTML,
+      optimizeAdjustments, effectiveAdjustments, specialistReview, orderedItems,
+      ART_TYPES, ORDER_OPTIONS } }
 }

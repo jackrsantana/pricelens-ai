@@ -2,6 +2,27 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Estúdio: ajustes abertos + especialista + tipo/organização
+  (25/12, conta [pessoal], pedido de Jackson):** campo aberto de
+  ajustes/detalhes no passo 4 com otimização local estruturada
+  (layout/design/texto/destaque/detalhes) incluída no prompt
+  detalhado e curto dentro das travas de dados/identidade; linha
+  em conflito (mudar preço/validade/mercado/condição/logo/
+  mascote/paleta/rodapé ou inventar desconto) sai do prompt e é
+  avisada. Passo 2: tipo de arte preset (categoria, panfleto de
+  um mercado/grupo, top comparativo, carrossel por categoria,
+  lista rápida), atalho de 14 produtos e critério de organização
+  dos cards (cascata/manual, menor preço, maior desconto,
+  categoria, validade, alfabética, mercado) aplicado em prévia,
+  prompt, legenda e pacote. Passo 5: conferência do especialista
+  antes de gerar (quantidade, tipo, organização, densidade,
+  condição, quantidade não informada, validade, ajustes, rodapé
+  dinâmico). Tipo/ordem/ajustes persistem no rascunho via
+  criteria jsonb, sem migração; fila não herda ajustes do editor.
+  Harness local verde (otimização com conflito, ordem, revisão,
+  prompt detalhado/curto). Arquivos: src/instagram-studio.js,
+  src/changelog.js, STATUS.md. Próximo: Jackson usar o tipo
+  Panfleto de um mercado/grupo com as 14 do Giromax.
 - **Ofertas do grupo do Giromax + prompt condicionado (25/12, conta
   [pessoal], a pedido de Jackson):** classificação sem quarentena
   para pitaya/pitaia (Hortifruti), Palmolive (Higiene e Beleza),
