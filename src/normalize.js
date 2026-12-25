@@ -95,6 +95,28 @@ function cleanCanonicalWords(words, brand = '') {
   if (has('creme', 'leite')) w = w.filter((x) => !['caixa', 'caixinha', 'uht', 'lata'].includes(x))
   if (has('bombom', 'sortido')) w = w.filter((x) => x !== 'caixa')
   if (has('maionese')) w = w.filter((x) => x !== 'tradicional')
+  // Azeitona (brecha 25/12): com/sem caroço e cor são variante de
+  // verdade — nunca agrupar com caroço com sem caroço. Plural e
+  // embalagem (pouch/sachê) são ruído; fatiada/recheada mantêm.
+  if (w.includes('azeitona') || w.includes('azeitonas')) {
+    w = w.map((x) => x === 'azeitonas' ? 'azeitona' : x === 'verdes' ? 'verde'
+      : x === 'pretas' ? 'preta' : x)
+      .filter((x) => !['pouch', 'sache'].includes(x))
+  }
+  // Linguiça: tipo é variante (toscana ≠ calabresa ≠ suína ≠
+  // caseira/artesanal); "para/de churrasco" é uso, não tipo, e
+  // "premiada" no nome é marca/linha. Só uso/genérica cai em
+  // "linguica" e ganha alerta de tipo não especificado abaixo.
+  if (w.includes('linguica')) {
+    w = w.filter((x) => !['para', 'churrasco', 'premiada'].includes(x))
+  }
+  // Carvão de mercado: "carvão", "carvão vegetal" e "carvão para
+  // churrasco" são o mesmo produto. Ativado/briquete/em pó têm
+  // palavra extra e continuam grupos próprios.
+  if (w.includes('carvao')) {
+    const extra = w.filter((x) => !['carvao', 'vegetal', 'para', 'churrasco'].includes(x))
+    if (!extra.length) w = ['carvao', 'churrasco']
+  }
   // Whisky: variante pode vir no produto ("Red Label") ou na marca
   // ("Johnnie Walker Red"); canonicaliza para whisky + cor da variante.
   if (w.includes('whisky')) {
@@ -122,8 +144,27 @@ export function variantMissingAlert(product, brand = '') {
     return 'variante não especificada no folheto (leite sem integral/desnatado)'
   if (w.length === 1 && w[0] === 'arroz' && !raw.some((x) => ['1','2','3','integral','parboilizado'].includes(x)))
     return 'variante não especificada no folheto (arroz sem tipo)'
+  // Azeitona: cor + com/sem caroço são obrigatórios; fatiada/
+  // recheada já são o tipo. Sem isso não inventa: alerta e só
+  // aparece como nota "Há menor", fora do comparativo principal.
+  if (w.includes('azeitona')) {
+    const cor = ['verde', 'preta'].some((x) => w.includes(x))
+    const caroço = (w.includes('com') || w.includes('sem')) && w.includes('caroco')
+    const tipo = ['fatiada', 'recheada'].some((x) => w.includes(x))
+    if (!cor || (!caroço && !tipo))
+      return 'variante não especificada no folheto (azeitona sem cor e/ou com-sem caroço)'
+  }
+  // Linguiça genérica ou só "para churrasco": tipo não impresso
+  // (toscana/calabresa/suína não se deduz pelo preço/foto).
+  if (w.length === 1 && w[0] === 'linguica')
+    return 'variante não especificada no folheto (linguiça sem tipo: toscana/calabresa/suína)'
   return ''
 }
+// "com/sem" antes de caroço/osso é variante, não ruído: apagar
+// agrupava azeitona com caroço com sem caroço (e com/sem osso).
+const stripStop = (words) => words.filter((w, i) =>
+  !STOP.has(w) || ((w === 'com' || w === 'sem') &&
+    ['caroco', 'osso'].includes(words[i + 1])))
 const wordSet = (o) => new Set(canonicalProduct(o.product, o.brand, o.qty, o.unit).split(' ').filter(Boolean))
 // Menor preço FORA do grupo que invalidaria afirmar "menor/2º menor":
 // mesma quantidade canônica, outro mercado, preço abaixo do rival
@@ -157,6 +198,9 @@ export function lowerOutsideGroup(highlight, offers, rivalPrice = null) {
     const cond = String(o.condition ?? o.condicao ?? '').trim()
     if (cond) badges.push(/clube/i.test(cond) ? '🏷️ clube' : /pack|fardo|caixa com/i.test(cond) ? '🏷️ pack' : '🏷️ condição')
     if (variantMissingAlert(o.product, o.brand) || /variante/i.test(String(o.alert ?? o.alerta ?? ''))) badges.push('? variante')
+    else if (canonicalProduct(o.product, o.brand, o.qty, o.unit) !==
+        canonicalProduct(highlight.product, highlight.brand, highlight.qty, highlight.unit))
+      badges.push('≠ tipo')
     if (hb && brandKey(o.brand) && brandKey(o.brand) !== hb) badges.push('≠ marca')
     out.push({ offer: o, badges, sameBrand, similarity: sim })
   }
@@ -181,7 +225,7 @@ export function canonicalProduct(rawProduct, rawBrand = '', qty = null, unit = '
   let words = product.split(' ').filter(Boolean)
     .filter((w) => !/^\d+(?:[.,]\d+)?(kg|g|gr|ml|l|lt|un)?$/.test(w) && !UNIT_WORDS.has(w))
   if (words.includes('suco')) {
-    return cleanCanonicalWords(words.filter((w) => !STOP.has(w)), brand).join(' ') || 'suco'
+    return cleanCanonicalWords(stripStop(words), brand).join(' ') || 'suco'
   }
   const generic = GENERIC_TYPES.find((t) => words.includes(t))
   if (generic) return generic
@@ -200,7 +244,7 @@ export function canonicalProduct(rawProduct, rawBrand = '', qty = null, unit = '
   }
   // Só a marca de refrigerante ("Pepsi 2 litros"): o tipo é refrigerante.
   if (sodaBrand && !words.some((w) => /[a-z]{3}/.test(w))) return 'refrigerante'
-  words = cleanCanonicalWords(words.filter((w) => !STOP.has(w)), brand)
+  words = cleanCanonicalWords(stripStop(words), brand)
   return words.join(' ') || product
 }
 

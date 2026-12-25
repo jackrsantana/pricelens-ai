@@ -424,7 +424,7 @@ export function createInstagramStudio(ctx) {
   // especificada, grafia) não some — vira nota obrigatória no card.
   const outsideNote = (r) => (r.outside && r.outside.length)
     ? '⚠️ Há menor: ' + r.outside.slice(0, 2).map((x) =>
-        `${marketName(x.offer.marketId)} ${money(x.offer.price)}${x.offer.brand ? ' ' + x.offer.brand : ''}${x.badges.length ? ' ' + x.badges.join(' ') : ''}`).join(' · ')
+        `${x.badges.some((b) => b.includes('tipo') || b.includes('variante')) ? x.offer.product + ' ' : ''}${marketName(x.offer.marketId)} ${money(x.offer.price)}${x.offer.brand ? ' ' + x.offer.brand : ''}${x.badges.length ? ' ' + x.badges.join(' ') : ''}`).join(' · ')
     : ''
   const rivalLine = (r, forArt = false) => ((r.rivals && r.rivals.length) || outsideNote(r))
     ? ((r.rivals && r.rivals.length) ? 'Comparativo (2º menor preço): ' + r.rivals.map((x) => `${marketName(x.marketId)} ${money(x.price)}` +

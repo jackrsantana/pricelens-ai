@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'comparativo-azeitona-linguica-carvao-2026-12-25',
+    audience: 'todos',
+    at: '2026-12-25T14:16:00-03:00',
+    when: '25/12 · 14:16',
+    icon: '🫒',
+    title: 'Comparativo: azeitona, linguiça e carvão com regra própria',
+    desc: 'Fechando as brechas da auditoria: carvão, carvão vegetal e carvão para churrasco agora são o mesmo grupo e disputam preço; azeitona com caroço e sem caroço são produtos diferentes e nunca mais caem no mesmo grupo, e azeitona sem cor/com-sem caroço no folheto ganha alerta de variante não especificada; linguiça mantém o tipo (toscana ≠ suína ≠ calabresa), "para churrasco" é uso e linguiça sem tipo ganha alerta. Menor de tipo diferente aparece como ⚠️ Há menor com badge ≠ tipo e o nome do produto, fora do ranking. Chaves e alertas reprocessados na base e no histórico.',
+  },
+  {
     id: 'comparativo-honesto-pergola-2026-12-25',
     audience: 'todos',
     at: '2026-12-25T16:26:00-03:00',

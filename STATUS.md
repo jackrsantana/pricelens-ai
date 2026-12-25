@@ -2,6 +2,29 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Brechas azeitona/linguiça/carvão (25/12, conta [pricelens],
+  sugestão pedida por Jackson):** sobre main 2c3f600. Regra:
+  carvão/carvão vegetal/carvão para churrasco agrupam
+  (carvao churrasco; ativado/briquete fora); azeitona com/sem
+  caroço distintos (bug: STOP apagava com/sem e agrupava os
+  dois — idem com/sem osso, corrigido), cor+caroço obrigatórios,
+  plural/pouch/sachê ruído, fatiada mantém, sem cor/caroço =
+  alerta variante; linguiça tipo mantém (toscana≠suína≠
+  calabresa), para/de churrasco = uso removido (suína para
+  churrasco agrupa suína), genérica/só uso = alerta tipo não
+  especificado, premiada no nome = marca/linha. lowerOutsideGroup
+  ganhou badge ≠ tipo e nota Há menor nomeia o produto quando
+  tipo/variante difere (site+Estúdio). Extração: prompt com as
+  três regras. Base reprocessada: 28 chaves ofertas + 35
+  histórico, 35 alertas azeitona/linguiça; vigentes 25/12:
+  carvão Dalila 24,99 x Paranaíba 17,99 agora disputam;
+  azeitona genérica/com caroço sem cor alertadas; toscana
+  Sadia 26,99 com nota suína 14,90 ≠ tipo. Arquivos:
+  src/normalize.js, api/extract-flyer.js, src/main.js,
+  src/instagram-studio.js, src/changelog.js, STATUS.md.
+  Próximo: Jackson conferir no aparelho; errata segue decisão
+  dele; vinho/leite/arroz vencidos sem alerta de variante
+  (40) ficam fora do escopo, vigentes estão alertados.
 - **Comparativo honesto / auditoria Pérgola (25/12, conta
   [pricelens], aprovado por Jackson):** reconciliado sobre main
   8da8162 [pessoal]. normalize.js: dicionário ruído/sinônimos

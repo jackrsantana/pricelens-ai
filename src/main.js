@@ -2668,7 +2668,7 @@ function bestCardHTML(g, gi) {
             <button class="chip" data-history="${o.id}">Histórico</button> ${reportButton(o)}</div></td></tr>`).join('')}
       </table>
       ${g.altBrand ? `<p class="small" style="margin:8px 0 0"><span class="badge warn">≠ marca</span> Alternativa de outra marca: ${esc(g.altBrand.brand || 'sem marca')} ${money(g.altBrand.price)} no ${esc(marketName(g.altBrand.marketId))} — fora da economia anunciada.</p>` : ''}
-      ${g.outside && g.outside.length ? `<div class="offer-obs" role="note" style="margin-top:8px"><b>⚠️ Há menor com condição/variante:</b> ${g.outside.slice(0,3).map((x) => `${esc(marketName(x.offer.marketId))} ${money(x.offer.price)}${x.offer.brand ? ' ' + esc(x.offer.brand) : ''} ${x.badges.map(esc).join(' ')}${offerCondition(x.offer) ? ' · ' + esc(offerCondition(x.offer)) : ''}${offerAlert(x.offer) ? ' · ' + esc(offerAlert(x.offer)) : ''}`).join(' · ')}<br><span>Fora do ranking de avulso — confira a condição no folheto.</span></div>` : ''}
+      ${g.outside && g.outside.length ? `<div class="offer-obs" role="note" style="margin-top:8px"><b>⚠️ Há menor com condição/variante/tipo diferente:</b> ${g.outside.slice(0,3).map((x) => `${x.badges.some((b) => b.includes('tipo') || b.includes('variante')) ? esc(x.offer.product) + ' ' : ''}${esc(marketName(x.offer.marketId))} ${money(x.offer.price)}${x.offer.brand ? ' ' + esc(x.offer.brand) : ''} ${x.badges.map(esc).join(' ')}${offerCondition(x.offer) ? ' · ' + esc(offerCondition(x.offer)) : ''}${offerAlert(x.offer) ? ' · ' + esc(offerAlert(x.offer)) : ''}`).join(' · ')}<br><span>Fora do ranking de avulso — confira a condição no folheto.</span></div>` : ''}
     </div>`
 }
 // ---------- Melhores ofertas ----------
