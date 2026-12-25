@@ -137,7 +137,8 @@ const RULES = [
     'whisky', 'gin', 'cachaca', 'tequila', 'kombucha', 'bebida alcoolica', 'bebida mista', 'chopp', 'conhaque']],
   // Hortifruti depois das frases que vazam (batata palha/chips são
   // mercearia/doces, não hortifruti).
-  ['Mercearia', '', ['batata palha', 'farofa']],
+  ['Mercearia', '', ['batata palha', 'farofa', 'uva passa']],
+  ['Doces e Snacks', '', ['biscoito de polvilho', 'biscoito polvilho']],
   ['Doces e Snacks', '', ['batata chips']],
   ['Hortifruti', '', ['banana', 'maca', 'laranja', 'limao', 'tangerina',
     'mexerica', 'ponkan', 'abacaxi', 'mamao', 'melancia', 'melao',
@@ -149,7 +150,8 @@ const RULES = [
     'milho verde', 'alface', 'couve', 'brocolis', 'couve flor',
     'repolho', 'rucula', 'agriao', 'espinafre', 'cheiro verde',
     'salsinha', 'cebolinha', 'coentro', 'hortela', 'gengibre',
-    'cogumelo', 'champignon', 'cereja', 'mamaozinho', 'limao siciliano']],
+    'cogumelo', 'champignon', 'cereja', 'mamaozinho', 'limao siciliano',
+    'pitaya', 'pitaia']],
   ['Arroz Feijão e Básicos', '', ['arroz', 'feijao', 'oleo de soja',
     'oleo', 'acucar', 'adocante', 'sal', 'farinha', 'fuba', 'lentilha',
     'grao de bico', 'canjica', 'quirera', 'tapioca', 'polvilho',
@@ -184,7 +186,7 @@ const RULES = [
     'escova de dente', 'fio dental', 'enxaguante bucal', 'sabonete',
     'desodorante', 'absorvente', 'barbeador', 'aparelho de barbear', 'lamina de barbear',
     'creme de barbear', 'algodao', 'cotonete', 'lenco de papel',
-    'talco', 'antisseptico']],
+    'talco', 'antisseptico', 'palmolive']],
   ['Casa e Utilidades', '', ['papel higienico', 'papel toalha',
     'guardanapo', 'pilha', 'bateria', 'lampada', 'vela', 'fosforo',
     'isqueiro', 'papel aluminio', 'filme pvc', 'copo descartavel',

@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'giromax-grupo-prompt-2026-12-25',
+    audience: 'admin',
+    at: '2026-12-25T12:03:00-03:00',
+    when: '25/12 · 12:03',
+    icon: '🏷️',
+    title: 'Ofertas do grupo no Estúdio: condição exclusiva sem sumir do prompt',
+    desc: 'Para o panfleto das ofertas exclusivas do grupo do Giromax Oportunidades (Mercadão do Sheik), a classificação ganhou pitaya/pitaia no Hortifruti, Palmolive em Higiene e Beleza, biscoito de polvilho em Doces e Snacks e uva-passa em Mercearia, sem quarentena. No Estúdio de Prompts, preço condicionado (grupo/clube/pack) mantém a condição exata ao lado do preço no prompt detalhado, no prompt curto e na legenda, sem a proibição antiga de texto de exclusividade apagar a condição; item com quantidade não informada na origem não exibe mais o 1un interno nem motivo de preço por unidade, e oferta condicionada não ganha linha de motivo da cascata no card.',
+  },
+  {
     id: 'ux-estudio-passos-2026-12-23',
     audience: 'admin',
     at: '2026-12-23T20:05:00-03:00',

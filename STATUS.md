@@ -2,6 +2,22 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Ofertas do grupo do Giromax + prompt condicionado (25/12, conta
+  [pessoal], a pedido de Jackson):** classificação sem quarentena
+  para pitaya/pitaia (Hortifruti), Palmolive (Higiene e Beleza),
+  biscoito de polvilho (Doces e Snacks) e uva-passa (Mercearia).
+  Estúdio: condição de grupo/clube/pack sai verbatim ao lado do
+  preço no prompt detalhado, curto e legenda (a proibição de
+  rótulo de exclusividade não apaga mais a condição obrigatória);
+  quantidade não informada na origem não exibe o 1un interno nem
+  motivo por unidade; oferta condicionada sem linha de motivo da
+  cascata. Cadastro das 14 ofertas do Giromax (só 25/12/2026,
+  preço exclusivo do grupo na condição, sem alerta para não travar
+  a arte) feito na sessão admin, fora do código. Arquivos:
+  src/offer-categories.js, src/instagram-studio.js,
+  src/changelog.js, STATUS.md. Próximo: Jackson selecionar as 14
+  no Estúdio (filtro de mercado Giromax, todas as categorias) e
+  gerar o prompt do panfleto no Gemini.
 - **UX do Estúdio em passos + KPI (23/12, conta [pessoal]):** editor
   reorganizado em 5 passos numerados (tema/categoria; formato,
   páginas e quantidade juntos; seleção e prévia lado a lado em
