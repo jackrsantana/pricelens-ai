@@ -15,6 +15,8 @@ const ABBREV = {
   mant: 'manteiga', pres: 'presunto', muss: 'mussarela', muca: 'mussarela',
   ling: 'linguica', sals: 'salsicha', hamb: 'hamburguer', cong: 'congelado',
   hig: 'higienico', pap: 'papel', sab: 'sabao', xamp: 'shampoo',
+  tt: 'tinto', bco: 'branco', rs: 'rose', panettone: 'panetone',
+  pitaia: 'pitaya', mussarela: 'mussarela',
 }
 
 // Marcas conhecidas: saem do nome do produto e vão para o campo marca.
@@ -48,7 +50,7 @@ const FLAVOR_WORDS = ['cola', 'guarana', 'laranja', 'limao', 'uva', 'morango',
 // Tipos em que o sabor é só variante da mesma bebida/produto.
 const GENERIC_TYPES = ['refrigerante', 'cerveja', 'energetico', 'isotonico']
 
-const STOP = new Set(['de', 'do', 'da', 'dos', 'das', 'com', 'sem', 'e', 'em',
+const STOP = new Set(['de', 'do', 'da', 'dos', 'das', 'com', 'sem', 'e', 'em', 'a',
   'tipo', 'especial', 'premium', 'selecionado', 'oferta', 'promocao', 'novo',
   'nova', 'grande', 'pequeno', 'familia', 'economico', 'super', 'mega'])
 
@@ -77,6 +79,90 @@ export function splitBrand(rawProduct, rawBrand = '') {
   return { product, brand }
 }
 
+
+// Dicionário de ruído/sinônimos (auditoria Pérgola 25/12): palavra que
+// não muda o produto não pode separar o grupo de comparação. Regras são
+// por contexto para não apagar variante de verdade (doce só sai de
+// biscoito champagne; caixa/caixinha/UHT só de creme de leite).
+const SYNONYMS = { panettone: 'panetone', temperado: 'tempero', temperada: 'tempero',
+  garotices: '', passarinha: 'passarinho' }
+function cleanCanonicalWords(words, brand = '') {
+  let w = words.map((x) => SYNONYMS[x] ?? x).filter(Boolean)
+  const has = (...xs) => xs.every((x) => w.includes(x))
+  // Ruído genérico que não distingue produto comparável.
+  w = w.filter((x) => x !== 'tradicional')
+  if (has('biscoito', 'champagne')) w = w.filter((x) => x !== 'doce')
+  if (has('creme', 'leite')) w = w.filter((x) => !['caixa', 'caixinha', 'uht', 'lata'].includes(x))
+  if (has('bombom', 'sortido')) w = w.filter((x) => x !== 'caixa')
+  if (has('maionese')) w = w.filter((x) => x !== 'tradicional')
+  // Whisky: variante pode vir no produto ("Red Label") ou na marca
+  // ("Johnnie Walker Red"); canonicaliza para whisky + cor da variante.
+  if (w.includes('whisky')) {
+    const b = norm(brand)
+    const variant = ['red', 'black', 'gold', 'blue', 'green'].find((v) => w.includes(v) || b.split(' ').includes(v))
+    w = w.filter((x) => x !== 'label')
+    if (variant && !w.includes(variant)) w.push(variant)
+  }
+  return w
+}
+export const brandKey = (brand) => norm(brand).replace(/[^a-z0-9 ]/g, ' ')
+  .replace(/\s+/g, ' ').trim()
+// Variantes obrigatórias: tipo genérico demais não entra limpo na
+// comparação — ganha alerta, sem inventar a variante que o folheto
+// não imprimiu (Pérgola do Dalila: "Vinho" sem tinto/suave).
+export function variantMissingAlert(product, brand = '') {
+  const w = canonicalProduct(product, brand).split(' ').filter(Boolean)
+  const raw = norm(product).split(' ')
+  if (w.includes('vinho') && !w.includes('espumante')) {
+    const cor = ['tinto', 'branco', 'rose'].some((x) => w.includes(x))
+    const gosto = ['seco', 'suave', 'demi', 'brut', 'frisante'].some((x) => w.includes(x))
+    if (!cor || !gosto) return 'variante não especificada no folheto (vinho sem cor e/ou seco-suave)'
+  }
+  if (w.length === 1 && w[0] === 'leite')
+    return 'variante não especificada no folheto (leite sem integral/desnatado)'
+  if (w.length === 1 && w[0] === 'arroz' && !raw.some((x) => ['1','2','3','integral','parboilizado'].includes(x)))
+    return 'variante não especificada no folheto (arroz sem tipo)'
+  return ''
+}
+const wordSet = (o) => new Set(canonicalProduct(o.product, o.brand, o.qty, o.unit).split(' ').filter(Boolean))
+// Menor preço FORA do grupo que invalidaria afirmar "menor/2º menor":
+// mesma quantidade canônica, outro mercado, preço abaixo do rival
+// publicado (ou do destaque, sem rival), e identidade plausível —
+// mesma marca, nome contido no outro ou similaridade de palavras.
+// Limpo ou condicionado/alertado: condição não some mais em silêncio.
+export function lowerOutsideGroup(highlight, offers, rivalPrice = null) {
+  const ceiling = rivalPrice && rivalPrice > highlight.price ? rivalPrice : highlight.price
+  const hq = canonicalQty(highlight.qty, highlight.unit)
+  const hw = wordSet(highlight), hb = brandKey(highlight.brand)
+  const out = []
+  for (const o of offers || []) {
+    if (!o || o.id === highlight.id || o.marketId === highlight.marketId) continue
+    if (!(o.price > 0) || !(o.price < ceiling)) continue
+    const q = canonicalQty(o.qty, o.unit)
+    if (q.qty !== hq.qty || q.unit !== hq.unit) continue
+    if (comparisonKey(o) === comparisonKey(highlight) &&
+        !String(o.condition ?? o.condicao ?? '').trim() &&
+        !String(o.alert ?? o.alerta ?? '').trim() &&
+        (!hb || !brandKey(o.brand) || brandKey(o.brand) === hb)) continue // já é o rival legítimo
+    const ow = wordSet(o)
+    const inter = [...hw].filter((x) => ow.has(x)).length
+    const sim = inter / Math.max(1, Math.min(hw.size, ow.size))
+    const sameBrand = Boolean(hb && brandKey(o.brand) === hb)
+    // Primeira palavra igual evita falso par por palavra solta
+    // (picanha bovina x maçã de peito bovina, peru x lombo temperado).
+    if ([...hw][0] !== [...ow][0]) continue
+    if (!sameBrand && sim < 0.5) continue
+    if (!inter) continue
+    const badges = []
+    const cond = String(o.condition ?? o.condicao ?? '').trim()
+    if (cond) badges.push(/clube/i.test(cond) ? '🏷️ clube' : /pack|fardo|caixa com/i.test(cond) ? '🏷️ pack' : '🏷️ condição')
+    if (variantMissingAlert(o.product, o.brand) || /variante/i.test(String(o.alert ?? o.alerta ?? ''))) badges.push('? variante')
+    if (hb && brandKey(o.brand) && brandKey(o.brand) !== hb) badges.push('≠ marca')
+    out.push({ offer: o, badges, sameBrand, similarity: sim })
+  }
+  return out.sort((a, b) => a.offer.price - b.offer.price)
+}
+
 // Nome canônico do tipo de produto (sem marca, sem sabor de bebida, sem ruído).
 // Fruta/hortifruti com nome de sabor (uva, cereja, manga, abacaxi...) NÃO
 // vira refrigerante só pelo sabor (correção 21/12: ABC Hortifruti teve
@@ -95,7 +181,7 @@ export function canonicalProduct(rawProduct, rawBrand = '', qty = null, unit = '
   let words = product.split(' ').filter(Boolean)
     .filter((w) => !/^\d+(?:[.,]\d+)?(kg|g|gr|ml|l|lt|un)?$/.test(w) && !UNIT_WORDS.has(w))
   if (words.includes('suco')) {
-    return words.filter((w) => !STOP.has(w)).join(' ') || 'suco'
+    return cleanCanonicalWords(words.filter((w) => !STOP.has(w)), brand).join(' ') || 'suco'
   }
   const generic = GENERIC_TYPES.find((t) => words.includes(t))
   if (generic) return generic
@@ -114,7 +200,7 @@ export function canonicalProduct(rawProduct, rawBrand = '', qty = null, unit = '
   }
   // Só a marca de refrigerante ("Pepsi 2 litros"): o tipo é refrigerante.
   if (sodaBrand && !words.some((w) => /[a-z]{3}/.test(w))) return 'refrigerante'
-  words = words.filter((w) => !STOP.has(w))
+  words = cleanCanonicalWords(words.filter((w) => !STOP.has(w)), brand)
   return words.join(' ') || product
 }
 
@@ -175,7 +261,9 @@ export function normalizeOffer(o) {
     oldPrice: Number(o.oldPrice ?? o.old_price) > Number(o.price)
       ? Number(o.oldPrice ?? o.old_price) : null,
     condition: String(o.condition ?? o.condicao ?? '').trim(),
-    alert: String(o.alert ?? o.alerta ?? '').trim(),
+    alert: [String(o.alert ?? o.alerta ?? '').trim(),
+      variantMissingAlert(o.product, brand || o.brand)]
+      .filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(' · '),
   }
 }
 

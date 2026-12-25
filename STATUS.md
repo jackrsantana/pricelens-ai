@@ -2,6 +2,28 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Comparativo honesto / auditoria Pérgola (25/12, conta
+  [pricelens], aprovado por Jackson):** reconciliado sobre main
+  8da8162 [pessoal]. normalize.js: dicionário ruído/sinônimos
+  (tradicional, biscoito doce champagne, creme de leite
+  caixa/caixinha/UHT, bombom sortido caixa, panettone, peru
+  temperado, frango a passarinho, whisky variante na marca),
+  variantMissingAlert (vinho cor+seco/suave, leite, arroz) e
+  lowerOutsideGroup (menor fora do grupo mesma quantidade,
+  badges clube/pack/? variante/≠ marca). Extração: prompt +
+  trava determinística de variante, sem inventar Pérgola Dalila
+  (alerta gravado). Estúdio: rival com economia só mesma marca,
+  trava pré-arte com nota ⚠️ Há menor obrigatória em
+  card/prompt/legenda + aviso do especialista. Site: marca dos
+  dois lados, alternativa ≠ marca e preço condicionado/variante
+  visível fora do ranking. Base: 76 chaves de ofertas e 2.542
+  chaves legadas do histórico reprocessadas; pares suspeitos
+  vigentes 7→5 (restam azeitona com/sem caroço, linguiça
+  toscana/suína, carvão/com churrasco — nota aparece, decisão de
+  identidade fica para revisão). Arquivos: src/normalize.js,
+  src/instagram-studio.js, src/main.js, api/extract-flyer.js,
+  src/changelog.js, STATUS.md. Próximo: Jackson conferir
+  comparativo/Estúdio no aparelho; errata do post é decisão dele.
 - **Estúdio: ajustes abertos + especialista + tipo/organização
   (25/12, conta [pessoal], pedido de Jackson):** campo aberto de
   ajustes/detalhes no passo 4 com otimização local estruturada

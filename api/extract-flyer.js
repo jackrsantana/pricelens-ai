@@ -4,6 +4,7 @@
 // SUPABASE_URL e SUPABASE_ANON_KEY (ou as VITE_ já existentes).
 
 import { applyQuantityGuard } from '../src/quantity-guard.js'
+import { variantMissingAlert } from '../src/normalize.js'
 import { CATEGORIES, classifyOffer } from '../src/offer-categories.js'
 
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash'
@@ -37,7 +38,7 @@ Regras:
 - product é o TIPO do produto para comparar entre mercados ignorando a marca: "Ref. Guaraná Antarctica 2L" vira product "Refrigerante", brand "Guaraná Antarctica", qty 2, unit "L". "Coca-Cola 2L" vira product "Refrigerante", brand "Coca-Cola".
 - Expanda abreviações de folheto (ref. = refrigerante, pct = pacote, un = unidade).
 - Fruta/hortifruti com nome de sabor NÃO é refrigerante: "Uva Vitória 500g", "Cereja BJ 250g", "Manga Palmer kg" e "Abacaxi un" mantêm o nome da fruta como product. Só vira "Refrigerante" com contexto de bebida (ref./refrigerante, marca de refrigerante, garrafa/lata com volume em L/ml). "Suco de uva 1L" é product "Suco de uva", nunca refrigerante.
-- Mantenha variantes que mudam o produto (leite integral x desnatado, arroz tipo 1 x tipo 2, café torrado e moído x solúvel).
+- Mantenha variantes que mudam o produto (leite integral x desnatado, arroz tipo 1 x tipo 2, café torrado e moído x solúvel, VINHO sempre com cor + seco/suave: tinto suave, branco seco, rosé demi). VARIANTE OBRIGATÓRIA NÃO IMPRESSA: se o folheto diz só "Vinho Pérgola 1L" sem cor/seco-suave, ou só "Leite" sem integral/desnatado, ou só "Arroz" sem tipo, NÃO invente a variante pelo rótulo/foto: product genérico + alerta "variante não especificada no folheto".
 - VARIANTE NUNCA SOME DO NOME: desfiado, cozido, pré-cozido, defumado, temperado, marinado, empanado, recheado, fatiado, ralado, desossado, moído, congelado, resfriado, sem osso/com osso, em cubos/em tiras e similares fazem parte do product (ex.: "Frango desfiado cozido", nunca só "Frango"). Se a variante estiver impressa, ela vai no product E na transcrição em texto.
 - texto: transcreva literalmente o que está impresso na oferta (produto, variante, marca e quantidade, ex.: "Frango desfiado cozido Sadia 400g"). É a prova para conferir product/qty depois; não normalize a transcrição.
 - qty e unit são da embalagem anunciada (500g = qty 500 unit g; 2 litros = qty 2 unit L; dúzia de ovos = qty 12 unit un).
@@ -121,6 +122,8 @@ function mapAiOffers(list) {
       // ganham alerta de conferência e ficam fora da comparação até a
       // revisão do admin.
       const guarded = applyQuantityGuard(base, { sourceText: base.sourceText })
+      const vm = variantMissingAlert(guarded.product, guarded.brand)
+      if (vm && !guarded.alert.includes(vm)) guarded.alert = [guarded.alert, vm].filter(Boolean).join(' · ')
       guarded.alert = guarded.alert.slice(0, 400)
       return guarded
     })

@@ -18,6 +18,24 @@
 
 export const CHANGELOG = [
   {
+    id: 'comparativo-honesto-pergola-2026-12-25',
+    audience: 'todos',
+    at: '2026-12-25T16:26:00-03:00',
+    when: '25/12 · 16:26',
+    icon: '🔎',
+    title: 'Comparativo mais honesto: clube e variante não somem mais',
+    desc: 'Correção da auditoria do vinho Pérgola: grafias que não mudam o produto (batata palha tradicional, biscoito doce champagne, panettone, frango a passarinho) agora caem no mesmo grupo; vinho sem cor/seco-suave no folheto ganha alerta de variante não especificada, sem inventar variante; preço menor no clube ou com variante aparece como ⚠️ Há menor fora do ranking de avulso, com badge 🏷️ clube/? variante; economia anunciada só da mesma marca, outra marca vira alternativa ≠ marca. Chaves de comparação reprocessadas na base e no histórico.',
+  },
+  {
+    id: 'estudio-trava-pre-arte-2026-12-25',
+    audience: 'admin',
+    at: '2026-12-25T16:26:00-03:00',
+    when: '25/12 · 16:26',
+    icon: '🛑',
+    title: 'Estúdio: trava pré-arte contra menor escondido',
+    desc: 'Antes de gerar prompt, o Estúdio varre ofertas vigentes fora do grupo com mesma quantidade e identidade plausível mais baratas que o rival publicado, limpas ou condicionadas. Achando, a nota ⚠️ Há menor com badge de clube/pack, ? variante ou ≠ marca vai obrigatória no card, no prompt e na legenda, e a conferência do especialista avisa. Comparativo com economia só da mesma marca quando a marca está no card.',
+  },
+  {
     id: 'estudio-ajustes-especialista-2026-12-25',
     audience: 'admin',
     at: '2026-12-25T12:06:00-03:00',

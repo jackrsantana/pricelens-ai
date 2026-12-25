@@ -1,5 +1,5 @@
 import './style.css'
-import { comparisonKey, canonicalProduct, normalizeOffer, expandGroupedOffers, norm as normText } from './normalize.js'
+import { comparisonKey, canonicalProduct, normalizeOffer, expandGroupedOffers, norm as normText, brandKey, lowerOutsideGroup } from './normalize.js'
 import { parseFlyerLines, parseFlyerText, parseFlyerWords, guessMarketAndValidity, wordsToLines } from './flyer-parse.js'
 import { createPwa } from './pwa.js'
 import { createNews } from './news.js'
@@ -176,7 +176,7 @@ const plw = (n, sing, plur) => (Number(n) === 1 ? sing : plur)
 // nada (correção de 23/12: "contra R$ 112,90" sem dizer de quem era).
 const validityOf = (o) => normalizeValidity(o?.validUntil, o?.createdAt)
 const validityLabel = (o) => { const v = validityOf(o); return v ? `válido até ${fmtDate(v)}` : 'sem validade no folheto' }
-const comparedDetail = (g) => `${g.product} ${g.qty}${g.unit}: ${money(g.best.price)} no ${marketName(g.best.marketId)} (${validityLabel(g.best)}) contra o 2º menor preço, ${money(g.rival.price)} no ${marketName(g.rival.marketId)} (${validityLabel(g.rival)}) — mesmo produto e quantidade, marca pode variar; diferença de ${money(g.saving)} (${g.savingPct.toFixed(0)}% abaixo do 2º colocado)`
+const comparedDetail = (g) => `${g.product} ${g.qty}${g.unit}: ${money(g.best.price)} no ${marketName(g.best.marketId)} (${validityLabel(g.best)}) contra o 2º menor preço, ${money(g.rival.price)} no ${marketName(g.rival.marketId)} (${validityLabel(g.rival)}) — mesmo produto, quantidade e marca (${g.best.brand || 'sem marca'} x ${g.rival.brand || 'sem marca'}); diferença de ${money(g.saving)} (${g.savingPct.toFixed(0)}% abaixo do 2º colocado)`
 
 // ---------- regiões/cidades ----------
 // São Gotardo é a cidade ativa; Rio Paranaíba e Matutina entram como
@@ -681,13 +681,23 @@ function groups(onlyValid = true) {
     // comparação é 1º contra 2º colocado, não contra o mais caro, que
     // inflava a "economia". Sem segundo mercado, rival = o próprio best
     // e a economia é zero (nada de comparar consigo mesmo).
-    const rival = sorted.find((o) => o.marketId !== best.marketId) || best
+    // Economia anunciada só da MESMA marca quando o destaque tem marca
+    // (auditoria Pérgola 25/12); outra marca é alternativa ≠ marca,
+    // visível mas sem virar "economize" do mesmo produto.
+    const sameBrand = (o) => !brandKey(best.brand) || brandKey(o.brand) === brandKey(best.brand)
+    const rival = sorted.find((o) => o.marketId !== best.marketId && sameBrand(o)) || best
+    const altBrand = sorted.find((o) => o.marketId !== best.marketId && !sameBrand(o)) || null
     // Piso do comparativo (23/12): abaixo de R$ 0,50 e 2% não é
     // "economize" em lugar nenhum — saving/savingPct zeram e nenhuma
     // soma/badge conta centavos como economia (selection-rules.js).
     const cmp = rival === best ? { saving: 0, savingPct: 0, valid: false, rawSaving: 0 }
       : comparisonSaving(best.price, rival.price)
-    return { product: best.product, qty: best.qty, unit: best.unit, offers: sorted, best, worst, rival,
+    // Preço condicionado/variante não especificada menor que o rival:
+    // visível fora do ranking avulso, nunca excluído em silêncio.
+    const outside = onlyValid ? lowerOutsideGroup(best,
+      regionOffers().filter((o) => isValid(o)),
+      rival !== best ? rival.price : null) : []
+    return { product: best.product, qty: best.qty, unit: best.unit, offers: sorted, best, worst, rival, altBrand, outside,
       saving: cmp.saving, savingPct: cmp.savingPct,
       comparisonValid: cmp.valid, rawSaving: cmp.rawSaving,
       markets: new Set(sorted.map((o) => o.marketId)).size }
@@ -2657,6 +2667,8 @@ function bestCardHTML(g, gi) {
         <td class="wide"><div class="table-actions"><button class="chip" data-add-list="${o.id}">+ Lista</button>
             <button class="chip" data-history="${o.id}">Histórico</button> ${reportButton(o)}</div></td></tr>`).join('')}
       </table>
+      ${g.altBrand ? `<p class="small" style="margin:8px 0 0"><span class="badge warn">≠ marca</span> Alternativa de outra marca: ${esc(g.altBrand.brand || 'sem marca')} ${money(g.altBrand.price)} no ${esc(marketName(g.altBrand.marketId))} — fora da economia anunciada.</p>` : ''}
+      ${g.outside && g.outside.length ? `<div class="offer-obs" role="note" style="margin-top:8px"><b>⚠️ Há menor com condição/variante:</b> ${g.outside.slice(0,3).map((x) => `${esc(marketName(x.offer.marketId))} ${money(x.offer.price)}${x.offer.brand ? ' ' + esc(x.offer.brand) : ''} ${x.badges.map(esc).join(' ')}${offerCondition(x.offer) ? ' · ' + esc(offerCondition(x.offer)) : ''}${offerAlert(x.offer) ? ' · ' + esc(offerAlert(x.offer)) : ''}`).join(' · ')}<br><span>Fora do ranking de avulso — confira a condição no folheto.</span></div>` : ''}
     </div>`
 }
 // ---------- Melhores ofertas ----------
@@ -2748,13 +2760,15 @@ function offerCard(o, gmap) {
     <div class="small muted">${isComparable(o) ? `${unitPriceLabel(o)} · ` : ''}${esc(marketName(o.marketId))}</div>
     ${observationHTML(o)}
     ${g && g.markets >= 2 ? `<div class="compare-frame"><b>⚔️ Comparativo</b>${g.offers.map((x) => `
-      <div class="compare-row ${x.id === g.best.id ? 'best' : ''}"><span>${x.id === g.best.id ? '🏆 ' : ''}${esc(marketName(x.marketId))}</span>
+      <div class="compare-row ${x.id === g.best.id ? 'best' : ''}"><span>${x.id === g.best.id ? '🏆 ' : ''}${esc(marketName(x.marketId))}${x.brand ? ' · ' + esc(x.brand) : ''}</span>
       <b>${money(x.price)}</b><span>${x.price > g.best.price ? `+${money(x.price - g.best.price)} (+${((x.price - g.best.price) / g.best.price * 100).toFixed(0)}%)` : 'mais barato'}</span></div>`).join('')}</div>` : ''}
     <div class="small" style="margin:6px 0">
       ${isValid(o) ? '<span class="badge ok">vigente</span>' : '<span class="badge exp">vencida</span>'}
       ${o.validUntil ? `<span class="badge warn">até ${fmtDate(o.validUntil)}</span>` : ''}
       ${saving > 0 ? `<span class="badge ok">menor preço · ${money(saving)} abaixo do 2º menor, ${money(g.rival.price)} no ${esc(marketName(g.rival.marketId))}</span>` : ''}
       ${cheaper ? `<span class="badge warn">há mais barato: ${money(cheaper.price)} no ${esc(marketName(cheaper.marketId))}</span>` : ''}
+      ${g && g.outside && g.outside.length && isBest ? `<span class="badge warn">⚠️ há menor: ${g.outside.slice(0,2).map((x) => `${esc(marketName(x.offer.marketId))} ${money(x.offer.price)} ${x.badges.map(esc).join(' ')}`).join(' · ')}</span>` : ''}
+      ${g && g.altBrand && isBest ? `<span class="badge warn">≠ marca: ${esc(g.altBrand.brand || '')} ${money(g.altBrand.price)} no ${esc(marketName(g.altBrand.marketId))}</span>` : ''}
       ${verdictBadge(o)}
       ${offerCategoryHTML(o)}</div>
     <div class="offer-actions"><button class="chip" data-add-list="${o.id}">+ Lista</button>

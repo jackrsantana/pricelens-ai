@@ -7,7 +7,7 @@
 import { THEME_CATEGORIES, CATEGORIES, OCCASION_TAGS, QUARANTINE,
   CESTA_TERMS, normalizeCategoryTheme } from './offer-categories.js'
 import { auditOfferIssues } from './quantity-guard.js'
-import { comparisonKey } from './normalize.js'
+import { comparisonKey, lowerOutsideGroup, brandKey } from './normalize.js'
 import { comparisonSaving, auditLockIssues, SELECTION_CRITERIA,
   SELECTION_CRITERION_KEYS, normalizeSelectionCriterion,
   CASCADE_TIERS, cascadeOrder, distributeOffers,
@@ -396,6 +396,10 @@ export function createInstagramStudio(ctx) {
       if (o.marketId === r.o.marketId || !(o.price > r.o.price)) continue
       if (String(o.condition ?? o.condicao ?? '').trim()) continue
       if (String(o.alert ?? o.alerta ?? '').trim() || isLocked(o)) continue
+      // Marca no título do card = produto específico: comparativo com
+      // economia só da MESMA marca (auditoria Pérgola 25/12). Outra
+      // marca vira nota ≠ marca, nunca "economize" do mesmo produto.
+      if (brandKey(r.o.brand) && brandKey(o.brand) !== brandKey(r.o.brand)) continue
       const valid = normalizeValidity(o.validUntil, o.createdAt)
       if (valid && valid < base) continue
       const cur = byMarket.get(o.marketId)
@@ -416,8 +420,14 @@ export function createInstagramStudio(ctx) {
   // rival: ele competia com o badge de desconto do "De:" (bases
   // diferentes, ex.: -30% x 42% no mesmo card, 23/12). Fica o valor em
   // R$, que é o que importa; o percentual segue só na legenda.
-  const rivalLine = (r, forArt = false) => (r.rivals && r.rivals.length)
-    ? 'Comparativo (2º menor preço): ' + r.rivals.map((x) => `${marketName(x.marketId)} ${money(x.price)}` +
+  // Trava pré-arte (25/12): menor fora do grupo (clube, variante não
+  // especificada, grafia) não some — vira nota obrigatória no card.
+  const outsideNote = (r) => (r.outside && r.outside.length)
+    ? '⚠️ Há menor: ' + r.outside.slice(0, 2).map((x) =>
+        `${marketName(x.offer.marketId)} ${money(x.offer.price)}${x.offer.brand ? ' ' + x.offer.brand : ''}${x.badges.length ? ' ' + x.badges.join(' ') : ''}`).join(' · ')
+    : ''
+  const rivalLine = (r, forArt = false) => ((r.rivals && r.rivals.length) || outsideNote(r))
+    ? ((r.rivals && r.rivals.length) ? 'Comparativo (2º menor preço): ' + r.rivals.map((x) => `${marketName(x.marketId)} ${money(x.price)}` +
         (x.valid && x.valid !== r.valid ? ` (válido até ${fmtDate(x.valid)})` : '')).join(' · ') +
       (() => { const d = r.rivals[0].price - r.o.price
         return d > 0 ? ` — economize ${money(d)}${forArt ? '' : ` (${(d / r.rivals[0].price * 100).toFixed(0)}%)`}` : '' })() +
@@ -425,7 +435,8 @@ export function createInstagramStudio(ctx) {
       // é o mesmo produto de marca igual (Jackson, 23/12).
       ((r.o.brand && r.rivals[0].brand &&
         String(r.o.brand).trim().toLowerCase() !== String(r.rivals[0].brand).trim().toLowerCase())
-        ? ` · marcas diferentes: ${r.o.brand} x ${r.rivals[0].brand}` : '')
+        ? ` · marcas diferentes: ${r.o.brand} x ${r.rivals[0].brand}` : '') : '') +
+      (outsideNote(r) ? `${r.rivals && r.rivals.length ? ' · ' : ''}${outsideNote(r)}` : '')
     : ''
 
   // ---------- critério de seleção explícito (23/12) ----------
@@ -675,6 +686,9 @@ export function createInstagramStudio(ctx) {
       text: `${expiringToday} oferta${expiringToday === 1 ? '' : 's'} vence${expiringToday === 1 ? '' : 'm'} hoje (${fmtDate(baseDate())}): gere e poste hoje, com a validade colada no mercado em cada card.` })
     if (noValidity) out.push({ level: 'warn',
       text: `${noValidity} item${noValidity === 1 ? '' : 'ns'} sem validade no folheto: o card escreve isso exatamente, sem inventar data.` })
+    const outsideItems = items.filter((r) => r.outside && r.outside.length)
+    if (outsideItems.length) out.push({ level: 'warn',
+      text: `Trava pré-arte: ${outsideItems.length} card(s) com preço menor fora do comparativo (${outsideItems.map((r) => r.o.product + ': ' + outsideNote(r)).join(' | ')}). A nota ⚠️ Há menor vai obrigatória no card, prompt e legenda — sem ela a arte não afirma menor/2º menor.` })
     if (repeated) out.push({ level: 'warn',
       text: 'Produto repetido na seleção manual: confira se é de propósito antes de gerar.' })
     if ((st.customTitle.trim() || '').length > 60) out.push({ level: 'warn',
@@ -712,7 +726,11 @@ export function createInstagramStudio(ctx) {
         ghost: ghostOfferScore ? ghostOfferScore(r.o) : null,
         pubDaysAgo: pub ? Math.floor((Date.now() - pub.at) / 864e5) : null,
         pubPrice: pub ? pub.price : null,
-        rivals: rivalsOf({ o: r.o, g, condition: r.condition, alert: r.alert }),
+        rivals: (() => { const rv = rivalsOf({ o: r.o, g, condition: r.condition, alert: r.alert })
+          r._rv = rv; return rv })(),
+        outside: lowerOutsideGroup(r.o,
+          ctx.getOffers().filter((o) => { const v = normalizeValidity(o.validUntil, o.createdAt); return !v || v >= base }),
+          r._rv && r._rv[0] ? r._rv[0].price : null),
         ageDays: r.o.createdAt ? Math.max(0, Math.floor((Date.now() - Date.parse(r.o.createdAt)) / 864e5)) : 99 }
     })
   }
@@ -730,6 +748,10 @@ export function createInstagramStudio(ctx) {
       if (!(o.price > 0)) continue
       if (String(o.condition ?? o.condicao ?? '').trim()) continue
       if (String(o.alert ?? o.alerta ?? '').trim() || isLocked(o)) continue
+      // Marca no título do card = produto específico: comparativo com
+      // economia só da MESMA marca (auditoria Pérgola 25/12). Outra
+      // marca vira nota ≠ marca, nunca "economize" do mesmo produto.
+      if (brandKey(r.o.brand) && brandKey(o.brand) !== brandKey(r.o.brand)) continue
       const valid = normalizeValidity(o.validUntil, o.createdAt)
       if (valid && valid < base) continue
       if (!best || o.price < best.price) best = o
