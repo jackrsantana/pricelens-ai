@@ -337,8 +337,46 @@ function parseGroupedPart(part, fallback) {
   return { name: text, qty: qty ?? fallback.qty, unit: unit || fallback.unit,
     explicitQty: qty !== null }
 }
+const BRAND_DISPLAY = { sadia: 'Sadia', perdigao: 'Perdigão', seara: 'Seara', aurora: 'Aurora' }
+// Marcas distintas agrupadas no mesmo item do folheto (26/12, Peru
+// Sadia e Perdigão): duas marcas conhecidas ligadas por e/ou/barra no
+// produto ou no campo marca = ofertas separadas por marca, mesmo
+// preço/quantidade/recorte. Variante (temperado etc.) só entra se
+// estiver impressa no nome — nunca inventada.
+export function groupedBrandsOf(o) {
+  const hay = norm(`${o?.product || ''} ${o?.brand || ''}`)
+  const found = []
+  for (const b of [...BRANDS].sort((a, b2) => b2.length - a.length)) {
+    const bn = norm(b)
+    if (bn.length < 4 || found.some((x) => x.key === bn)) continue
+    const at = hay.search(new RegExp(`(^| )${bn.replace(/[-]/g, '[- ]')}( |$)`)); if (at >= 0) found.push({ key: bn, at })
+    if (found.length >= 4) break
+  }
+  if (found.length < 2) return []
+  const joined = /(\be\b|\bou\b|\/|,|\+)/.test(hay)
+  const brandFieldList = /(\be\b|\bou\b|\/|,|\+)/.test(norm(o?.brand || ''))
+  if (!joined && !brandFieldList) return []
+  return found.sort((a, b) => a.at - b.at).map((x) => BRAND_DISPLAY[x.key] ||
+    x.key.replace(/\b\w/g, (c) => c.toUpperCase()))
+}
 export function splitGroupedOffer(o) {
   const product = String(o?.product || '').trim()
+  const brands = groupedBrandsOf(o)
+  if (brands.length >= 2) {
+    let base = norm(product)
+    for (const b of brands) {
+      base = base.replace(new RegExp(`(^| )${norm(b).replace(/[-]/g, '[- ]')}( |$)`, 'g'), ' ')
+    }
+    base = base.replace(/\b(e|ou)\b/g, ' ').replace(/[/,+]/g, ' ')
+      .replace(/\s+/g, ' ').trim()
+    base = base.charAt(0).toUpperCase() + base.slice(1)
+    if (/[A-Za-zÀ-ÿ]{3}/.test(base)) {
+      const alert = String(o?.alert ?? o?.alerta ?? '').trim()
+      const cleanAlert = GROUP_ALERT.test(alert) ? '' : alert
+      return brands.map((brand) => ({ ...o, product: base, brand,
+        alert: cleanAlert, alerta: cleanAlert }))
+    }
+  }
   const alert = String(o?.alert ?? o?.alerta ?? '').trim()
   if (!/\bou\b/i.test(product) && !GROUP_ALERT.test(alert)) return [o]
   // "A, B ou C" e "A ou B ou C": 2 a 4 produtos pelo mesmo preço.

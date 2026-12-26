@@ -154,6 +154,27 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 // https:// o navegador trata como caminho do próprio site e cai no 404.
 const validSourceUrl = (v) => { const u = String(v || '').trim(); return /^https?:\/\//i.test(u) ? u : '' }
 const money = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+// Campo de preço editável em pt-BR (26/12): mostra 42,90 (duas casas),
+// aceita digitar 42,90 / 42.90 / 1.234,56 e grava número. Máscara ao
+// sair do campo; data-currency marca os campos (auditoria, revisão,
+// cadastro manual).
+const currencyText = (v) => v === '' || v == null || !(Number(v) > 0) ? ''
+  : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const parseCurrency = (v) => {
+  const t = String(v ?? '').replace(/[^\d.,]/g, '').trim()
+  if (!t) return 0
+  const n = t.includes(',')
+    ? Number(t.replace(/\./g, '').replace(',', '.'))
+    : Number(t)
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0
+}
+const bindCurrencyInputs = (rootEl = document) => {
+  rootEl.querySelectorAll('input[data-currency]').forEach((el) => {
+    if (el.dataset.currencyBound) return
+    el.dataset.currencyBound = '1'
+    el.addEventListener('blur', () => { el.value = currencyText(parseCurrency(el.value)) })
+  })
+}
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()
 // Miniatura de recorte: transformacao do Storage (WebP menor) com
 // fallback para a imagem original se a transformacao nao responder.
@@ -3978,8 +3999,8 @@ function vNovoManual() {
     <label>Marca (opcional)</label><input id="man-brand" placeholder="Ex.: Marca X">
     <div class="row"><div><label>Quantidade</label><input id="man-qty" type="number" min="0" step="any" placeholder="5"></div>
     <div><label>Unidade</label><select id="man-unit">${['kg', 'g', 'L', 'ml', 'un'].map((u) => `<option>${u}</option>`).join('')}</select></div>
-    <div><label>Preço antigo (R$, opcional)</label><input id="man-old-price" type="number" min="0" step="0.01" placeholder="25,99"></div>
-    <div><label>Preço atual (R$)</label><input id="man-price" type="number" min="0" step="0.01" placeholder="21,50"></div></div>
+    <div><label>Preço antigo (R$, opcional)</label><input id="man-old-price" data-currency inputmode="decimal" placeholder="25,99"></div>
+    <div><label>Preço atual (R$)</label><input id="man-price" data-currency inputmode="decimal" placeholder="42,90"></div></div>
     <label>Mercado</label>
     <select id="man-market"><option value="">Selecione ou cadastre um mercado</option>
       ${regionMarkets().map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>
@@ -4401,8 +4422,8 @@ function reviewHTML() {
       <label class="review-field"><span>Quantidade</span><input data-f="qty" type="number" step="any" value="${row.qty}"></label>
       <label class="review-field"><span>Unidade</span><select data-f="unit">${['kg', 'g', 'L', 'ml', 'un'].map((u) =>
         `<option ${row.unit === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
-      <label class="review-field"><span>Preço antigo</span><input data-f="oldPrice" type="number" step="0.01" value="${row.oldPrice || ''}" placeholder="de (opcional)"></label>
-      <label class="review-field"><span>Preço atual</span><input data-f="price" type="number" step="0.01" value="${row.price || ''}"
+      <label class="review-field"><span>Preço antigo</span><input data-f="oldPrice" data-currency inputmode="decimal" value="${currencyText(row.oldPrice)}" placeholder="de (opcional)"></label>
+      <label class="review-field"><span>Preço atual</span><input data-f="price" data-currency inputmode="decimal" value="${currencyText(row.price)}"
         placeholder="sem preço" style="${row.price ? '' : 'border-color:var(--red)'}"></label>
       <button class="chip review-del" data-rev-del="${i}" aria-label="Excluir linha">✕</button>
       <label class="review-field" style="grid-column:1/-1"><span>Categoria principal (única; quarentena fica fora de seleção e arte)</span><select data-f="category">
@@ -4431,7 +4452,7 @@ function collectReview() {
     // volta — limpar esse alerta é o admin dizendo "conferi, é 1kg".
     rows.push(applyQuantityGuard(normalizeOffer({ product: get('product').trim(),
       qty: Number(get('qty')) || 1,
-      unit: get('unit'), price: Number(get('price')) || 0, oldPrice: Number(get('oldPrice')) || null,
+      unit: get('unit'), price: parseCurrency(get('price')), oldPrice: parseCurrency(get('oldPrice')) || null,
       condition: get('condition').trim(), alert: get('alert').trim(),
       brand: get('brand').trim() || review.rows[i]?.brand || '' }),
       { sourceText: review.rows[i]?.sourceText || '', brandedCheck: false }))
@@ -4795,8 +4816,8 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
         <label>Quantidade<input data-a="qty" type="number" step="any" min="0" value="${o.qty}"></label>
         <label>Unidade<select data-a="unit">${['kg', 'g', 'L', 'ml', 'un'].map((u) =>
           `<option ${o.unit === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
-        <label>Preço atual<input data-a="price" type="number" step="0.01" min="0" value="${o.price}"></label>
-        <label>Preço antigo<input data-a="oldPrice" type="number" step="0.01" min="0" value="${o.oldPrice || ''}" placeholder="de (opcional)"></label>
+        <label>Preço atual (R$)<input data-a="price" data-currency inputmode="decimal" value="${currencyText(o.price)}" placeholder="42,90"></label>
+        <label>Preço antigo (R$)<input data-a="oldPrice" data-currency inputmode="decimal" value="${currencyText(o.oldPrice)}" placeholder="de (opcional)"></label>
       </div>
       <label>Mercado<select data-a="marketId">${regionMarkets().map((m) =>
         `<option value="${m.id}" ${o.marketId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
@@ -4825,8 +4846,8 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
     if (auditFlash) { showStatus(auditFlash.kind, auditFlash.msg); auditFlash = null }
     const fields = () => ({ product: get('product').value.trim(),
       brand: get('brand').value.trim(), qty: Number(get('qty').value) || 0,
-      unit: get('unit').value, price: Number(get('price').value) || 0,
-      oldPrice: Number(get('oldPrice').value) || null,
+      unit: get('unit').value, price: parseCurrency(get('price').value),
+      oldPrice: parseCurrency(get('oldPrice').value) || null,
       marketId: get('marketId').value, validUntil: get('validUntil').value || '',
       condition: get('condition').value.trim(), alert: get('alert').value.trim() })
     const refreshIssues = () => {
@@ -4862,6 +4883,7 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
         }
         refreshIssues()
       }))
+    bindCurrencyInputs(panel)
     refreshIssues()
     latestAuditTrail(o.id).then((t) => {
       const el = panel.querySelector('.audit-trail')
@@ -6158,6 +6180,7 @@ function addToList(offerId) {
   if (view === 'lista') render()
 }
 function bind() {
+  bindCurrencyInputs(document)
   document.querySelectorAll('[data-region-option]').forEach((b) => {
     b.onclick = () => setRegion(b.dataset.regionOption) })
   document.querySelectorAll('[data-region-select]').forEach((sel) => {
@@ -6296,7 +6319,7 @@ function bind() {
       ui.editingOfferId = o.id; go('novo', { newTab: 'manual' })
       $('#man-product').value = o.product; $('#man-brand').value = o.brand || ''
       $('#man-qty').value = o.qty; $('#man-unit').value = o.unit
-      $('#man-price').value = o.price; const mop = $('#man-old-price'); if (mop) mop.value = o.oldPrice || ''
+      $('#man-price').value = currencyText(o.price); const mop = $('#man-old-price'); if (mop) mop.value = currencyText(o.oldPrice)
       $('#man-market').value = o.marketId
       const mc = $('#man-condition'); if (mc) mc.value = offerCondition(o)
       const ma = $('#man-alert'); if (ma) ma.value = offerAlert(o)
@@ -6763,13 +6786,13 @@ function bindNovo() {
   if (ms) ms.onclick = () => {
     if (!requireAdmin()) return
     const product = $('#man-product').value.trim()
-    const price = Number($('#man-price').value)
+    const price = parseCurrency($('#man-price').value)
     const marketId = $('#man-market').value
     if (!product || !price || !marketId) { toast('Preencha produto, preço e mercado'); return }
     const data = { ...normalizeOffer({ product, brand: $('#man-brand').value.trim(),
       qty: Number($('#man-qty').value) || 1, unit: $('#man-unit').value, price,
       condition: $('#man-condition')?.value.trim() || '', alert: $('#man-alert')?.value.trim() || '',
-      oldPrice: Number($('#man-old-price')?.value) || null }),
+      oldPrice: parseCurrency($('#man-old-price')?.value) || null }),
       marketId, validUntil: $('#man-valid').value || '' }
     if (ui.editingOfferId) {
       Object.assign(S.offers.find((o) => o.id === ui.editingOfferId), data)

@@ -2,6 +2,17 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Peru marcas + preço pt-BR (26/12, conta [pricelens],
+  acréscimo de Jackson):** groupedBrandsOf em normalize.js
+  reconhece marcas distintas agrupadas (Sadia e Perdigão) no
+  produto/campo marca e splitGroupedOffer desagrupa em ofertas
+  por marca (mesmo preço/qtd/recorte; temperado só se impresso);
+  quantity-guard sinaliza grouped-brands na auditoria; prompt
+  de extração com o exemplo. Campo de preço editável formatado
+  pt-BR duas casas (42,90) com parseCurrency/currencyText na
+  auditoria, revisão e cadastro manual. Harness: Peru Sadia e
+  Perdigão -> 2 ofertas; temperado impresso mantém, sem imprimir
+  não inventa; build ok.
 - **Estúdio UX desktop refeito (26/12, conta [pricelens], relato
   de Jackson: UX horrível no computador):** sobre main 549eb04.
   Causa raiz: regra antiga @media(min-width:900px) .studio-clean

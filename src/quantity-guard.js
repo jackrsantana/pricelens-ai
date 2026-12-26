@@ -17,7 +17,7 @@
 // limpou o alerta na revisão (collectReview usa brandedCheck:false:
 // só divergência dura — quantidade do texto x gravada, variante
 // sumida, incerteza — volta como alerta).
-import { norm, canonicalQty } from './normalize.js'
+import { norm, canonicalQty, groupedBrandsOf } from './normalize.js'
 
 // Variantes que mudam o produto/comparação. Radical sem acento/gênero
 // para casar desfiado/desfiada/desfiados etc.
@@ -144,6 +144,16 @@ export function auditOfferIssues(offer, { sourceText = '', brandedCheck = true }
           'no nome do produto — incluir no nome ou confirmar no recorte',
         variants: missing })
     }
+  }
+
+  // Marcas distintas agrupadas (Peru Sadia e Perdigão): desagrupar
+  // em ofertas separadas por marca; temperado só se impresso.
+  const groupedBrands = groupedBrandsOf(o)
+  if (groupedBrands.length >= 2) {
+    issues.push({ kind: 'grouped-brands',
+      message: `marcas distintas agrupadas (${groupedBrands.join(' e ')}) — desagrupar em ofertas separadas por marca, sem inventar variante (temperado só se impresso)`,
+      alertText: `produtos agrupados na mesma oferta — marcas ${groupedBrands.join(' e ')}: conferir e desagrupar por marca`,
+      brands: groupedBrands })
   }
 
   // Embalado com marca em 1kg: o erro clássico é embalagem menor

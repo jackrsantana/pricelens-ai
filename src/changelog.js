@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'peru-marcas-preco-ptbr-2026-12-26',
+    audience: 'admin',
+    at: '2026-12-26T10:37:22.583757-03:00',
+    when: '26/12 · 10:37',
+    icon: '🦃',
+    title: 'Peru Sadia e Perdigão desagrupado + preço em 42,90',
+    desc: 'Só admin: marcas distintas agrupadas no mesmo item do folheto (ex.: Peru Sadia e Perdigão) agora são reconhecidas e desagrupadas em ofertas separadas por marca na leitura, na fila e na revisão, mesmo preço, quantidade e recorte; na auditoria, o agrupamento aparece como divergência para conferir. Variante como temperado só entra se estiver impressa no folheto, nunca deduzida. E todo campo de preço editável (auditoria, revisão do folheto e cadastro manual) mostra o valor formatado em pt-BR com duas casas, ex.: 42,90, aceitando digitar com vírgula ou ponto.',
+  },
+  {
     id: 'estudio-ux-desktop-2026-12-26',
     audience: 'admin',
     at: '2026-12-26T10:35:49.620809-03:00',
