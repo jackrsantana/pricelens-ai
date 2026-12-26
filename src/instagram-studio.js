@@ -12,6 +12,7 @@ import { comparisonSaving, auditLockIssues, SELECTION_CRITERIA,
   SELECTION_CRITERION_KEYS, normalizeSelectionCriterion,
   CASCADE_TIERS, cascadeOrder, distributeOffers,
   cascadeComposition } from './selection-rules.js'
+import { rankCarouselCategories, pickCarouselSlides } from './carousel-suggestion.js'
 
 export function createInstagramStudio(ctx) {
   const { esc, money, marketName, todayISO, fmtDate, isValid, normalizeValidity, addDays,
@@ -80,6 +81,8 @@ export function createInstagramStudio(ctx) {
     queueError: '',
     queueTheme: 'Natal', queueMascot: 'lupi',
     generatingQueue: false, queueGenCount: 0,
+    suggestion: null, // última sugestão automática de carrossel (resumo na tela)
+    suggestingCarousel: false,
   }
   const mascotName = () => ({ faro: 'Faro', olivia: 'Olívia' }[st.mascot] || 'Lupi')
   const baseDate = () => st.customDate || addDays(st.baseOffset)
@@ -2009,9 +2012,9 @@ export function createInstagramStudio(ctx) {
               <label>Pacote do carrossel</label>
               <div>
                 <label class="check studio-check"><input type="checkbox" data-studio-cover-slide ${st.coverSlide ? 'checked' : ''}>
-                  Capa inicial (apresentação, sem ofertas)</label>
+                  Capa inicial (quantidade de capas: 0 ou 1; apresentação, sem ofertas)</label>
                 <label class="check studio-check"><input type="checkbox" data-studio-cta-slide ${st.ctaSlide ? 'checked' : ''}>
-                  Slide final de CTA (curta, comenta, compartilha, salva)</label>
+                  Contracapa final de CTA, liga/desliga (curta, comenta, compartilha, salva)</label>
               </div>
               <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">
                 <label class="small">Mascote da capa
@@ -2298,6 +2301,110 @@ export function createInstagramStudio(ctx) {
     if (error) { st.queue = []; st.queueError = error.message; return }
     st.queue = data || []; st.queueError = ''
   }
+  // Sugestão automática de carrossel do dia (26/12, pedido de Jackson):
+  // pontua as categorias pelas ofertas vigentes LIMPAS do dia — o pool
+  // já exclui vencida, alerta, quarentena e trava de auditoria e já
+  // deduplica por produto+quantidade; aqui saem também as condicionadas
+  // (clube/grupo/pack) e sem quantidade informada. Economia comparável
+  // é a do comparativo honesto (mesmo tipo+quantidade+mesma marca,
+  // piso R$ 0,50 e 2%): menor fora do grupo não pontua, segue só como
+  // nota ⚠️ Há menor. A sugestão preenche fila + formulário e para aí:
+  // nada é gerado nem postado, e Jackson edita tudo antes de gerar.
+  function carouselSuggestionData() {
+    const clean = cachedPool().filter((r) => !r.condition && !qtyUnknown(r))
+    const seasonal = seasonalTheme()
+    const dayCategory = dayPlan().preset.category
+    const categories = []
+    for (const theme of THEME_CATEGORIES) {
+      const rows = clean.filter((r) => themeMatch(r, theme))
+      if (!rows.length) continue
+      const comparable = rows.filter((r) => rivalSavingOf(r) > 0)
+      const totalSaving = comparable.reduce((a, r) => a + rivalSavingOf(r), 0)
+      // Cascata com folga (40) para o Top 10 se recompor quando um
+      // slide anterior já usou parte dos produtos da categoria.
+      const cascade = cascadeSelect(rows, 40)
+      categories.push({ theme, cleanCount: rows.length,
+        comparableCount: comparable.length, totalSaving,
+        avgSaving: comparable.length ? totalSaving / comparable.length : 0,
+        seasonal: theme === seasonal || theme === dayCategory,
+        items: cascade.items.map((r) => ({ key: productKeyOf(r.o),
+          saving: rivalSavingOf(r),
+          expiringSoon: Boolean(r.valid && r.daysLeft <= 2) })) })
+    }
+    return { categories, ranking: rankCarouselCategories(categories, 10),
+      slides: pickCarouselSlides(categories, { maxSlides: 3, perSlide: 10 }) }
+  }
+  async function applyCarouselSuggestion() {
+    if (st.suggestingCarousel) return
+    // Top 10 por maior economia comparável: o critério primário da
+    // cascata vira economia (editável depois, no passo 1 do editor).
+    st.selectionCriterion = 'economia'
+    const { ranking, slides } = carouselSuggestionData()
+    if (!slides.length) {
+      toast('Sem ofertas limpas suficientes hoje para sugerir um carrossel.')
+      rerender(); return
+    }
+    const queueNow = st.queue || []
+    if (queueNow.length && !confirm(
+      `Substituir a fila atual (${queueNow.length} ${queueNow.length === 1 ? 'item' : 'itens'}) pela sugestão do dia (${slides.length} slides de ofertas + capa + contracapa)? Os rascunhos já gerados ficam.`)) {
+      toast('Sugestão não aplicada: fila atual mantida.')
+      return
+    }
+    st.suggestingCarousel = true
+    // Formulário do editor acompanha o primeiro slide; título,
+    // subtítulo e rodapé voltam ao automático para não herdar texto
+    // de outra categoria, e rascunho aberto é fechado para a
+    // sugestão nunca sobrescrever um rascunho salvo sem querer.
+    st.format = 'carrossel'; st.artType = 'carrossel-categoria'
+    st.artCount = 10; st.totalOffers = 10; st.offerPages = slides.length
+    st.themeSel = slides[0].theme; st.mascot = slides[0].mascot
+    st.queueTheme = slides[0].theme; st.queueMascot = slides[0].mascot
+    st.coverSlide = true; st.ctaSlide = true
+    st.coverMascot = 'lupi'; st.ctaMascot = 'olivia'
+    st.selectedIds = null; st.onlyNew = false; st.focusTheme = ''
+    st.customTitle = ''; st.customSubtitle = ''; st.footerText = ''
+    st.promptDirty = false; st.captionDirty = false
+    st.openDraftId = null; st.openDraftSnapshot = ''
+    st.suggestion = { at: new Date().toISOString(), slides, ranking,
+      coverSlide: true, ctaSlide: true }
+    let queueOk = false
+    const sb = ctx.getSb?.()
+    if (sb && ctx.isAdmin?.()) {
+      if (queueNow.length) {
+        const { error } = await sb.from('studio_generation_queue')
+          .delete().neq('id', '00000000-0000-0000-0000-000000000000')
+        if (!error) st.queue = []
+      }
+      if (!st.queue?.length) {
+        queueOk = await queueInsert(slides.map((s) =>
+          ({ theme: s.theme, mascot: s.mascot })))
+      }
+    }
+    st.suggestingCarousel = false
+    rerender()
+    toast(queueOk
+      ? `Carrossel do dia sugerido: ${slides.map((s) => s.theme).join(' + ')} + capa e contracapa 🎠 Edite o que quiser antes de gerar.`
+      : 'Sugestão montada no formulário, mas não consegui salvar na fila. Confira a conexão e adicione os slides manualmente.')
+  }
+  function suggestionHTML() {
+    const sug = st.suggestion
+    if (!sug) return ''
+    const totalSlides = sug.slides.length +
+      (sug.coverSlide ? 1 : 0) + (sug.ctaSlide ? 1 : 0)
+    const slideLine = (s, i) => `<div class="studio-draft">
+        <div class="grow"><b>Slide ${i + 1 + (sug.coverSlide ? 1 : 0)}/${totalSlides} · ${esc(MASCOT_LABEL[s.mascot] || s.mascot)} · ${esc(s.theme)}</b>
+          <span class="badge ok">score ${s.score.toFixed(0)}/100</span>
+          <span class="rival" style="display:block">Top ${s.topCount} por maior economia comparável: ${s.comparableTop} com comparativo válido somando ${money(s.topSaving)} contra o 2º menor preço${s.comparableTop ? ` (média de ${money(s.topAvgSaving)} por item)` : ''} · ${pl(s.cleanCount,'oferta limpa vigente','ofertas limpas vigentes')} na categoria, ${s.comparableCount} comparáveis no total (${money(s.totalSaving)})${s.expiringSoonTop ? ` · ${s.expiringSoonTop} do Top vencendo em até 2 dias` : ''}${s.seasonal ? ' · combina com o calendário do dia' : ''}</span></div>
+      </div>`
+    const rankingLines = sug.ranking.slice(0, 6).map((r) =>
+      `${esc(r.theme)} ${r.score.toFixed(0)} (${r.cleanCount} limpas · Top 10 soma ${money(r.topSaving)})`).join(' · ')
+    return `<div class="notice" style="margin:8px 0">
+      <b>✨ Sugestão do dia aplicada à fila e ao formulário — nada gerado nem postado.</b>
+      <span class="small" style="display:block;margin-top:4px">Capa inicial: <b>1</b> (${esc(MASCOT_LABEL[coverMascotOf()] || 'Lupi')}, apresentação sem ofertas) · ${sug.slides.length} slides de ofertas (Top 10 por maior economia comparável, sem repetir produto) · contracapa final de CTA: <b>ligada</b> (${esc(MASCOT_LABEL[ctaMascotOf()] || 'Olívia')}) = <b>${totalSlides} slides</b> no total. Quantidade de capas (0 ou 1) e contracapa liga/desliga continuam nos checkboxes do pacote abaixo; categoria, mascote, ordem e itens por slide também são editáveis antes de gerar.</span>
+      ${sug.slides.map(slideLine).join('')}
+      <span class="small muted" style="display:block;margin-top:6px">Como pontuou (0-100): economia total do Top 10 (35) + economia média comparável (20) + quantidade de ofertas limpas (20) + itens com comparativo válido (15) + urgência de validade (5) + calendário do dia (5). Só oferta vigente limpa conta: sem alerta, sem quarentena, sem trava de auditoria, sem preço de clube/grupo/pack; economia só do mesmo tipo + quantidade + mesma marca, acima do piso. Ranking do dia: ${rankingLines}.</span>
+    </div>`
+  }
   function queueHTML() {
     if (st.queue === null) return '<p class="small muted">Carregando fila…</p>'
     if (st.queueError) return `<p class="small muted">Não consegui carregar a fila (${esc(st.queueError)}).</p>`
@@ -2328,6 +2435,11 @@ export function createInstagramStudio(ctx) {
       </div>`).join('')
       : '<p class="small muted">Fila vazia. Adicione categoria + mascote abaixo ou use o preset de um toque.</p>'
     return `
+      <div class="community-actions" style="margin:0 0 8px">
+        <button type="button" class="btn narrow" id="studio-suggest-carousel" ${st.suggestingCarousel ? 'disabled' : ''}>${st.suggestingCarousel ? 'Analisando ofertas do dia…' : '✨ Sugerir carrossel do dia'}</button>
+      </div>
+      <p class="small muted" style="margin:0 0 8px">Analisa as ofertas vigentes limpas por categoria (quantidade + economia comparável média/total) e propõe 2-3 slides ordenados pela força do dia, com mascote por slide, capa inicial e contracapa de CTA, preenchendo a fila e o formulário. Nada é gerado nem postado: você edita categoria, mascote, capas e itens antes de gerar.</p>
+      ${suggestionHTML()}
       <div class="row" style="align-items:end;gap:8px;flex-wrap:wrap">
         <div class="studio-field" style="flex:2 1 200px"><label>Categoria principal ou etiqueta</label>
           <select id="studio-queue-theme">${THEME_CATEGORIES.map((c) =>
@@ -2351,9 +2463,9 @@ export function createInstagramStudio(ctx) {
         <label>Pacote do carrossel</label>
         <div>
           <label class="check studio-check"><input type="checkbox" data-studio-cover-slide ${st.coverSlide ? 'checked' : ''}>
-            Capa inicial (apresentação, sem ofertas)</label>
+            Capa inicial (quantidade de capas: 0 ou 1; apresentação, sem ofertas)</label>
           <label class="check studio-check"><input type="checkbox" data-studio-cta-slide ${st.ctaSlide ? 'checked' : ''}>
-            Slide final de CTA (curta, comenta, compartilha, salva)</label>
+            Contracapa final de CTA, liga/desliga (curta, comenta, compartilha, salva)</label>
         </div>
         <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">
           <label class="small">Mascote da capa
@@ -3105,6 +3217,8 @@ export function createInstagramStudio(ctx) {
         { theme: 'Hortifruti', mascot: 'olivia' },
       ])) { rerender(); toast('Preset montado: Lupi Natal, Faro Carnes, Olívia Hortifruti 🎠') }
     }
+    const qSuggest = document.querySelector('#studio-suggest-carousel')
+    if (qSuggest) qSuggest.onclick = () => applyCarouselSuggestion()
     const qPresetDay = document.querySelector('#studio-queue-preset-day')
     if (qPresetDay) qPresetDay.onclick = async () => {
       const plan = dayPlan()
@@ -3595,5 +3709,6 @@ export function createInstagramStudio(ctx) {
       eligibleForCriterion, sortByCriterion, poolRows, categoryCounts,
       listRows, titleOptions, subtitleOptions, footerOptions, viewHTML,
       optimizeAdjustments, effectiveAdjustments, specialistReview, orderedItems,
+      carouselSuggestionData, suggestionHTML,
       ART_TYPES, ORDER_OPTIONS } }
 }

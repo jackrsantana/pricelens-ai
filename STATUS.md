@@ -2,6 +2,37 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Sugerir carrossel do dia no Estúdio (26/12, conta
+  [pricelens], pedido de Jackson):** sobre main 9f67412. Novo
+  src/carousel-suggestion.js (puro): pontua categorias 0-100
+  (economia total Top 10 35 + média comparável 20 + qtd limpas
+  20 + comparáveis no Top 10 15 + urgência validade 5 +
+  calendário 5; escala fixa do dia, sem renormalizar por
+  rodada), escolhe 2-3 slides um a um repontuando sem produtos
+  já usados (Natal×categoria principal não repete), slide
+  extra exige 4+ limpas e score 25+, mascote natural por
+  categoria sem repetir entre slides. Estúdio admin-only:
+  botão ✨ Sugerir carrossel do dia na Fila de geração analisa
+  vigentes limpas (pool sem alerta/quarentena/trava, fora
+  condicionadas clube/grupo/pack e sem quantidade informada;
+  economia só comparativo honesto mesma marca/piso), força
+  critério economia, preenche fila (confirma antes de
+  substituir fila existente) + formulário (carrossel por
+  categoria, Top 10/slide, capa inicial 1 Lupi + contracapa
+  CTA Olívia ligadas nos checkboxes já existentes, agora
+  rotulados quantidade de capas 0/1 e contracapa liga/desliga;
+  título/subtítulo/rodapé voltam ao automático e rascunho
+  aberto fecha para não sobrescrever). Resumo na tela com
+  score, Top 10 soma/média, limpas/comparáveis, ranking do
+  dia e como pontuou. Nada gerado/postado; tudo editável
+  antes de gerar (item da fila: remover/reordenar/regerar;
+  trocar categoria/mascote de item já na fila = remover e
+  adicionar). Harness puro verde (carnes×hortifruti conforme
+  o dia, sobreposição sem repetir, terceiro fraco fora, sem
+  comparativo não inventa), build ok. Arquivos:
+  src/carousel-suggestion.js (novo), src/instagram-studio.js,
+  src/changelog.js, STATUS.md. Próximo: Jackson testar no
+  aparelho com a base do dia e conferir a ordem sugerida.
 - **Gerar folheto no Gemini p/ oferta sem imagem (26/12, conta
   [pricelens], pacote aprovado por Jackson):** sobre main 23cd950.
   Novo src/gemini-flyer-kit.js (puro): prompt template travado

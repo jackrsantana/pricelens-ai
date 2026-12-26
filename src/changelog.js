@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-sugerir-carrossel-dia-2026-12-26',
+    audience: 'admin',
+    at: '2026-12-26T09:19:00-03:00',
+    when: '26/12 · 09:19',
+    icon: '✨',
+    title: 'Estúdio: Sugerir carrossel do dia pelas ofertas vigentes',
+    desc: 'Só admin, na Fila de geração: o botão ✨ Sugerir carrossel do dia analisa as ofertas vigentes limpas por categoria (quantidade + economia comparável média e total contra o 2º menor preço, mesmo tipo, quantidade e marca, acima do piso; sem alerta, quarentena, trava de auditoria nem preço de clube/grupo/pack) e propõe 2-3 slides de categoria ordenados pela força real do dia — carnes num dia, hortifruti no outro — cada um Top 10 por maior economia comparável, sem repetir produto entre slides, com mascote por slide, capa inicial (quantidade de capas 0 ou 1) e contracapa final de CTA liga/desliga. A sugestão só preenche a fila e o formulário, com o resumo do porquê e o ranking das categorias na tela: nada é gerado nem postado, e categoria, mascote, ordem, capas, itens por slide e critério continuam editáveis antes de gerar. Se já houver fila montada, ele pede confirmação antes de substituir.',
+  },
+  {
     id: 'gerar-folheto-gemini-2026-12-26',
     audience: 'admin',
     at: '2026-12-26T07:00:00-03:00',
