@@ -1,5 +1,5 @@
 import './style.css'
-import { comparisonKey, canonicalProduct, normalizeOffer, expandGroupedOffers, norm as normText, brandKey, lowerOutsideGroup } from './normalize.js'
+import { comparisonKey, canonicalProduct, normalizeOffer, expandGroupedOffers, norm as normText, brandKey, lowerOutsideGroup, isClubCondition } from './normalize.js'
 import { parseFlyerLines, parseFlyerText, parseFlyerWords, guessMarketAndValidity, wordsToLines } from './flyer-parse.js'
 import { createPwa } from './pwa.js'
 import { createNews } from './news.js'
@@ -378,10 +378,10 @@ const auditLocked = (o) => {
 }
 // Quarentena de classificação também fica fora da comparação/top:
 // sem categoria principal não entra em arte nem em economia somada.
-const isComparable = (o) => !isFlagged(o) && !auditLocked(o) &&
+const isComparable = (o) => (!offerCondition(o) || isClubCondition(o)) && !offerAlert(o) && !auditLocked(o) &&
   categoryOf(o.product, o.categoryOverride) !== QUARANTINE
 const conditionBadge = (o) => offerCondition(o)
-  ? `<span class="badge warn" title="Preço com condição impressa no folheto">🏷️ ${esc(offerCondition(o))}</span>` : ''
+  ? `<span class="badge warn" title="${esc(offerCondition(o))}">🏷️ ${isClubCondition(o) ? 'só no clube' : esc(offerCondition(o))}</span>` : ''
 const alertBadge = (o) => offerAlert(o)
   ? `<span class="badge warn" title="O folheto não especifica peso/quantidade com precisão">⚠️ ${esc(offerAlert(o))}</span>` : ''
 const flagBadges = (o) => `${conditionBadge(o)} ${alertBadge(o)}`

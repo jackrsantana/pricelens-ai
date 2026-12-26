@@ -19,6 +19,11 @@ Quem subir código atualiza este arquivo no mesmo push.
   src/instagram-studio.js, src/gemini-flyer-kit.js, src/main.js,
   src/changelog.js, STATUS.md. Próximo: Jackson testar capa com
   Carnes+Hortifruti+Higiene e Beleza e selo no hover.
+  Acréscimo 26/12 10:15 (Jackson): preço de clube entra na
+  comparação (site groups/isComparable, Estúdio rivalsOf/
+  cheapestEquivalent, Há menor) com selo curto 🏷️ só no clube
+  colado no preço, sem texto longo; pack/alerta seguem fora;
+  clube nunca como avulso sem selo.
 - **Sugerir carrossel do dia no Estúdio (26/12, conta
   [pricelens], pedido de Jackson):** sobre main 9f67412. Novo
   src/carousel-suggestion.js (puro): pontua categorias 0-100

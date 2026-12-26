@@ -171,6 +171,7 @@ const wordSet = (o) => new Set(canonicalProduct(o.product, o.brand, o.qty, o.uni
 // publicado (ou do destaque, sem rival), e identidade plausível —
 // mesma marca, nome contido no outro ou similaridade de palavras.
 // Limpo ou condicionado/alertado: condição não some mais em silêncio.
+export const isClubCondition = (o) => /clube/i.test(String(o?.condition ?? o?.condicao ?? ''))
 export function lowerOutsideGroup(highlight, offers, rivalPrice = null) {
   const ceiling = rivalPrice && rivalPrice > highlight.price ? rivalPrice : highlight.price
   const hq = canonicalQty(highlight.qty, highlight.unit)
@@ -182,7 +183,7 @@ export function lowerOutsideGroup(highlight, offers, rivalPrice = null) {
     const q = canonicalQty(o.qty, o.unit)
     if (q.qty !== hq.qty || q.unit !== hq.unit) continue
     if (comparisonKey(o) === comparisonKey(highlight) &&
-        !String(o.condition ?? o.condicao ?? '').trim() &&
+        (!String(o.condition ?? o.condicao ?? '').trim() || isClubCondition(o)) &&
         !String(o.alert ?? o.alerta ?? '').trim() &&
         (!hb || !brandKey(o.brand) || brandKey(o.brand) === hb)) continue // já é o rival legítimo
     const ow = wordSet(o)
@@ -196,7 +197,7 @@ export function lowerOutsideGroup(highlight, offers, rivalPrice = null) {
     if (!inter) continue
     const badges = []
     const cond = String(o.condition ?? o.condicao ?? '').trim()
-    if (cond) badges.push(/clube/i.test(cond) ? '🏷️ clube' : /pack|fardo|caixa com/i.test(cond) ? '🏷️ pack' : '🏷️ condição')
+    if (cond) badges.push(/clube/i.test(cond) ? '🏷️ só no clube' : /pack|fardo|caixa com/i.test(cond) ? '🏷️ pack' : '🏷️ condição')
     if (variantMissingAlert(o.product, o.brand) || /variante/i.test(String(o.alert ?? o.alerta ?? ''))) badges.push('? variante')
     else if (canonicalProduct(o.product, o.brand, o.qty, o.unit) !==
         canonicalProduct(highlight.product, highlight.brand, highlight.qty, highlight.unit))

@@ -7,7 +7,7 @@
 import { THEME_CATEGORIES, CATEGORIES, OCCASION_TAGS, QUARANTINE,
   CESTA_TERMS, normalizeCategoryTheme } from './offer-categories.js'
 import { auditOfferIssues } from './quantity-guard.js'
-import { comparisonKey, lowerOutsideGroup, brandKey } from './normalize.js'
+import { comparisonKey, lowerOutsideGroup, brandKey, isClubCondition } from './normalize.js'
 import { comparisonSaving, auditLockIssues, SELECTION_CRITERIA,
   SELECTION_CRITERION_KEYS, normalizeSelectionCriterion,
   CASCADE_TIERS, cascadeOrder, distributeOffers,
@@ -390,7 +390,7 @@ export function createInstagramStudio(ctx) {
   // mercados vigentes, sem condição/alerta (groups já exclui sinalizados;
   // aqui reconfere). Sem rival confiável, retorna [] e nada é inventado.
   function rivalsOf(r) {
-    if (!r.g || r.condition || r.alert || isLocked(r.o) || !(r.o.price > 0)) return []
+    if (!r.g || (r.condition && !isClubCondition(r.o)) || r.alert || isLocked(r.o) || !(r.o.price > 0)) return []
     const base = baseDate()
     const byMarket = new Map()
     for (const o of r.g.offers) {
@@ -398,7 +398,7 @@ export function createInstagramStudio(ctx) {
       // destaque: se existe equivalente mais barato, o destaque está
       // errado e normalizeHighlight troca antes de chegar aqui.
       if (o.marketId === r.o.marketId || !(o.price > r.o.price)) continue
-      if (String(o.condition ?? o.condicao ?? '').trim()) continue
+      if (String(o.condition ?? o.condicao ?? '').trim() && !isClubCondition(o)) continue
       if (String(o.alert ?? o.alerta ?? '').trim() || isLocked(o)) continue
       // Marca no título do card = produto específico: comparativo com
       // economia só da MESMA marca (auditoria Pérgola 25/12). Outra
@@ -415,7 +415,7 @@ export function createInstagramStudio(ctx) {
     // some do card/prompt/legenda em vez de virar "economize R$ 0,01".
     return [...byMarket.values()].sort((a, b) => a.price - b.price).slice(0, 1)
       .filter((o) => comparisonSaving(r.o.price, o.price).valid)
-      .map((o) => ({ marketId: o.marketId, price: o.price, brand: o.brand || '', o, valid: normalizeValidity(o.validUntil, o.createdAt) }))
+      .map((o) => ({ marketId: o.marketId, price: o.price, brand: o.brand || '', club: isClubCondition(o), o, valid: normalizeValidity(o.validUntil, o.createdAt) }))
   }
   // Comparativo rotulado e SÓ do rival (repetir o destaque na linhazinha
   // confundia a validade, que parecia do rival): validade do rival só
@@ -431,7 +431,7 @@ export function createInstagramStudio(ctx) {
         `${x.badges.some((b) => b.includes('tipo') || b.includes('variante')) ? x.offer.product + ' ' : ''}${marketName(x.offer.marketId)} ${money(x.offer.price)}${x.offer.brand ? ' ' + x.offer.brand : ''}${x.badges.length ? ' ' + x.badges.join(' ') : ''}`).join(' · ')
     : ''
   const rivalLine = (r, forArt = false) => ((r.rivals && r.rivals.length) || outsideNote(r))
-    ? ((r.rivals && r.rivals.length) ? 'Comparativo (2º menor preço): ' + r.rivals.map((x) => `${marketName(x.marketId)} ${money(x.price)}` +
+    ? ((r.rivals && r.rivals.length) ? 'Comparativo (2º menor preço): ' + r.rivals.map((x) => `${marketName(x.marketId)} ${money(x.price)}${x.club ? ' 🏷️ só no clube' : ''}` +
         (x.valid && x.valid !== r.valid ? ` (válido até ${fmtDate(x.valid)})` : '')).join(' · ') +
       (() => { const d = r.rivals[0].price - r.o.price
         return d > 0 ? ` — economize ${money(d)}${forArt ? '' : ` (${(d / r.rivals[0].price * 100).toFixed(0)}%)`}` : '' })() +
@@ -755,7 +755,7 @@ export function createInstagramStudio(ctx) {
     let best = null
     for (const o of r.g.offers) {
       if (!(o.price > 0)) continue
-      if (String(o.condition ?? o.condicao ?? '').trim()) continue
+      if (String(o.condition ?? o.condicao ?? '').trim() && !isClubCondition(o)) continue
       if (String(o.alert ?? o.alerta ?? '').trim() || isLocked(o)) continue
       // Marca no título do card = produto específico: comparativo com
       // economia só da MESMA marca (auditoria Pérgola 25/12). Outra
@@ -1543,7 +1543,7 @@ export function createInstagramStudio(ctx) {
       const rival = rivalBest(r)
       return `${i + 1}. ${r.o.product} ${qtyText(r)} — ${money(r.o.price)} at ${shortMarket(r.o.marketId)}` +
         (r.valid ? `, validity glued to highlighted market: valid until ${fmtDate(r.valid)}` : ', validity not specified in flyer, glued to highlighted market') +
-        (r.condition ? `, mandatory condition next to price verbatim: '${r.condition}'` : '') +
+        (r.condition ? `, mandatory short badge next to price verbatim: '${isClubCondition(r.o) ? '🏷️ só no clube' : r.condition}'` : '') +
         (rival ? ` (separate labeled comparison at card bottom, SECOND lowest price only, no saving percentage: ${rivalLine(r, true)})` : '')
     }).join('; ')
     const reserved = carousel && !st.coverSlide && items.length > drawn.length
@@ -2007,7 +2007,7 @@ export function createInstagramStudio(ctx) {
               <b>${i + 1}. ${esc(r.o.product)} ${esc(qtyText(r))}</b>
               <span class="badge info" title="Categoria principal única">${esc(r.category)}${r.subcategory ? ` · ${esc(r.subcategory)}` : ''}</span>${(r.occasions || []).map((t) => `<span class="badge ok" title="Etiqueta de ocasião">🎄 ${esc(t)}</span>`).join('')}${r.cascadeTier ? `<span class="badge ok">${esc(CASCADE_TIERS.find((t) => t.key === r.cascadeTier)?.label || r.cascadeTier)}</span>` : '' }
               <span class="small muted">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · válido até ${fmtDate(r.valid)}` : ' · validade não especificada no folheto'}</span><br>
-              <span class="price">${money(r.o.price)}</span>${r.condition ? ` <span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}${r.disc >= 1 ? ` <span class="badge ok">−${r.disc.toFixed(0)}% anunciado</span>` : ''}${rivalSavingOf(r) > 0 ? ` <span class="badge ok">economize ${money(rivalSavingOf(r))} vs 2º preço</span>` : ''}
+              <span class="price">${money(r.o.price)}</span>${r.condition ? ` <span class="badge warn">🏷️ ${isClubCondition(r.o) ? 'só no clube' : esc(r.condition)}</span>` : ''}${r.disc >= 1 ? ` <span class="badge ok">−${r.disc.toFixed(0)}% anunciado</span>` : ''}${rivalSavingOf(r) > 0 ? ` <span class="badge ok">economize ${money(rivalSavingOf(r))} vs 2º preço</span>` : ''}
               ${r.condition ? '' : `<span class="small muted" style="display:block">${esc(criterionBadgeWhy(r).why)}</span>`}
               ${rivalHtml(r)}
             </div>`
@@ -2155,7 +2155,7 @@ export function createInstagramStudio(ctx) {
               <input type="checkbox" data-studio-pick="${r.o.id}" ${selected.some((x) => x.o.id === r.o.id) ? 'checked' : ''}>
               <span class="grow"><b>${esc(r.o.product)} ${r.o.qty}${esc(r.o.unit)}</b>
                 <span class="badge info" title="Categoria principal única">${esc(r.category)}${r.subcategory ? ` · ${esc(r.subcategory)}` : ''}</span>${(r.occasions || []).map((t) => `<span class="badge ok" title="Etiqueta de ocasião">🎄 ${esc(t)}</span>`).join('')}${r.cascadeTier ? `<span class="badge ok">${esc(CASCADE_TIERS.find((t) => t.key === r.cascadeTier)?.label || r.cascadeTier)}</span>` : '' }
-                ${r.condition ? `<span class="badge warn">🏷️ ${esc(r.condition)}</span>` : ''}
+                ${r.condition ? `<span class="badge warn">🏷️ ${isClubCondition(r.o) ? 'só no clube' : esc(r.condition)}</span>` : ''}
                 ${r.alert ? `<span class="badge warn">📌 ${esc(r.alert)}</span>` : ''}
                 ${r.disc >= 1 ? `<span class="badge ok">−${r.disc.toFixed(0)}% anunciado no folheto</span>` : ''}${rivalSavingOf(r) > 0 ? `<span class="badge ok">economize ${money(rivalSavingOf(r))} vs 2º menor preço</span>` : ''}${eligibleForCriterion(r) ? '' : `<span class="badge warn">fora da cascata</span>`}
                 <span class="rival">${esc(shortMarket(r.o.marketId))}${r.valid ? ` · até ${fmtDate(r.valid)}` : ' · validade não especificada'}${selected.some((x) => x.o.id === r.o.id) && !items.some((x) => x.o.id === r.o.id) ? ' · marcada, mas fora da arte pela quantidade escolhida' : ''}</span>
