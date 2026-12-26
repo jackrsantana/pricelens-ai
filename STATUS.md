@@ -2,6 +2,22 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Estúdio UX desktop refeito (26/12, conta [pricelens], relato
+  de Jackson: UX horrível no computador):** sobre main 549eb04.
+  Causa raiz: regra antiga @media(min-width:900px) .studio-clean
+  em 2 colunas (460px+1fr) nunca resetada quando os 5 passos
+  entraram — passos espremidos na coluna estreita, coluna larga
+  vazia. Correção em src/style.css (bloco 26/12 no fim): grade
+  12 colunas no desktop (fila+rascunhos metades, passos 1+2 e
+  4+5 metades, passo 3 largura total seleção/prévia metades),
+  respiro 18-22px, hierarquia de títulos/rótulos, chip-row
+  distribuído largura toda, botão único tamanho do conteúdo,
+  auditoria em 2 colunas, mascote 190px + controles, mobile
+  empilhado sem vazamento. src/instagram-studio.js: classes
+  studio-top/studio-step-N/chip-row/studio-filters-row e
+  fechamento </details> da auditoria corrigido (estava </div>).
+  Funções intactas. Próximo: Jackson conferir no computador e
+  no celular antes da conferência humana das 19.
 - **Auditoria: Conferi, está correto (26/12, conta [pricelens],
   relato de Jackson):** sobre main 1cd1f1e. Painel de auditoria
   ganha botão ✓ Conferi, está correto (admin-only): sem alterar

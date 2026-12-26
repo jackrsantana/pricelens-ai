@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-ux-desktop-2026-12-26',
+    audience: 'admin',
+    at: '2026-12-26T10:35:49.620809-03:00',
+    when: '26/12 · 10:35',
+    icon: '🎨',
+    title: 'Estúdio: layout desktop refeito, sem espremer',
+    desc: 'Só admin: a tela do Estúdio no computador foi refeita em grade proporcional — Fila de geração e Rascunhos salvos lado a lado em metades iguais, passos 1 e 2 lado a lado, passo 3 em largura total com seleção e prévia em metades, passos 4 e 5 lado a lado, com respiro, títulos e rótulos com hierarquia clara. Grupos de opções (critério, tipo de arte, formato, mascote, layout) ocupam a largura toda distribuídos; botão único fica no tamanho do conteúdo. No celular continua empilhado e legível, sem vazamento lateral. Nenhuma função mudou: fila, Sugerir carrossel, Top 10, capa/contracapa e auditoria seguem iguais.',
+  },
+  {
     id: 'auditoria-conferi-correto-2026-12-26',
     audience: 'admin',
     at: '2026-12-26T10:30:25.289006-03:00',

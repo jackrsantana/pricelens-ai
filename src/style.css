@@ -1430,3 +1430,90 @@ button.kpi .small-num{font-size:clamp(1rem,2.2vw,1.3rem);line-height:1.3;min-hei
 .side-nav button .ic{flex:0 0 24px}
 .side-nav button .side-label{flex:1 1 auto;min-width:0;text-align:left;line-height:1.15;overflow-wrap:break-word}
 @media(min-width:900px){.side-nav button{white-space:normal}}
+
+/* ===== 26/12: Estúdio UX desktop (relato de Jackson: bordas, filetes
+   vazios, sem proporção, tudo espremido no computador) =====
+   Causa raiz: a regra antiga @media(min-width:900px){.studio-clean{
+   grid-template-columns:minmax(320px,460px) 1fr}} nunca foi resetada
+   quando os 5 passos entraram — todos os passos viviam espremidos na
+   coluna de 460px e a coluna larga ficava vazia ao lado. Correção:
+   grade proporcional de 12 colunas, passos 1+2 e 4+5 lado a lado em
+   metades iguais, passo 3 em largura total com seleção/prévia em
+   metades, fila+rascunhos em metades, respiro e hierarquia claros.
+   Botão único no tamanho do conteúdo; grupo de opções distribuído. */
+.studio-head{gap:14px;margin:0 0 18px;padding:18px 20px;border:1px solid var(--line);
+  border-radius:22px;background:linear-gradient(135deg,#1d1804,#141414 60%)}
+.studio-head h1{font-size:1.55rem;line-height:1.15}
+.studio-head .ai-badge{margin-left:auto;white-space:nowrap}
+.studio-top{display:grid;gap:18px;align-items:start;margin-bottom:18px}
+.studio-top>.card,.studio-step{padding:22px;border-radius:22px;min-width:0}
+.studio-top>.card>h3{font-size:1.2rem;margin:0 0 6px}
+.studio-clean{display:grid;gap:18px;align-items:start;grid-template-columns:minmax(0,1fr)}
+.step-head{gap:14px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.step-num{width:40px;height:40px;font-size:1.15rem}
+.step-head h3{font-size:1.22rem;margin:4px 0 3px;line-height:1.2}
+.step-head p{line-height:1.45;max-width:72ch}
+.studio-clean label,.studio-top label{font-size:.8rem;font-weight:800;letter-spacing:.03em;
+  text-transform:uppercase;color:var(--text);margin:16px 0 7px}
+.studio-clean .studio-field{margin-top:0}
+.studio-clean .studio-field+.studio-field{margin-top:14px}
+.studio-clean select,.studio-clean input,.studio-top select,.studio-top input{min-height:46px}
+.chip-row{display:flex;flex-wrap:wrap;gap:8px}
+.chip-row .chip{flex:1 1 150px;margin:0;min-height:44px;padding:10px 14px;
+  display:inline-flex;align-items:center;justify-content:center;text-align:center;line-height:1.25}
+.chip-row-2 .chip{flex-basis:calc(50% - 4px)}
+.chip-row-3 .chip{flex-basis:calc(33.333% - 6px)}
+.studio-clean .btn.narrow,.studio-top .btn.narrow{width:auto;flex:0 1 auto;margin-top:0}
+.studio-clean .community-actions,.studio-top .community-actions{gap:10px}
+.studio-clean .community-actions .btn,.studio-top .community-actions .btn{flex:0 1 auto}
+.studio-filters-row{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;align-items:end}
+.studio-filters-row .studio-field{min-width:0}
+.studio-step3{gap:18px}
+.studio-step3>.card,.studio-step3 .studio-out>.card{padding:20px;border-radius:18px;min-width:0}
+.studio-step3 h3{margin-top:0;font-size:1.12rem}
+.studio-pick{padding:13px 14px;margin:10px 0;border-radius:16px;gap:12px}
+.studio-cards{gap:12px}
+.studio-card{padding:15px;border-radius:18px;display:flex;flex-direction:column;gap:5px}
+.studio-card .price{font-size:1.45rem}
+.studio-draft{padding:13px 14px;border-radius:16px;margin:10px 0}
+.studio-audit-banner{padding:16px 20px;border-radius:18px;margin-bottom:18px}
+.studio-audit-list{gap:10px;margin-top:12px}
+.studio-audit-item{padding:13px 14px;border-radius:16px;align-items:center}
+.studio-audit-item .studio-audit-btn{flex:0 0 auto;margin-top:0}
+.studio-mascot-row{display:grid;grid-template-columns:190px minmax(0,1fr);gap:20px;align-items:center}
+.studio-mascot-row>div{min-width:0}
+.card .row>.studio-mascot-preview{width:190px;max-width:100%}
+.studio-ref-preview{max-height:300px;border-radius:16px}
+.studio-datetime{gap:14px}
+.studio-step-5 textarea#studio-gemini-prompt{min-height:300px;line-height:1.45}
+.studio-clean details{padding:12px 16px;border-radius:16px}
+@media(min-width:1100px){
+  .wrap:has(.studio-clean){max-width:1460px;padding:26px 30px 70px}
+  .studio-top{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .studio-clean{grid-template-columns:repeat(12,minmax(0,1fr))}
+  .studio-step-1{grid-column:span 6}
+  .studio-step-2{grid-column:span 6}
+  .studio-step-3{grid-column:span 12}
+  .studio-step-4{grid-column:span 6}
+  .studio-step-5{grid-column:span 6}
+  .studio-step3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .studio-audit-list{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .studio-cards.grade{grid-template-columns:repeat(auto-fill,minmax(min(215px,100%),1fr))}
+}
+@media(min-width:900px) and (max-width:1099px){
+  .studio-clean{grid-template-columns:minmax(0,1fr)}
+  .studio-step3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+}
+@media(max-width:899px){
+  .studio-head{padding:16px}
+  .studio-head .ai-badge{margin-left:0}
+  .studio-top>.card,.studio-step{padding:16px;border-radius:18px}
+  .studio-filters-row{grid-template-columns:minmax(0,1fr)}
+  .studio-mascot-row{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center}
+  .studio-mascot-row>div{width:100%}
+  .chip-row .chip{flex-basis:calc(50% - 4px)}
+  .chip-row-3 .chip{flex-basis:calc(33.333% - 6px)}
+  .studio-clean .community-actions .btn,.studio-top .community-actions .btn{flex:1 1 160px}
+  .studio-audit-item .studio-audit-btn{flex:1 1 100%}
+  .studio-step-5 textarea#studio-gemini-prompt{min-height:220px}
+}

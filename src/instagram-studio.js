@@ -2003,7 +2003,7 @@ export function createInstagramStudio(ctx) {
               </div>`).join('')}
             </div>
             ${auditSuspects.length > 15 ? `<span class="small">Mostrando as 15 mais urgentes (divergência de quantidade/variante primeiro) de ${auditSuspects.length}.</span>` : ''}
-          </div>` : ''
+          </details>` : ''
     const previewCard = (r, i) => `<div class="studio-card">
               <b>${i + 1}. ${esc(r.o.product)} ${esc(qtyText(r))}</b>
               <span class="badge info" title="Categoria principal única">${esc(r.category)}${r.subcategory ? ` · ${esc(r.subcategory)}` : ''}</span>${(r.occasions || []).map((t) => `<span class="badge ok" title="Etiqueta de ocasião">🎄 ${esc(t)}</span>`).join('')}${r.cascadeTier ? `<span class="badge ok">${esc(CASCADE_TIERS.find((t) => t.key === r.cascadeTier)?.label || r.cascadeTier)}</span>` : '' }
@@ -2049,7 +2049,8 @@ export function createInstagramStudio(ctx) {
       <span class="small muted">@pricelens.ai · São Gotardo/MG · só admin · o prompt sai daqui, quem gera a arte é o Gemini</span></div>
       <span class="ai-badge">conteúdo assistido por IA</span>
     </div>
-    <div class="card" style="margin-bottom:14px">
+    <div class="studio-top">
+    <div class="card studio-queue-card">
       <h3 style="margin-top:0">🎠 Fila de geração</h3>
       <p class="small muted" style="margin-top:0">Monte a fileira: escolha categoria + mascote e adicione.
         1 item = post único; 2 ou mais = carrossel com um prompt para cada imagem e legenda única curta, só com destaques fortes. Páginas de ofertas são definíveis, sem teto fixo de três.
@@ -2058,15 +2059,16 @@ export function createInstagramStudio(ctx) {
         Critério em cascata declarado, começando por <b>${esc(criterionInfo().label)}</b> e completando com os outros degraus quando faltar (troque o primário no editor abaixo; vale para a fila e para a arte).</p>
       ${queueHTML()}
     </div>
-    <div class="card" style="margin-bottom:14px">
+    <div class="card studio-drafts-card">
       <h3 style="margin-top:0">📝 Rascunhos salvos</h3>
       <p class="small muted" style="margin-top:0">Conjuntos guardados na sua conta de admin: abra de qualquer aparelho,
         copie ou baixe prompt, legenda e kit de referências direto da lista, sem abrir, e marque como postado depois de publicar no Instagram.</p>
       ${draftsHTML()}
     </div>
+    </div>
     ${auditStripHTML}
     <div class="studio-clean">
-      <section class="card studio-step"><div class="step-head"><span class="step-num">1</span><div><h3>Tema e categoria</h3><p class="small muted">Escolha o assunto do post. Cada oferta tem uma categoria principal; Natal e Páscoa são etiqueta de ocasião. <span class="tip" title="Quarentena: oferta sem classificação fica fora da arte até ser classificada. Cascata: comparativo entre mercados, depois desconto do folheto, depois preço por unidade/kg.">ⓘ</span></p></div></div>
+      <section class="card studio-step studio-step-1"><div class="step-head"><span class="step-num">1</span><div><h3>Tema e categoria</h3><p class="small muted">Escolha o assunto do post. Cada oferta tem uma categoria principal; Natal e Páscoa são etiqueta de ocasião. <span class="tip" title="Quarentena: oferta sem classificação fica fora da arte até ser classificada. Cascata: comparativo entre mercados, depois desconto do folheto, depois preço por unidade/kg.">ⓘ</span></p></div></div>
                   <div class="studio-field"><label>Categoria principal da arte ou etiqueta de ocasião</label>
             <p class="small muted" style="margin:2px 0 6px">Pelo calendário, hoje combina com
               <button type="button" class="chip" data-studio-seasonal="${esc(seasonalTheme())}">${esc(seasonalTheme())}</button></p>
@@ -2074,18 +2076,18 @@ export function createInstagramStudio(ctx) {
               `<option ${normalizeCategoryTheme(st.themeSel) === c ? 'selected' : ''}>${esc(c)} (${catCounts[c] || 0})</option>`).join('')}</select>
             <p class="small muted" style="margin:4px 0 0">Um produto, uma categoria principal: a que mais se adequa a ele. Chester é Carnes e Aves com etiqueta Natal; panetone é Padaria e Congelados com etiqueta Natal; farofa é Mercearia, nunca Hortifruti. A mesma associação vale na lista, na fila, na prévia, no prompt, na legenda e na aba Ofertas. Sem classificação, cai em quarentena e fica fora da arte.</p></div>
           <div class="studio-field"><label>Critério primário da cascata (explícito)</label>
-            <div>${SELECTION_CRITERION_KEYS.map((k) =>
+            <div class="chip-row">${SELECTION_CRITERION_KEYS.map((k) =>
               `<button type="button" class="chip ${selectionCriterion() === k ? 'on' : ''}" data-studio-criterion="${k}">${esc(SELECTION_CRITERIA[k].label)}</button>`).join('')}</div>
             <p class="small muted" style="margin:4px 0 0">${esc(criterionDeclaration(items))}. A cascata preenche na ordem a partir do primário escolhido e cada card rotula o motivo de estar ali; comparativo só acima do piso de R$ 0,50 e 2% contra o 2º menor preço e a soma é só dos itens com comparativo.</p></div>
 </section>
-      <section class="card studio-step"><div class="step-head"><span class="step-num">2</span><div><h3>Tipo, formato, quantidade e organização</h3><p class="small muted">Escolha o tipo de arte, quantos produtos entram e como os cards se organizam. Post único é uma imagem; carrossel distribui o total entre as páginas, com capa e CTA contados à parte.</p></div></div>
+      <section class="card studio-step studio-step-2"><div class="step-head"><span class="step-num">2</span><div><h3>Tipo, formato, quantidade e organização</h3><p class="small muted">Escolha o tipo de arte, quantos produtos entram e como os cards se organizam. Post único é uma imagem; carrossel distribui o total entre as páginas, com capa e CTA contados à parte.</p></div></div>
                       <label>Tipo de arte</label>
-              <div>
+              <div class="chip-row">
                 ${Object.entries(ART_TYPES).map(([k, label]) => `<button type="button" class="chip ${st.artType === k ? 'on' : ''}" data-studio-art-type="${k}">${esc(label)}</button>`).join('')}
               </div>
               <p class="small muted" style="margin:4px 0 0">O tipo ajusta formato, layout e organização de uma vez; depois você pode mudar cada controle. Panfleto de um mercado/grupo combina com filtrar a lista por mercado no passo 3 e marcar as ofertas dele.</p>
                       <label>Formato</label>
-              <div>
+              <div class="chip-row chip-row-2">
                 <button class="chip ${st.format === 'unico' ? 'on' : ''}" data-studio-format="unico">Post único</button>
                 <button class="chip ${st.format === 'carrossel' ? 'on' : ''}" data-studio-format="carrossel">Carrossel</button>
               </div>
@@ -2113,7 +2115,7 @@ export function createInstagramStudio(ctx) {
                 : `A arte mostra ${items.length} de ${st.totalOffers} ofertas pedidas${leftOut ? `; ${leftOut} marcada${leftOut > 1 ? 's ficam' : ' fica'} de fora` : ''}.`}</p>
               ${st.selectedIds === null && items.length < st.totalOffers ? `<div class="notice err" style="margin:8px 0"><b>⚠️ Quantidade pedida não alcançada:</b> a cascata inteira achou ${items.length} de ${st.totalOffers} ofertas em ${esc(st.themeSel)} sem repetir produto. Reduza o total, junte categorias ou troque o tema — nada é inventado para preencher.</div>` : ''}
             </section>
-      <section class="studio-step"><div class="step-head"><span class="step-num">3</span><div><h3>Seleção e prévia</h3><p class="small muted">À esquerda, as ofertas disponíveis e as marcadas. À direita, exatamente os cards que vão para a arte, na ordem da cascata.</p></div></div>
+      <section class="card studio-step studio-step-3"><div class="step-head"><span class="step-num">3</span><div><h3>Seleção e prévia</h3><p class="small muted">À esquerda, as ofertas disponíveis e as marcadas. À direita, exatamente os cards que vão para a arte, na ordem da cascata.</p></div></div>
         <div class="studio-step3">        <div class="card">
           <h3 style="margin-top:0">Ofertas selecionadas para a arte: ${items.length}</h3>
           <p class="small muted" style="margin-top:0"><b>${items.length} selecionadas</b> de <b>${cands.length} candidatas automáticas</b> no tema (elegíveis na cascata, sem trava de auditoria, sem quarentena e sem repetir produto). A categoria tem <b>${catCounts[normalizeCategoryTheme(st.themeSel)] || 0} ofertas disponíveis</b> no pool vigente deduplicado; a diferença são ofertas fora da cascata automática ou repetidas do mesmo produto+quantidade.${leftOut ? ` ${leftOut} marcada${leftOut > 1 ? 's ficam' : ' fica'} fora da arte pela quantidade escolhida.` : ''}</p>
@@ -2123,8 +2125,8 @@ export function createInstagramStudio(ctx) {
               ${THEME_CATEGORIES.map((c) =>
                 `<option value="${esc(c)}" ${activeListCat() === c ? 'selected' : ''}>${esc(c)} (${catCounts[c] || 0})</option>`).join('')}
             </select></div>
-          <div class="row" style="gap:8px;flex-wrap:wrap">
-            <div class="studio-field" style="flex:2 1 160px"><label>Buscar produto ou marca</label>
+          <div class="studio-filters-row">
+            <div class="studio-field"><label>Buscar produto ou marca</label>
               <input id="studio-list-text" type="search" value="${esc(st.listText)}" placeholder="ex.: panetone"></div>
             <div class="studio-field" style="flex:1 1 140px"><label>Mercado</label>
               <select id="studio-list-market">
@@ -2185,20 +2187,20 @@ export function createInstagramStudio(ctx) {
         </div>
       </section>
 </div></section>
-      <section class="card studio-step"><div class="step-head"><span class="step-num">4</span><div><h3>Arte, mascote e textos</h3><p class="small muted">Mascote, diagramação e textos do post. Logo e paleta são fixas.</p></div></div>
+      <section class="card studio-step studio-step-4"><div class="step-head"><span class="step-num">4</span><div><h3>Arte, mascote e textos</h3><p class="small muted">Mascote, diagramação e textos do post. Logo e paleta são fixas.</p></div></div>
           <div class="row studio-mascot-row">
             <span class="mascot-frame studio-mascot-preview">
               <img src="/anim/${mascotAnimFile}.jpg" alt="${esc(mascotName())}" decoding="async">
             </span>
             <div>
               <label style="margin-top:0">Mascote</label>
-              <div>
+              <div class="chip-row chip-row-3">
                 <button class="chip ${st.mascot === 'lupi' ? 'on' : ''}" data-studio-mascot="lupi">🔎 Lupi</button>
                 <button class="chip ${st.mascot === 'faro' ? 'on' : ''}" data-studio-mascot="faro">🦊 Faro</button>
                 <button class="chip ${st.mascot === 'olivia' ? 'on' : ''}" data-studio-mascot="olivia">🦉 Olívia</button>
               </div>
               <label>Layout</label>
-              <div>
+              <div class="chip-row chip-row-2">
                 <button class="chip ${st.layout === 'grade' ? 'on' : ''}" data-studio-layout="grade">Grade</button>
                 <button class="chip ${st.layout === 'pilha' ? 'on' : ''}" data-studio-layout="pilha">Pilha</button>
               </div></div></div>
@@ -2248,7 +2250,7 @@ export function createInstagramStudio(ctx) {
           <p class="small muted">Logo e paleta grafite/dourado/laranja são fixas. Preços, mercados e
             validades vêm das ofertas vigentes; comparativo só com mesmo produto + quantidade em outro mercado. O rodapé segue o padrão dinâmico por formato/slide.</p>
       </section>
-      <section class="card studio-step"><div class="step-head"><span class="step-num">5</span><div><h3>Conferência e gerar pacote</h3><p class="small muted">Antes de gerar, o especialista confere quantidade, tipo, organização, densidade, condição, validade, ajustes e rodapé. Depois copie o prompt para o Gemini ou baixe o pacote; no carrossel, gere um slide por vez, na ordem dos arquivos.</p></div></div>
+      <section class="card studio-step studio-step-5"><div class="step-head"><span class="step-num">5</span><div><h3>Conferência e gerar pacote</h3><p class="small muted">Antes de gerar, o especialista confere quantidade, tipo, organização, densidade, condição, validade, ajustes e rodapé. Depois copie o prompt para o Gemini ou baixe o pacote; no carrossel, gere um slide por vez, na ordem dos arquivos.</p></div></div>
                   <div class="notice" style="margin:0 0 12px"><b>🔎 Conferência do especialista antes de gerar</b>
                     ${specialistReview(items).map((r) => `<span style="display:block;margin-top:4px">${r.level === 'block' ? '⛔' : r.level === 'warn' ? '⚠️' : '✅'} ${esc(r.text)}</span>`).join('')}
                   </div>
