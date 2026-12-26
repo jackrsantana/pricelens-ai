@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'estudio-zip-sem-repeticao-2026-12-26',
+    audience: 'admin',
+    at: '2026-12-26T11:20:54-03:00',
+    when: '26/12 · 11:20',
+    icon: '🗜️',
+    title: 'ZIP do carrossel sem imagens repetidas',
+    desc: 'Só admin: o ZIP do carrossel não repete mais o layout e a folha do mascote em cada slide. As referências compartilhadas vêm uma vez só (00-layout-aprovado.jpg e 00-mascote-<mascote>.jpg, uma por mascote usado) e cada slide entra só com seu prompt de nome único e ordenável, mais legenda única e leia-me atualizado. No Gemini, para cada slide anexe o 00-layout e o 00-mascote daquele slide e cole o prompt do mesmo número.',
+  },
+  {
     id: 'auditoria-fluxo-slogan-busca-2026-12-26',
     audience: 'admin',
     at: '2026-12-26T10:51:45.267339-03:00',

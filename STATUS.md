@@ -2,6 +2,14 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **ZIP carrossel sem repetição (26/12, conta [pricelens],
+  relato de Jackson):** sobre main a25a7ac. packageFiles
+  deduplicado: layout e folha de cada mascote usado entram uma
+  vez só como 00-layout-aprovado.jpg / 00-mascote-<mascote>.jpg;
+  cada slide só com prompt de nome único ordenável, legenda e
+  leia-me atualizados. Arquivos: src/instagram-studio.js,
+  src/changelog.js, STATUS.md. Próximo: Jackson baixar ZIP e
+  conferir sem JPG repetido.
 - **Auditoria UX + slogan uma vez + sem busca global (26/12, conta
   [pricelens], relato de Jackson):** sobre main 695ff7e. Slogan da aba/
   barra lateral sorteado uma vez na abertura, sem setInterval nem troca

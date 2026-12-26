@@ -2955,16 +2955,20 @@ export function createInstagramStudio(ctx) {
     const layoutBytes = st.customRef?.dataUrl
       ? Uint8Array.from(atob(st.customRef.dataUrl.split(',')[1] || ''), (c) => c.charCodeAt(0))
       : await fetchBytes('/studio-ref-layout.jpg')
-    const mascotCache = {}
-    const files = []
+    // Referências compartilhadas UMA vez só (relato de Jackson 26/12:
+    // layout e folha do mascote repetidos por slide eram redundância).
+    // Cada slide entra só com seu prompt, nome único e ordenável.
+    const mascots = [...new Set(slides.map((s) =>
+      ['lupi', 'faro', 'olivia'].includes(s.mascot) ? s.mascot : 'lupi'))]
+    const files = [
+      { name: st.customRef?.dataUrl ? '00-layout-personalizado.jpg' : '00-layout-aprovado.jpg', bytes: layoutBytes },
+    ]
+    for (const mascot of mascots) {
+      files.push({ name: `00-mascote-${mascot}.jpg`,
+        bytes: await fetchBytes(`/studio-mascote-${mascot}.jpg`) })
+    }
     for (const slide of slides) {
-      const mascot = ['lupi', 'faro', 'olivia'].includes(slide.mascot) ? slide.mascot : 'lupi'
-      if (!mascotCache[mascot]) mascotCache[mascot] = await fetchBytes(`/studio-mascote-${mascot}.jpg`)
-      files.push(
-        { name: `${slide.base}-layout.jpg`, bytes: layoutBytes },
-        { name: `${slide.base}-mascote.jpg`, bytes: mascotCache[mascot] },
-        { name: `${slide.base}-prompt.txt`, bytes: enc.encode(slide.prompt || '') },
-      )
+      files.push({ name: `${slide.base}-prompt.txt`, bytes: enc.encode(slide.prompt || '') })
     }
     files.push(
       { name: 'legenda-carrossel.txt', bytes: enc.encode(caption || '') },
@@ -2977,11 +2981,11 @@ export function createInstagramStudio(ctx) {
     '',
     ...labels,
     '',
-    'Os arquivos vêm soltos na raiz deste ZIP, sem subpastas, com nomes ordenáveis: 01-capa-lupi-layout.jpg, 01-capa-lupi-mascote.jpg, 01-capa-lupi-prompt.txt, 02-... e assim por diante, mais legenda-carrossel.txt e este leia-me.txt.',
+    'Os arquivos vêm soltos na raiz deste ZIP, sem subpastas e sem repetição: as referências compartilhadas vêm uma vez só (00-layout-aprovado.jpg e 00-mascote-<mascote>.jpg, uma por mascote usado) e cada slide entra só com seu prompt de nome único e ordenável (01-capa-lupi-prompt.txt, 02-...), mais legenda-carrossel.txt e este leia-me.txt.',
     '',
     'IMPORTANTE: gere UM slide por vez no Gemini. Ele não gera várias imagens automaticamente de uma vez: cada slide é uma geração separada, na ordem dos números.',
     '',
-    '1) Para cada slide, na ordem dos números (01, 02, 03...), anexe no Gemini o arquivo -layout.jpg e o -mascote.jpg daquele slide, nessa ordem, e cole o conteúdo do -prompt.txt do mesmo número. Gere uma imagem por slide, sem juntar slides e sem colar todos os prompts de uma vez.',
+    '1) Para cada slide, na ordem dos números (01, 02, 03...), anexe no Gemini o 00-layout e o 00-mascote do mascote daquele slide (o nome do prompt diz qual é), nessa ordem, e cole o conteúdo do -prompt.txt do mesmo número. Gere uma imagem por slide, sem juntar slides e sem colar todos os prompts de uma vez.',
     '2) Aprove o primeiro slide antes de seguir; nos próximos, mantenha a mesma identidade do slide aprovado. Confira cada arte: mesmo molde, numeração do slide, deslize fora do último e nenhum texto sobreposto. Não desenhe bolinhas de paginação: o Instagram mostra as dele.',
     '3) No Instagram, crie um post em carrossel e selecione as artes geradas na ordem dos números (01, 02, 03...).',
     '4) Cole a legenda-carrossel.txt como legenda única do post.',
@@ -3017,7 +3021,7 @@ export function createInstagramStudio(ctx) {
         }] : []),
       ]
       const labels = slides.map((slide, i) =>
-        `Slide ${i + 1}/${total}: arquivos ${slide.base}-layout.jpg, ${slide.base}-mascote.jpg e ${slide.base}-prompt.txt`)
+        `Slide ${i + 1}/${total}: prompt ${slide.base}-prompt.txt (anexos compartilhados 00-layout + 00-mascote-${slide.mascot}.jpg)`)
       const files = await packageFiles(slides, carouselCaption(drafts), packageReadme(labels))
       downloadBlob(makeZip(files), carouselZipName(drafts))
       toast('ZIP único do carrossel baixado: gere cada slide no Gemini e poste na ordem 🎠')
@@ -3056,7 +3060,7 @@ export function createInstagramStudio(ctx) {
           prompt: specialSlidePrompt('cta', { ...meta, mascot: ctaMascotOf(), index: total - 1, total }),
         }] : []),
       ]
-      const labels = slides.map((slide, i) => `Slide ${i + 1}/${total}: arquivos ${slide.base}-layout.jpg, ${slide.base}-mascote.jpg e ${slide.base}-prompt.txt`)
+      const labels = slides.map((slide, i) => `Slide ${i + 1}/${total}: prompt ${slide.base}-prompt.txt (anexos compartilhados 00-layout + 00-mascote-${slide.mascot}.jpg)`)
       const caption = st.captionDirty ? st.caption : top14Caption(items)
       const files = await packageFiles(slides, caption, packageReadme(labels))
       downloadBlob(makeZip(files),
