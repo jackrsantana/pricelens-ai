@@ -2,6 +2,20 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Gerar folheto no Gemini p/ oferta sem imagem (26/12, conta
+  [pricelens], pacote aprovado por Jackson):** sobre main 23cd950.
+  Novo src/gemini-flyer-kit.js (puro): prompt template travado
+  preto/amarelo/laranja, mascote, ofertas reais preço/validade/
+  condição, legenda @pricelens.ai + UTM + CTA + 5 hashtags,
+  agrupamento faltantes por mercado/dia. Admin-only: botão
+  individual na oferta sem imagem, botão Gerar todas faltantes na
+  tela Folhetos, modal copiar prompt/legenda, baixar kit .txt e
+  anexar imagem gerada (upload crops/{id}.jpg + crop_url) com selo
+  imagem ilustrativa (registro local do aparelho). Sem API de
+  imagem. Build ok, harness kit ok. Arquivos:
+  src/gemini-flyer-kit.js, src/main.js, src/changelog.js, STATUS.md.
+  Próximo: Jackson testar com Mercadão do Sheik; selo entre
+  aparelhos exigiria coluna nova no Supabase.
 - **Brechas azeitona/linguiça/carvão (25/12, conta [pricelens],
   sugestão pedida por Jackson):** sobre main 2c3f600. Regra:
   carvão/carvão vegetal/carvão para churrasco agrupam

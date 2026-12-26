@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'gerar-folheto-gemini-2026-12-26',
+    audience: 'admin',
+    at: '2026-12-26T07:00:00-03:00',
+    when: '26/12 · 07:00',
+    icon: '🎨',
+    title: 'Gerar folheto no Gemini para oferta sem imagem',
+    desc: 'Só admin: oferta vigente sem imagem ganha botão individual 🎨 Gerar folheto no Gemini e a tela Folhetos ganha Gerar todas faltantes (agrupando por mercado/dia). O kit traz prompt no template travado (preto/amarelo/laranja, mascote, preços e validade reais, condição junto do preço) e legenda pronta com @pricelens.ai, link UTM, CTA e 5 hashtags, para colar no Gemini Plus com layout + folha do mascote. Sem geração de imagem via API no sistema. Ao anexar a imagem gerada de volta, ela entra com selo imagem ilustrativa.',
+  },
+  {
     id: 'comparativo-azeitona-linguica-carvao-2026-12-25',
     audience: 'todos',
     at: '2026-12-25T14:16:00-03:00',

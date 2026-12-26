@@ -9,6 +9,7 @@ import { THEME_CATEGORIES, CATEGORIES as MAIN_CATEGORIES, OCCASION_TAGS, QUARANT
   themeMatchOffer } from './offer-categories.js'
 import { comparisonSaving, isAuditLocked } from './selection-rules.js'
 import { applyQuantityGuard, auditOfferIssues } from './quantity-guard.js'
+import { buildGeminiFlyerKit, groupMissingByMarketDay } from './gemini-flyer-kit.js'
 
 // GA4 + UTM (23/12/2026): só mede se VITE_GA_MEASUREMENT_ID estiver
 // cadastrada na Vercel; sem ela, nenhum dado sai do navegador.
@@ -834,6 +835,59 @@ function toast(msg, opts = {}) {
   const timer = setTimeout(() => t.remove(), opts.duration || 4500)
   t.querySelector('.toast-close').onclick = () => { clearTimeout(timer); t.remove() }
 }
+
+// ---------- Gerar folheto no Gemini (admin, 26/12/2026) ----------
+// Ofertas sem imagem: kit prompt+legenda p/ Gemini Plus, sem API de imagem.
+const illustrativeIds = () => { try { return new Set(JSON.parse(localStorage.getItem('pricelens-illustrative') || '[]')) } catch { return new Set() } }
+const markIllustrative = (id) => { const set = illustrativeIds(); set.add(id); localStorage.setItem('pricelens-illustrative', JSON.stringify([...set])) }
+const illustrativeSeal = (o) => o.crop && illustrativeIds().has(o.id) ? '<span class="badge warn">imagem ilustrativa</span>' : ''
+function openGeminiKit(offers, market) {
+  if (!isAdmin() || !offers.length) return
+  const kit = buildGeminiFlyerKit({ offers, market })
+  const { modal, close } = openCommunityModal(`
+    <h3 style="margin-top:0">🎨 Gerar folheto no Gemini — ${esc(market)}</h3>
+    <p class="small muted">${kit.count} oferta(s) sem imagem. Anexe no Gemini o layout aprovado + a folha do mascote, cole o prompt, gere e anexe a imagem de volta aqui. Ela entra com selo <b>imagem ilustrativa</b>.</p>
+    <label>Prompt (template travado)</label><textarea id="gk-prompt" rows="10" style="width:100%">${esc(kit.prompt)}</textarea>
+    <div class="row"><button class="btn narrow" id="gk-copy-prompt">Copiar prompt</button>
+    <button class="btn ghost narrow" id="gk-download">Baixar kit (.txt)</button></div>
+    <label>Legenda pronta</label><textarea id="gk-caption" rows="7" style="width:100%">${esc(kit.caption)}</textarea>
+    <div class="row"><button class="btn narrow" id="gk-copy-caption">Copiar legenda</button></div>
+    ${offers.length === 1 ? `<label>Anexar imagem gerada (selo ilustrativo automático)</label>
+    <input type="file" id="gk-file" accept="image/*">` : '<p class="small muted">Para anexar imagem, use o botão individual na oferta.</p>'}
+    <div class="row"><button class="btn ghost narrow" data-close-community>Fechar</button></div>`)
+  const copy = async (id, msg) => { await navigator.clipboard.writeText(modal.querySelector(id).value); toast(msg) }
+  modal.querySelector('#gk-copy-prompt').onclick = () => copy('#gk-prompt', 'Prompt copiado. Cole no Gemini com layout + mascote.')
+  modal.querySelector('#gk-copy-caption').onclick = () => copy('#gk-caption', 'Legenda copiada.')
+  modal.querySelector('#gk-download').onclick = () => {
+    const blob = new Blob([kit.prompt + '\n\n--- LEGENDA ---\n' + kit.caption], { type: 'text/plain' })
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob)
+    a.download = 'pricelens-kit-gemini-' + market.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.txt'; a.click()
+  }
+  const file = modal.querySelector('#gk-file')
+  if (file) file.onchange = () => {
+    const f = file.files[0]; if (!f) return
+    const reader = new FileReader()
+    reader.onload = async () => {
+      const o = offers[0]; o.crop = await uploadImage(reader.result, `crops/${o.id}.jpg`)
+      markIllustrative(o.id)
+      if (sb && !String(o.crop).startsWith('data:')) await sb.from('offers').update({ crop_url: o.crop }).eq('id', o.id)
+      save(); close(); render(); toast('Imagem anexada com selo de imagem ilustrativa.')
+    }
+    reader.readAsDataURL(f)
+  }
+}
+document.addEventListener('click', (e) => {
+  const one = e.target.closest('[data-gemini-offer]')
+  if (one && isAdmin()) { const o = S.offers.find((x) => x.id === one.dataset.geminiOffer); if (o) openGeminiKit([o], marketName(o.marketId)); return }
+  const all = e.target.closest('[data-gemini-all-missing]')
+  if (all && isAdmin()) {
+    const groups = groupMissingByMarketDay(regionOffers().filter(isValid), marketName)
+    if (!groups.length) { toast('Nenhuma oferta vigente sem imagem.'); return }
+    const g = groups[0]
+    if (groups.length > 1) toast(`Gerando o primeiro grupo: ${g.market} (${g.offers.length}). Repita para os próximos.`)
+    openGeminiKit(g.offers, g.market)
+  }
+})
 
 
 // Ícones minimalistas (traço consistente, currentColor)
@@ -2770,7 +2824,7 @@ function offerCard(o, gmap) {
       ${g && g.outside && g.outside.length && isBest ? `<span class="badge warn">⚠️ há menor: ${g.outside.slice(0,2).map((x) => `${esc(marketName(x.offer.marketId))} ${money(x.offer.price)} ${x.badges.map(esc).join(' ')}`).join(' · ')}</span>` : ''}
       ${g && g.altBrand && isBest ? `<span class="badge warn">≠ marca: ${esc(g.altBrand.brand || '')} ${money(g.altBrand.price)} no ${esc(marketName(g.altBrand.marketId))}</span>` : ''}
       ${verdictBadge(o)}
-      ${offerCategoryHTML(o)}</div>
+      ${offerCategoryHTML(o)} ${illustrativeSeal(o)}</div>
     <div class="offer-actions"><button class="chip" data-add-list="${o.id}">+ Lista</button>
     <button class="chip" data-history="${o.id}">Histórico</button>
     ${reportButton(o)}
@@ -3296,6 +3350,7 @@ function vFolhetos() {
     if (!missing.length) return ''
     return `<div class="card" style="margin-top:14px;border-color:var(--orange)">
       <h3 style="margin-top:0">✂️ Ofertas sem recorte de imagem</h3>
+      <button class="btn narrow" data-gemini-all-missing style="min-height:48px">🎨 Gerar todas faltantes no Gemini (por mercado/dia)</button>
       <p class="small muted">Estes folhetos têm oferta no site sem a foto recortada do produto. Toque no botão para <b>reprocessar os recortes</b> a partir das páginas já guardadas — não precisa reler nem reenviar o folheto.</p>
       ${missing.map(({ f, n }) => `<div class="alert-item">
         <span><b>${esc(marketName(f.marketId))}</b><br><span class="small muted">${pl(n,'oferta','ofertas')} sem recorte · validade ${fmtDate(f.validFrom)} a ${fmtDate(f.validUntil)}</span></span>
