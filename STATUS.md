@@ -2,6 +2,21 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Auditoria UX + slogan uma vez + sem busca global (26/12, conta
+  [pricelens], relato de Jackson):** sobre main 695ff7e. Slogan da aba/
+  barra lateral sorteado uma vez na abertura, sem setInterval nem troca
+  ao mudar menu SPA. Busca global do topo removida (header + handler);
+  buscas internas de cada tela intactas (offers-q/best-q). Auditoria:
+  estado ⏳ Pendente/✅ Auditada visível; checkbox approve removido
+  (era ele que bloqueava Salvar; confirmação antes→depois é a
+  aprovação); botões Salvar correção e próximo / ✓ Conferi, está
+  correto e próximo registram e avançam à próxima pendente do folheto;
+  Próxima/Anterior/Folheto/Voltar/setas sem salvar abrem aviso no
+  painel (ir sem salvar mantém pendente, alterações não salvas são
+  avisadas). Recorte novo com margem maior (cropBox 25%/35%) e zoom do
+  visualizador com margem p/ imagem+texto. Arquivos: src/main.js,
+  src/changelog.js, STATUS.md. Próximo: Jackson testar auditoria e
+  busca de linguiça em Ofertas.
 - **Peru marcas + preço pt-BR (26/12, conta [pricelens],
   acréscimo de Jackson):** groupedBrandsOf em normalize.js
   reconhece marcas distintas agrupadas (Sadia e Perdigão) no

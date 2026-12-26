@@ -18,6 +18,24 @@
 
 export const CHANGELOG = [
   {
+    id: 'auditoria-fluxo-slogan-busca-2026-12-26',
+    audience: 'admin',
+    at: '2026-12-26T10:51:45.267339-03:00',
+    when: '26/12 · 10:51',
+    icon: '🔎',
+    title: 'Auditoria sem perder conferência + slogan fixo na abertura',
+    desc: 'Só admin: a auditoria ficou direta — estado visível ⏳ Pendente ou ✅ Auditada, botões Salvar correção e próximo e ✓ Conferi, está correto e próximo (os dois registram e já abrem a próxima pendente). O checkbox antigo Conferi no folheto e aprovo esta correção, que deixava o botão Salvar bloqueado até marcar, foi removido: a confirmação antes → depois já é a aprovação. Clicar em Próxima/Anterior/Voltar sem salvar agora avisa na tela e pede confirmação; ir sem salvar mantém a oferta pendente na fila, nunca marca como auditada nem some. O zoom do folheto e os recortes novos ganharam margem maior para pegar imagem e texto completo.',
+  },
+  {
+    id: 'slogan-uma-vez-sem-busca-global-2026-12-26',
+    audience: 'todos',
+    at: '2026-12-26T10:51:45.267339-03:00',
+    when: '26/12 · 10:51',
+    icon: '🔎',
+    title: 'Slogan sorteado uma vez e busca só dentro de cada tela',
+    desc: 'O slogan do título da aba e da barra lateral agora é sorteado uma vez ao abrir a página e fica fixo, sem trocar a cada segundos nem ao mudar de menu. O campo de busca fixo no topo, que aparecia em todas as telas e jogava para Ofertas ao digitar, foi removido; cada tela mantém sua própria busca interna, que filtra ali mesmo.',
+  },
+  {
     id: 'peru-marcas-preco-ptbr-2026-12-26',
     audience: 'admin',
     at: '2026-12-26T10:37:22.583757-03:00',

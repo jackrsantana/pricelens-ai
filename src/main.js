@@ -25,24 +25,15 @@ const SLOGANS = [
   'O mercado inteiro numa lupa só',
   'Seu bolso enxerga mais longe',
 ]
-let sloganIdx = 0
+// Sorteado UMA vez ao abrir a página (26/12, pedido de Jackson): não
+// alterna a cada segundos nem ao trocar de menu na SPA.
+const sloganIdx = Math.floor(Math.random() * SLOGANS.length)
 const currentSlogan = () => SLOGANS[sloganIdx]
 function applySlogan() {
   document.title = `PriceLens.AI · ${currentSlogan()}`
   document.querySelectorAll('[data-slogan]').forEach((el) => { el.textContent = currentSlogan() })
 }
 applySlogan()
-if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  setInterval(() => {
-    const els = document.querySelectorAll('[data-slogan]')
-    els.forEach((el) => el.classList.add('slogan-out'))
-    setTimeout(() => {
-      sloganIdx = (sloganIdx + 1) % SLOGANS.length
-      applySlogan()
-      document.querySelectorAll('[data-slogan]').forEach((el) => el.classList.remove('slogan-out'))
-    }, 350)
-  }, 7000)
-}
 
 // ---------- estado ----------
 const emptyState = () => ({ markets: [], offers: [], flyers: [], list: [], wishes: [], recipes: [], priceHistory: [] })
@@ -1958,7 +1949,6 @@ function header() {
     ${betaBadge('beta-head')}
     <label class="region-head"><span aria-hidden="true">📍</span>
       <select data-region-select aria-label="Cidade/região">${regionOptionsHTML()}</select></label>
-    <div class="searchbar head-search"><input id="global-q" placeholder="Buscar produto ou marca..." value="${esc(ui.q)}"></div>
     ${profileMenu()}
   </header>
   ${alerts.length ? `<div class="notice"><b>Desejo encontrado!</b> ${alerts.map(({ w, m }) =>
@@ -4165,7 +4155,7 @@ async function cropBox(pageImage, rawBox) {
   try {
     const img = await loadImg(pageImage)
     // margem pequena ao redor: caixa do modelo costuma vir apertada/cortando o produto
-    const px = Math.max(0.8, box.w * 0.12), py = Math.max(0.6, box.h * 0.08)
+    const px = Math.max(1.5, box.w * 0.25), py = Math.max(1.2, box.h * 0.35) // margem generosa: imagem + texto completo (nome/preço)
     const bx = Math.max(0, box.x - px), by = Math.max(0, box.y - py)
     const bw = Math.min(100 - bx, box.w + px * 2), bh = Math.min(100 - by, box.h + py * 2)
     const x = (bx / 100) * img.width, y = (by / 100) * img.height
@@ -4792,6 +4782,17 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
   // correção ali mesmo, com aprovação explícita. Só remonta quando a
   // oferta muda — resize/zoom não apaga o que está sendo digitado.
   let auditRenderedFor = ''
+  const auditSavedIds = new Set() // salvas nesta sessão do visualizador
+  let auditBypassGuard = false
+  // Estado do painel para a trava de saída sem salvar (26/12).
+  const auditState = { dirty: () => false, pending: () => false, guard: null }
+  const advanceToNextPending = () => {
+    for (let k = 1; k <= siblings.length; k++) {
+      const j = (idx + k) % siblings.length
+      if (!auditSavedIds.has(siblings[j].id) && !isAuditConfirmed(siblings[j])) { idx = j; break }
+    }
+    auditBypassGuard = true; renderViewer(true); auditBypassGuard = false
+  }
   // Recado de sucesso/erro que sobrevive à remontagem do painel após
   // salvar (o toast fica atrás do visualizador, z-index menor, e no
   // celular o diálogo nativo de confirmação era cancelado sozinho:
@@ -4824,16 +4825,16 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
       <label>Validade<input data-a="validUntil" type="date" value="${esc(dateOnly(o.validUntil))}"></label>
       <label class="check" style="margin:4px 0"><input type="checkbox" data-a="validityUnspecified">
         Validade não especificada no folheto/recorte (confirmo; mantém a validade gravada do folheto)</label>
-      ${isAuditConfirmed(o) ? '<p class="small" style="color:var(--green,#2e7d32)">✅ Já conferida na auditoria — fora da fila de pendentes.</p>' : ''}
+      ${isAuditConfirmed(o) || auditSavedIds.has(o.id)
+        ? '<p class="small" style="color:var(--green,#2e7d32)">✅ <b>Auditada</b> — fora da fila de pendentes.</p>'
+        : '<p class="small" style="color:var(--orange)"><b>⏳ Pendente de conferência</b> — só sai da fila ao tocar em um dos dois botões abaixo. Ir para a próxima sem salvar mantém pendente.</p>'}
       <label>Condição do preço (vazio = avulso)<input data-a="condition" value="${esc(offerCondition(o))}"></label>
       <label>Alerta de peso/quantidade (vazio = conferido)<input data-a="alert" value="${esc(offerAlert(o))}"></label>
       <p class="small muted audit-key"></p>
       <p class="small muted audit-trail">Trilha de correção: consultando…</p>
-      <label class="check" style="margin:8px 0"><input type="checkbox" data-a="approve">
-        Conferi no folheto e aprovo esta correção</label>
-      <button class="btn" data-a="save" disabled style="width:100%;min-height:50px">Salvar correção aprovada</button>
-      <button type="button" class="btn ghost" data-a="confirm-ok" style="width:100%;min-height:50px;margin-top:8px">✓ Conferi, está correto</button>
-      <p class="small muted" style="margin:4px 0">Sem mudar campo nenhum: registra quem conferiu e quando, limpa o alerta de conferência e tira da fila de pendentes, sem apagar a oferta.</p>
+      <button class="btn" data-a="save" style="width:100%;min-height:50px">Salvar correção e próximo</button>
+      <button type="button" class="btn ghost" data-a="confirm-ok" style="width:100%;min-height:50px;margin-top:8px">✓ Conferi, está correto e próximo</button>
+      <p class="small muted" style="margin:4px 0">Corrigiu algum campo? <b>Salvar correção e próximo</b> (mostra o antes → depois para confirmar). Está tudo certo sem mudar nada? <b>✓ Conferi, está correto e próximo</b> registra quem conferiu e quando. Os dois tiram da fila e já abrem a próxima pendente.</p>
       <div class="audit-confirm" hidden></div>
       <div class="audit-status" role="status" aria-live="polite"></div>`
     const get = (f) => panel.querySelector(`[data-a="${f}"]`)
@@ -4870,19 +4871,44 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
       panel.querySelector('.audit-key').textContent = keyNow === keyNext
         ? `Chave de comparação: ${keyNext} (sem mudança)`
         : `Chave de comparação: ${keyNow} → ${keyNext} (comparativo e histórico acompanham)`
-      get('save').disabled = saving || !get('approve').checked
+      get('save').disabled = saving
     }
     let saving = false
     panel.querySelectorAll('[data-a]').forEach((el) =>
       el.addEventListener('input', () => {
         // Mexeu num campo com a confirmação aberta: o antes→depois
         // mostrado ficou velho, fecha e pede salvar de novo.
-        if (!confirmBox.hidden && el.dataset.a !== 'approve') {
+        if (!confirmBox.hidden) {
           confirmBox.hidden = true; confirmBox.innerHTML = ''
-          showStatus('', 'Campos alterados — a confirmação anterior foi fechada. Confira e toque em Salvar correção aprovada de novo.')
+          showStatus('', 'Campos alterados — a confirmação anterior foi fechada. Confira e toque em Salvar correção e próximo de novo.')
         }
         refreshIssues()
       }))
+    const auditDiffs = () => {
+      const f = fields(); const before = auditSnapshot(o)
+      return ['product','brand','qty','unit','price','oldPrice','marketId','validUntil','condition','alert'].filter((k) => String(before[k] ?? '') !== String(f[k] ?? ''))
+    }
+    auditState.dirty = () => auditDiffs().length > 0 || get('validityUnspecified').checked
+    auditState.pending = () => !isAuditConfirmed(o) && !auditSavedIds.has(o.id)
+    auditState.guard = (proceed) => {
+      const dirty = auditState.dirty()
+      confirmBox.hidden = false
+      confirmBox.innerHTML = `
+        <div role="alertdialog" aria-label="Sair sem salvar a auditoria">
+          <b>⚠️ Você ainda não salvou esta conferência</b>
+          <p class="small" style="margin:4px 0">${dirty
+            ? 'Há alterações nos campos que <b>não foram salvas</b> — sair agora perde essas alterações.'
+            : 'Esta oferta continua <b>pendente</b> na fila de auditoria.'}
+            Para registrar, use <b>Salvar correção e próximo</b> ou <b>✓ Conferi, está correto e próximo</b> acima.</p>
+          <div class="audit-confirm-actions">
+            <button type="button" class="btn ghost" data-a="guard-stay">Ficar nesta oferta</button>
+            <button type="button" class="btn" data-a="guard-go">Ir sem salvar (continua pendente)</button>
+          </div>
+        </div>`
+      confirmBox.scrollIntoView({ block: 'nearest' })
+      confirmBox.querySelector('[data-a="guard-stay"]').onclick = () => { confirmBox.hidden = true; confirmBox.innerHTML = '' }
+      confirmBox.querySelector('[data-a="guard-go"]').onclick = () => { confirmBox.hidden = true; confirmBox.innerHTML = ''; auditBypassGuard = true; proceed(); auditBypassGuard = false }
+    }
     bindCurrencyInputs(panel)
     refreshIssues()
     latestAuditTrail(o.id).then((t) => {
@@ -4906,11 +4932,11 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
         validityUnspecified: get('validityUnspecified').checked }) }
       catch (e) { out = { ok: false, problems: [`erro inesperado: ${e?.message || e}`] } }
       saving = false
-      if (!out.ok) { get('confirm-ok').disabled = false; get('confirm-ok').textContent = '✓ Conferi, está correto'; refreshIssues(); showStatus('err', `⚠️ Conferência NÃO salvou: ${out.problems.join(' · ')}`); return }
-      siblings[idx] = out.after
+      if (!out.ok) { get('confirm-ok').disabled = false; get('confirm-ok').textContent = '✓ Conferi, está correto e próximo'; refreshIssues(); showStatus('err', `⚠️ Conferência NÃO salvou: ${out.problems.join(' · ')}`); return }
+      siblings[idx] = out.after; auditSavedIds.add(o.id)
       auditFlash = { kind: 'ok', msg: `✅ Conferido e correto, registrado por ${out.by} · trilha ${out.trailWhere} · saiu da fila de pendentes${out.problems.length ? ' · ⚠️ ' + out.problems.join(' · ') : ''}` }
       auditRenderedFor = ''
-      render(); renderViewer(true)
+      render(); advanceToNextPending()
     }
     get('save').onclick = () => {
       if (saving) return
@@ -4937,7 +4963,7 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
         .filter((k) => String(before[k] ?? '') !== String(f[k] ?? ''))
         .map((k) => ({ label: labels[k], from: show(k, before[k]), to: show(k, f[k]) }))
       if (!diffs.length) {
-        showStatus('', 'Nada mudou nos campos — se está tudo certo, toque em ✓ Conferi, está correto para registrar a conferência e sair da fila.')
+        showStatus('', 'Nada mudou nos campos — se está tudo certo, toque em ✓ Conferi, está correto e próximo para registrar a conferência e sair da fila.')
         return
       }
       // Confirmação dentro da própria página (nunca diálogo nativo,
@@ -4985,15 +5011,15 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
         if (!out.ok) {
           confirmBox.hidden = true; confirmBox.innerHTML = ''
           refreshIssues()
-          showStatus('err', `⚠️ Correção NÃO salvou: ${out.problems.join(' · ')} Confira a conexão e toque em Salvar correção aprovada para tentar de novo.`)
+          showStatus('err', `⚠️ Correção NÃO salvou: ${out.problems.join(' · ')} Confira a conexão e toque em Salvar correção e próximo para tentar de novo.`)
           return
         }
-        siblings[idx] = out.after
+        siblings[idx] = out.after; auditSavedIds.add(o.id)
         auditFlash = { kind: 'ok',
-          msg: `✅ Correção salva por ${out.by} · trilha ${out.trailWhere}${out.problems.length ? ' · ⚠️ ' + out.problems.join(' · ') : ''}` }
-        auditRenderedFor = '' // remonta o painel já com os valores corrigidos
+          msg: `✅ Correção salva por ${out.by} · trilha ${out.trailWhere} · saiu da fila de pendentes${out.problems.length ? ' · ⚠️ ' + out.problems.join(' · ') : ''}` }
+        auditRenderedFor = ''
         render() // Estúdio atrás recalcula lista/comparativo/arte
-        renderViewer(true)
+        advanceToNextPending()
       }
     }
   }
@@ -5018,15 +5044,19 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
       `<b>${esc(o.product)}</b> ${o.qty}${esc(o.unit)}${o.brand ? ' · ' + esc(o.brand) : ''} — ${oldPriceHTML(o)}<b class="price">${money(o.price)}</b> ${discountBadge(o)}`
     if (audit) renderAuditPanel(o)
     if (fit) {
-      if (img.complete && img.naturalWidth) { if (box) focusBox(box); else { fitCanvas(); scale = 1; tx = 0; ty = 0 } }
+      if (img.complete && img.naturalWidth) { if (box) focusBox({ x: Math.max(0, box.x - box.w * 0.25), y: Math.max(0, box.y - box.h * 0.4), w: Math.min(100, box.w * 1.5), h: Math.min(100, box.h * 1.8) }); else { fitCanvas(); scale = 1; tx = 0; ty = 0 } }
       else img.onload = () => renderViewer(true)
     }
     apply()
   }
   const onResize = () => { if (modal.isConnected) renderViewer(true) }
-  const close = () => { modal.remove(); document.removeEventListener('keydown', onKey); window.removeEventListener('resize', onResize) }
-  const step = (d) => { idx = (idx + d + siblings.length) % siblings.length; renderViewer(true) }
-  const stepFlyer = (d) => {
+  const guarded = (proceed) => {
+    if (audit && !auditBypassGuard && auditState.guard && (auditState.pending() || auditState.dirty())) auditState.guard(proceed)
+    else proceed()
+  }
+  const close = () => guarded(() => { modal.remove(); document.removeEventListener('keydown', onKey); window.removeEventListener('resize', onResize) })
+  const step = (d) => guarded(() => { idx = (idx + d + siblings.length) % siblings.length; renderViewer(true) })
+  const stepFlyer = (d) => guarded(() => {
     if (!curFlyer || flyerList.length < 2) { toast('Só há um folheto com ofertas para navegar.'); return }
     flyerIdx = (flyerIdx + d + flyerList.length) % flyerList.length
     curFlyer = flyerList[flyerIdx]
@@ -5034,7 +5064,7 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
     idx = 0
     img.dataset.pageId = ''
     renderViewer(true)
-  }
+  })
   const onKey = (e) => {
     if (e.key === 'Escape') close()
     if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || '')) return
@@ -6268,10 +6298,8 @@ function bind() {
       go('inicio'); toast('Você saiu. Até logo!')
     }
   })
-  const gq = $('#global-q')
-  if (gq) gq.oninput = () => {
-    if (isVisitor()) { toast('Crie sua conta grátis para buscar em todas as ofertas.'); go('conta'); return }
-    ui.q = gq.value; ui.offersQ = gq.value; ui.offersLimit = OFFERS_BATCH; if (view !== 'ofertas') { view = 'ofertas'; render(); const n = $('#offers-q'); n?.focus(); n?.setSelectionRange(n.value.length, n.value.length) } }
+  // Busca global do topo removida (26/12, Jackson): redirecionava para
+  // Ofertas e confundia o foco. Cada tela mantém sua busca interna.
   document.querySelectorAll('[data-add-list]').forEach((b) => { b.onclick = () => { const o = S.offers.find((x) => x.id === b.dataset.addList); trackEvent('clique_oferta', { acao: 'adicionar_lista', produto: o?.product || '', mercado: o ? marketName(o.marketId) : '', preco: o?.price || 0 }); addToList(b.dataset.addList) } })
   document.querySelectorAll('[data-view-offer]').forEach((b) => {
     b.onclick = () => {
