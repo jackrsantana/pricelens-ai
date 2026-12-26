@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'comparativo-top10-estudio-2026-12-26',
+    audience: 'admin',
+    at: '2026-12-26T10:19:20.102527-03:00',
+    when: '26/12 · 10:19',
+    icon: '🏆',
+    title: 'Comparativo integrado ao Estúdio: Top 10 maior economia',
+    desc: 'Só admin: na tela Comparativo de ofertas, botão 🏆 Gerar prompt Top 10 maior economia abre o Estúdio já preenchido com os 10 produtos de maior economia potencial contra o 2º menor preço (mesmo produto, quantidade e marca; diferença em R$ e %, validade e preço por kg/L/unidade no card; clube com selo só no clube e nota Há menor quando houver). No Estúdio, o mesmo botão fica junto do Sugerir carrossel do dia. Menu lateral: Comparativo de ofertas com ícone alinhado e texto sem cortar.',
+  },
+  {
     id: 'criterio-absoluto-capa-tema-2026-12-26',
     audience: 'admin',
     at: '2026-12-26T10:14:24-03:00',

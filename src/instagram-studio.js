@@ -2447,6 +2447,7 @@ export function createInstagramStudio(ctx) {
       : '<p class="small muted">Fila vazia. Adicione categoria + mascote abaixo ou use o preset de um toque.</p>'
     return `
       <div class="community-actions" style="margin:0 0 8px">
+        <button type="button" class="btn narrow" id="studio-comparative-top10">🏆 Top 10 maior economia (comparativo)</button>
         <button type="button" class="btn narrow" id="studio-suggest-carousel" ${st.suggestingCarousel ? 'disabled' : ''}>${st.suggestingCarousel ? 'Analisando ofertas do dia…' : '✨ Sugerir carrossel do dia'}</button>
       </div>
       <p class="small muted" style="margin:0 0 8px">Analisa as ofertas vigentes limpas por categoria (quantidade + economia comparável média/total) e propõe 2-3 slides ordenados pela força do dia, com mascote por slide, capa inicial e contracapa de CTA, preenchendo a fila e o formulário. Nada é gerado nem postado: você edita categoria, mascote, capas e itens antes de gerar.</p>
@@ -3228,6 +3229,8 @@ export function createInstagramStudio(ctx) {
         { theme: 'Hortifruti', mascot: 'olivia' },
       ])) { rerender(); toast('Preset montado: Lupi Natal, Faro Carnes, Olívia Hortifruti 🎠') }
     }
+    const qComp = document.querySelector('#studio-comparative-top10')
+    if (qComp) qComp.onclick = () => { openComparativeTop10(); rerender() }
     const qSuggest = document.querySelector('#studio-suggest-carousel')
     if (qSuggest) qSuggest.onclick = () => applyCarouselSuggestion()
     const qPresetDay = document.querySelector('#studio-queue-preset-day')
@@ -3712,7 +3715,20 @@ export function createInstagramStudio(ctx) {
       copyText(document.querySelector('#studio-caption')?.value || st.caption, 'Legenda copiada')
   }
 
-  return { viewHTML, bind, suggestSet, titleOptions, subtitleOptions, footerOptions, themesOf, themeMatch,
+
+  // Comparativo -> Estudio (26/12): Top 10 maior economia potencial,
+  // mesmo produto/quantidade/marca, rival 2o preco, clube com selo.
+  function openComparativeTop10() {
+    const rows = cachedPool().filter((r) => rivalSavingOf(r) > 0)
+      .sort((a,b) => rivalSavingOf(b)-rivalSavingOf(a) || a.o.price-b.o.price).slice(0,10)
+    st.artType='top-ofertas'; st.format='unico'; st.totalOffers=10; st.artCount=10; st.topCount=10
+    st.selectionCriterion='economia'; st.listCat=''; st.selectedIds=rows.map((r)=>r.o.id)
+    st.focusTheme='maior economia do comparativo'; st.customTitle=`TOP ${rows.length} · MAIOR ECONOMIA`
+    st.promptDirty=false; st.captionDirty=false; st.openDraftId=null
+    toast(rows.length ? `Top ${rows.length} do comparativo pronto no Estúdio` : 'Sem comparativo válido hoje')
+    return rows
+  }
+  return { viewHTML, bind, openComparativeTop10, suggestSet, titleOptions, subtitleOptions, footerOptions, themesOf, themeMatch,
     _test: { st, auditOfferIssues, carouselPlan, buildGeminiPrompt, buildShortPrompt, top14Caption,
       carouselCaption, carouselPrompt, specialSlidePrompt, clampArtCount, makeZip, slideBaseName, coverMascotOf, ctaMascotOf, packageReadme,
       candidates, selectedItems, lockedManualOffers, repeatedProducts,

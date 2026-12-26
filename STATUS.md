@@ -2,6 +2,16 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Comparativo -> Estúdio Top 10 + menu (26/12, conta
+  [pricelens], pedido de Jackson):** sobre main 2b521fd. Menu
+  lateral: rótulo em span flexível, ícone troféu fixo, texto
+  quebra sem cortar o S (desktop/mobile). Admin-only: botão no
+  Comparativo abre Estúdio preenchido e botão equivalente no
+  Estúdio (openComparativeTop10): Top 10 maior economia contra
+  2º preço, mesma marca/qtd, clube com selo, Há menor/honesty
+  mantidos, limite 10 p/ arte. Arquivos: src/main.js,
+  src/instagram-studio.js, src/style.css, src/changelog.js,
+  STATUS.md. Próximo: Jackson testar botão e menu no aparelho.
 - **Critério absoluto + tema da capa (26/12, conta [pricelens],
   refatoração pedida por Jackson):** sobre main f4cf8a5. Novo
   src/honesty-guard.js (puro): auditHonesty bloqueia na

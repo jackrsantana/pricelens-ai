@@ -1942,7 +1942,7 @@ function sidebar() {
     ${betaBadge('beta-side')}
     <nav class="side-nav">${visibleNav().map(([v, ic, label]) =>
       `<button data-go="${v}" class="${view === v ? 'on' : ''} ${v === 'novo' ? 'plus' : ''}">
-        <span class="ic">${icon(ic)}</span>${label === 'Merc.' ? 'Mercados' : label === 'Comparativo' ? 'Comparativo de ofertas' : label === 'Prompts' ? 'Estúdio de Prompts' : label}</button>`).join('')}
+        <span class="ic">${icon(ic)}</span><span class="side-label">${label === 'Merc.' ? 'Mercados' : label === 'Comparativo' ? 'Comparativo de ofertas' : label === 'Prompts' ? 'Estúdio de Prompts' : label}</span></button>`).join('')}
       <button data-go="conta" class="${view === 'conta' ? 'on' : ''}"><span class="ic">${icon('usuario')}</span>${isVisitor() ? 'Entrar / Criar conta' : 'Minha conta'}${adminAlertsBadge()}</button>
     </nav>
     <div class="side-community">
@@ -2759,6 +2759,7 @@ function vMelhores() {
   ${!regionHasMarkets() ? regionEmptyHTML('produtos comparados') : `
   <p class="muted">O comparativo escancarado: mesmo produto + quantidade em todos os mercados, independente da marca — quem está mais barato, quanto custa nos outros e a diferença em R$ e %, com validade e preço por kg/L/unidade.</p>
   ${aiDisclaimerHTML()}
+  ${isAdmin() ? `<div class="row" style="margin:10px 0"><button class="btn narrow" data-comparative-top10>🏆 Gerar prompt Top 10 maior economia no Estúdio</button></div>` : ''}
   <div class="grid cards best-kpis">
     <div class="card hot"><div class="lbl">Economia potencial somada</div>
       <div class="num">${compared.length ? money(potentialSaving()) : '—'}</div>
@@ -6143,6 +6144,9 @@ function bind() {
     b.onclick = (e) => { e.preventDefault(); ui.profileOpen = false; if (b.dataset.authTab) ui.authTab = b.dataset.authTab; go(b.dataset.go) }
     if (b.dataset.go === 'estudio') ['mouseenter', 'focus', 'touchstart'].forEach((ev) =>
       b.addEventListener(ev, () => ensureStudio(), { passive: true }))
+  })
+  document.querySelectorAll('[data-comparative-top10]').forEach((b) => {
+    b.onclick = async () => { const st2 = await ensureStudio(); if (!st2) return; st2.openComparativeTop10(); go('estudio') }
   })
   preloadStudio()
   document.querySelectorAll('[data-visitor-enter]').forEach((b) => {

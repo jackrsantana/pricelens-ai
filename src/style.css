@@ -1425,3 +1425,8 @@ th:first-child,td:first-child{min-width:130px}
 .studio-card,.studio-pick{overflow-wrap:break-word}
 button.kpi .small-num{font-size:clamp(1rem,2.2vw,1.3rem);line-height:1.3;min-height:0;
   overflow-wrap:break-word;hyphens:none}
+
+/* Comparativo no menu: icone fixo, rotulo quebra sem cortar (26/12) */
+.side-nav button .ic{flex:0 0 24px}
+.side-nav button .side-label{flex:1 1 auto;min-width:0;text-align:left;line-height:1.15;overflow-wrap:break-word}
+@media(min-width:900px){.side-nav button{white-space:normal}}
