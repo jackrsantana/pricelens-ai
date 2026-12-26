@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'criterio-absoluto-capa-tema-2026-12-26',
+    audience: 'admin',
+    at: '2026-12-26T10:14:24-03:00',
+    when: '26/12 · 10:14',
+    icon: '🛡️',
+    title: 'Critério absoluto anti-propaganda-enganosa + tema da capa',
+    desc: 'Só admin: a conferência do Estúdio agora audita o critério absoluto de Jackson — nenhum card afirma menor preço ou economia sem comparativo válido do mesmo produto, quantidade e marca; havendo menor fora do grupo, só com a nota ⚠️ Há menor, e preço de clube/grupo/pack nunca vira preço geral. A mesma regra vai escrita no prompt. A capa ganha tema sugerido pelas categorias selecionadas (ex.: Carnes + Hortifruti + Higiene e Beleza), com mascote da capa só habilitado quando a capa está marcada; capa e contracapa seguem opcionais também em post de uma categoria. No site, o selo de imagem ilustrativa mostra no hover que foi gerada por IA. Categorias seguem sincronizadas em todas as telas pela mesma fonte, incluindo Higiene e Beleza (shampoo, condicionador, hidratante).',
+  },
+  {
     id: 'estudio-sugerir-carrossel-dia-2026-12-26',
     audience: 'admin',
     at: '2026-12-26T09:19:00-03:00',

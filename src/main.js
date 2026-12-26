@@ -840,7 +840,7 @@ function toast(msg, opts = {}) {
 // Ofertas sem imagem: kit prompt+legenda p/ Gemini Plus, sem API de imagem.
 const illustrativeIds = () => { try { return new Set(JSON.parse(localStorage.getItem('pricelens-illustrative') || '[]')) } catch { return new Set() } }
 const markIllustrative = (id) => { const set = illustrativeIds(); set.add(id); localStorage.setItem('pricelens-illustrative', JSON.stringify([...set])) }
-const illustrativeSeal = (o) => o.crop && illustrativeIds().has(o.id) ? '<span class="badge warn">imagem ilustrativa</span>' : ''
+const illustrativeSeal = (o) => o.crop && illustrativeIds().has(o.id) ? '<span class="badge warn" title="Imagem ilustrativa gerada por IA — não é foto do folheto original" aria-label="Imagem ilustrativa gerada por IA">🤖 imagem ilustrativa</span>' : ''
 function openGeminiKit(offers, market) {
   if (!isAdmin() || !offers.length) return
   const kit = buildGeminiFlyerKit({ offers, market })

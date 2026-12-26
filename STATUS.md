@@ -2,6 +2,23 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Critério absoluto + tema da capa (26/12, conta [pricelens],
+  refatoração pedida por Jackson):** sobre main f4cf8a5. Novo
+  src/honesty-guard.js (puro): auditHonesty bloqueia na
+  conferência do especialista afirmar menor/economia com rival
+  mais barato/igual, menor fora do grupo sem nota Há menor ou
+  clube como preço geral; HONESTY_CLAUSE no prompt curto e no kit
+  Gemini. Capa: tema sugerido pelas categorias da fila/seleção
+  nos dois blocos de checkboxes, mascote da capa só com capa
+  marcada (já era), capa/contracapa opcionais. Selo ilustrativo
+  com hover 🤖 gerada por IA. Categorias já sincronizadas
+  (offer-categories.js único, Higiene e Beleza com shampoo/
+  condicionador/hidratante). Imagem IA por API: custo alto/
+  faturamento na chave gratuita — mantido kit Gemini, sem massa.
+  Harness honesty verde, build ok. Arquivos: src/honesty-guard.js,
+  src/instagram-studio.js, src/gemini-flyer-kit.js, src/main.js,
+  src/changelog.js, STATUS.md. Próximo: Jackson testar capa com
+  Carnes+Hortifruti+Higiene e Beleza e selo no hover.
 - **Sugerir carrossel do dia no Estúdio (26/12, conta
   [pricelens], pedido de Jackson):** sobre main 9f67412. Novo
   src/carousel-suggestion.js (puro): pontua categorias 0-100

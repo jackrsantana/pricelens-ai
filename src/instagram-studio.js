@@ -13,6 +13,7 @@ import { comparisonSaving, auditLockIssues, SELECTION_CRITERIA,
   CASCADE_TIERS, cascadeOrder, distributeOffers,
   cascadeComposition } from './selection-rules.js'
 import { rankCarouselCategories, pickCarouselSlides } from './carousel-suggestion.js'
+import { auditHonesty, HONESTY_CLAUSE } from './honesty-guard.js'
 
 export function createInstagramStudio(ctx) {
   const { esc, money, marketName, todayISO, fmtDate, isValid, normalizeValidity, addDays,
@@ -689,6 +690,11 @@ export function createInstagramStudio(ctx) {
       text: `${expiringToday} oferta${expiringToday === 1 ? '' : 's'} vence${expiringToday === 1 ? '' : 'm'} hoje (${fmtDate(baseDate())}): gere e poste hoje, com a validade colada no mercado em cada card.` })
     if (noValidity) out.push({ level: 'warn',
       text: `${noValidity} item${noValidity === 1 ? '' : 'ns'} sem validade no folheto: o card escreve isso exatamente, sem inventar data.` })
+    const honesty = auditHonesty(items)
+    if (!honesty.ok) out.push({ level: 'block',
+      text: '⛔ Critério absoluto anti-propaganda-enganosa: ' + honesty.violations.join(' · ') })
+    else if (n) out.push({ level: 'ok',
+      text: 'Critério absoluto conferido: nenhum card afirma menor preço/economia sem comparativo válido da mesma marca e quantidade; menor fora do grupo só com nota ⚠️ Há menor e condição de clube/grupo junto do preço.' })
     const outsideItems = items.filter((r) => r.outside && r.outside.length)
     if (outsideItems.length) out.push({ level: 'warn',
       text: `Trava pré-arte: ${outsideItems.length} card(s) com preço menor fora do comparativo (${outsideItems.map((r) => r.o.product + ': ' + outsideNote(r)).join(' | ')}). A nota ⚠️ Há menor vai obrigatória no card, prompt e legenda — sem ela a arte não afirma menor/2º menor.` })
@@ -1348,6 +1354,11 @@ export function createInstagramStudio(ctx) {
   const validMascot = (m, fallback = 'lupi') =>
     (['lupi', 'faro', 'olivia'].includes(m) ? m : fallback)
   const coverMascotOf = () => validMascot(st.coverMascot, 'lupi')
+  const coverThemeSuggestion = () => {
+    const cats = [...new Set((st.queue || []).map((q) => q.theme).filter(Boolean))]
+    const list = cats.length ? cats : [st.themeSel].filter(Boolean)
+    return list.length > 1 ? list.join(' + ') : (list[0] || 'Ofertas do dia')
+  }
   const ctaMascotOf = () => validMascot(st.ctaMascot, 'olivia')
   // Nome base ordenável e plano do slide no ZIP (sem subpastas):
   // 01-capa-lupi, 02-natal-lupi, 05-cta-olivia...
@@ -1549,7 +1560,7 @@ export function createInstagramStudio(ctx) {
       (fullFooter
         ? `full footer on the dark band, verbatim Portuguese lines: 'Sistema em fase BETA • Apoie o projeto no link da bio e ajude a manter no ar', '@pricelens.ai • tinyurl.com/pricelens-ai', '${HISTORY_NOTE}', 'Conteúdo assistido por IA: imagens ilustrativas.', `
         : `short footer on the dark band with exactly this Portuguese line, always present and readable: '${FOOTER_SHORT}', `) +
-      `${st.customRef?.dataUrl ? 'diagramming inspired by the attached new layout reference, keeping PriceLens.AI logo, mascot and graphite/gold/orange palette, ' : ''}art type '${artTypeLabel()}', card order criterion '${orderLabel()}' (keep the exact item order listed), high legibility, no watermark clutter. All artwork text in Portuguese verbatim.${adj.text ? ` Owner custom adjustments, optimized and mandatory ONLY within the locked data/identity guardrails (never change prices, quantities, validity, condition, market, logo, mascot, palette, card count/order or footer; if an adjustment conflicts, the locked rule wins): ${adj.text.replace(/\n/g, ' ')}` : ''}${reserved} Exact offers to draw (never invent prices): ${offers || 'none selected'} --ar 4:5`
+      `${st.customRef?.dataUrl ? 'diagramming inspired by the attached new layout reference, keeping PriceLens.AI logo, mascot and graphite/gold/orange palette, ' : ''}art type '${artTypeLabel()}', card order criterion '${orderLabel()}' (keep the exact item order listed), high legibility, no watermark clutter. ${HONESTY_CLAUSE} All artwork text in Portuguese verbatim.${adj.text ? ` Owner custom adjustments, optimized and mandatory ONLY within the locked data/identity guardrails (never change prices, quantities, validity, condition, market, logo, mascot, palette, card count/order or footer; if an adjustment conflicts, the locked rule wins): ${adj.text.replace(/\n/g, ' ')}` : ''}${reserved} Exact offers to draw (never invent prices): ${offers || 'none selected'} --ar 4:5`
   }
   const suggestPreviewTitle = (items) => titleOptions(items)[0] || `${st.themeSel.toUpperCase()}: ${items.length} OFERTAS`
 
@@ -2012,7 +2023,7 @@ export function createInstagramStudio(ctx) {
               <label>Pacote do carrossel</label>
               <div>
                 <label class="check studio-check"><input type="checkbox" data-studio-cover-slide ${st.coverSlide ? 'checked' : ''}>
-                  Capa inicial (quantidade de capas: 0 ou 1; apresentação, sem ofertas)</label>
+                  Capa inicial (quantidade de capas: 0 ou 1; apresentação, sem ofertas)</label><span class="small muted" style="display:block;margin:2px 0 6px">Tema sugerido da capa, pelas categorias selecionadas: <b>${esc(coverThemeSuggestion())}</b> — mascote da capa só habilita com a capa marcada.</span>
                 <label class="check studio-check"><input type="checkbox" data-studio-cta-slide ${st.ctaSlide ? 'checked' : ''}>
                   Contracapa final de CTA, liga/desliga (curta, comenta, compartilha, salva)</label>
               </div>
@@ -2463,7 +2474,7 @@ export function createInstagramStudio(ctx) {
         <label>Pacote do carrossel</label>
         <div>
           <label class="check studio-check"><input type="checkbox" data-studio-cover-slide ${st.coverSlide ? 'checked' : ''}>
-            Capa inicial (quantidade de capas: 0 ou 1; apresentação, sem ofertas)</label>
+            Capa inicial (quantidade de capas: 0 ou 1; apresentação, sem ofertas)</label><span class="small muted" style="display:block;margin:2px 0 6px">Tema sugerido da capa, pelas categorias selecionadas: <b>${esc(coverThemeSuggestion())}</b> — mascote da capa só habilita com a capa marcada.</span>
           <label class="check studio-check"><input type="checkbox" data-studio-cta-slide ${st.ctaSlide ? 'checked' : ''}>
             Contracapa final de CTA, liga/desliga (curta, comenta, compartilha, salva)</label>
         </div>

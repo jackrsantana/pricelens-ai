@@ -46,6 +46,7 @@ export function buildGeminiFlyerKit({ offers, market, mascot = 'lupi', dateLabel
     'Cards verbatim (one per offer):',
     ...list.map((o) => offerLine(o, market)),
     'Footer verbatim: "fase BETA · Apoie pelo link da bio · @pricelens.ai · tinyurl.com/pricelens-ai"',
+    'ABSOLUTE HONESTY RULE: never claim lowest price, cheapest market or savings; show only the prices listed, with any club/group condition written next to the price.',
     'Checklist before delivering: no overlap, no cropped element, prices identical to the list, condition written next to the price when present, illustrative seal visible, mascot and logo unchanged.',
   ].join('\n')
   const utm = `https://pricelens-ai-blue.vercel.app/?utm_source=instagram&utm_medium=organic&utm_campaign=folheto-${String(market || 'mercado').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
