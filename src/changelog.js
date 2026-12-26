@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'comparativo-layout-2026-12-26',
+    audience: 'todos',
+    at: '2026-12-26T11:25:50.470852-03:00',
+    when: '26/12 · 11:25',
+    icon: '🏆',
+    title: 'Comparativo em largura total, sem texto vazando',
+    desc: 'A tela do Comparativo foi refeita: cada produto ocupa a largura útil da tela, KPIs em grade proporcional, recorte do folheto em tamanho digno ao lado da tabela de mercados, badges dentro do quadro e nenhum texto vazando. No celular, tudo empilha legível.',
+  },
+  {
     id: 'estudio-zip-sem-repeticao-2026-12-26',
     audience: 'admin',
     at: '2026-12-26T11:20:54-03:00',

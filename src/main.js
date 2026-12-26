@@ -2709,11 +2709,11 @@ function vInicio() {
 
 function bestCardHTML(g, gi) {
   return `
-    <div class="card" style="margin-bottom:12px">
-      <div class="row"><span><span class="badge info">#${gi + 1}</span> <b>${esc(g.product)}</b> ${g.qty}${esc(g.unit)}
+    <div class="card best-card" style="margin-bottom:12px">
+      <div class="row best-head"><span class="best-title"><span class="badge info">#${gi + 1}</span> <b>${esc(g.product)}</b> ${g.qty}${esc(g.unit)}
         <span class="badge info">${esc(categoryOf(g.product))}</span>
         <span class="badge warn">${pl(g.markets,'mercado','mercados')}</span></span>
-        <span class="narrow">${discountBadge(g.best)} ${verdictBadge(g.best)}
+        <span class="best-head-badges">${discountBadge(g.best)} ${verdictBadge(g.best)}
         ${g.comparisonValid ? `<span class="badge ok">−${g.savingPct.toFixed(0)}% vs 2º preço · economize ${money(g.saving)}</span>` : ''}
         <button class="chip" data-history="${g.best.id}">Histórico</button></span></div>
       <div class="best-stats">
@@ -2728,9 +2728,10 @@ function bestCardHTML(g, gi) {
         <div><span class="lbl">Validade</span><b>${fmtDate(normalizeValidity(g.best.validUntil, g.best.createdAt))}</b>
           <span class="small muted">da melhor oferta</span></div>
       </div>
-      ${g.best.crop ? `<button class="preview" style="margin-top:10px" data-view-offer="${g.best.id}" title="Ver no folheto">
-        ${thumbImg(g.best.crop, 'crop', 'Recorte do folheto')}</button>` : ''}
-      <table class="resp-table" style="margin-top:8px"><tr><th>Mercado</th><th>Marca</th><th>Preço</th><th>Desconto</th><th>Por ${esc(g.unit)}</th><th>Dif. p/ menor</th><th>Validade</th><th></th></tr>
+      <div class="best-body">
+      ${g.best.crop ? `<button class="preview best-preview" data-view-offer="${g.best.id}" title="Ver no folheto">
+        ${thumbImg(g.best.crop, 'crop', 'Recorte do folheto')}</button>` : '<div class="best-preview-empty">Sem recorte</div>'}
+      <div class="best-table-wrap"><table class="resp-table best-table"><tr><th>Mercado</th><th>Marca</th><th>Preço</th><th>Desconto</th><th>Por ${esc(g.unit)}</th><th>Dif. p/ menor</th><th>Validade</th><th></th></tr>
       ${g.offers.map((o, i) => `<tr>
         <td class="wide" data-label="Mercado"><b>${esc(marketName(o.marketId))}</b>${o.id === g.best.id ? ' <span class="badge ok">1º · menor</span>' : o.id === g.rival.id && g.markets >= 2 ? ' <span class="badge warn">2º menor</span>' : ''}</td><td data-label="Marca">${esc(o.brand || '—')}</td>
         <td data-label="Preço" class="${i === 0 ? 'price' : ''}" style="${i === 0 ? 'font-size:1.1rem' : ''}">${oldPriceHTML(o)}${money(o.price)}</td>
@@ -2740,7 +2741,7 @@ function bestCardHTML(g, gi) {
         <td data-label="Validade">${fmtDate(normalizeValidity(o.validUntil, o.createdAt))}</td>
         <td class="wide"><div class="table-actions"><button class="chip" data-add-list="${o.id}">+ Lista</button>
             <button class="chip" data-history="${o.id}">Histórico</button> ${reportButton(o)}</div></td></tr>`).join('')}
-      </table>
+      </table></div></div>
       ${g.altBrand ? `<p class="small" style="margin:8px 0 0"><span class="badge warn">≠ marca</span> Alternativa de outra marca: ${esc(g.altBrand.brand || 'sem marca')} ${money(g.altBrand.price)} no ${esc(marketName(g.altBrand.marketId))} — fora da economia anunciada.</p>` : ''}
       ${g.outside && g.outside.length ? `<div class="offer-obs" role="note" style="margin-top:8px"><b>⚠️ Há menor com condição/variante/tipo diferente:</b> ${g.outside.slice(0,3).map((x) => `${x.badges.some((b) => b.includes('tipo') || b.includes('variante')) ? esc(x.offer.product) + ' ' : ''}${esc(marketName(x.offer.marketId))} ${money(x.offer.price)}${x.offer.brand ? ' ' + esc(x.offer.brand) : ''} ${x.badges.map(esc).join(' ')}${offerCondition(x.offer) ? ' · ' + esc(offerCondition(x.offer)) : ''}${offerAlert(x.offer) ? ' · ' + esc(offerAlert(x.offer)) : ''}`).join(' · ')}<br><span>Fora do ranking de avulso — confira a condição no folheto.</span></div>` : ''}
     </div>`
@@ -2811,7 +2812,7 @@ function vMelhores() {
       ${[[0,'Todos'],[5,'Top 5'],[10,'Top 10'],[15,'Top 15'],[20,'Top 20']].map(([v,l]) =>
         `<option value="${v}" ${ui.bestCount === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
   ${ui.bestCount > 0 && totalComp > comp.length ? `<p class="small muted">Mostrando os ${comp.length} primeiros de ${totalComp} pelo critério escolhido.</p>` : ''}
-  <div class="cardlist" data-infinite-list="best" style="margin-top:14px">
+  <div class="cardlist best-list" data-infinite-list="best" style="margin-top:14px">
   ${comp.length ? comp.slice(0, ui.bestLimit).map((g, gi) => bestCardHTML(g, gi)).join('')
   : emptyBox('🦊 Faro farejou tudo e não achei...',
       'Nenhum produto com esse filtro. Limpe a busca ou troque categoria/mercado. Quando o mesmo produto, na mesma quantidade, existir em dois mercados, ele entra aqui com a diferença de preço, independente da marca.',

@@ -2,6 +2,17 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Comparativo layout largura total (26/12, conta [pricelens],
+  foto de Jackson desktop inadmissível):** sobre main 5ac6eaf.
+  Causa: cardlist em colunas ~420px espremia KPIs/tabela/badges,
+  preview branca largura total com recorte minúsculo. Correção:
+  best-list 1 coluna largura útil (wrap 1320px), best-card/head/
+  badges com wrap e overflow-wrap, best-stats 5 colunas desktop
+  (2 mobile), best-body grade recorte 300x260 + tabela ao lado
+  (empilha <=900px, preview 220/200px, sem faixa branca gigante),
+  tabela min-width 0, células quebram, ações wrap. Arquivos:
+  src/main.js, src/style.css, src/changelog.js, STATUS.md.
+  Próximo: Jackson conferir Comparativo no computador/celular.
 - **ZIP carrossel sem repetição (26/12, conta [pricelens],
   relato de Jackson):** sobre main a25a7ac. packageFiles
   deduplicado: layout e folha de cada mascote usado entram uma
