@@ -368,7 +368,14 @@ const isFlagged = (o) => Boolean(offerCondition(o) || offerAlert(o))
 // comparativo e arte até o admin auditar e limpar. Suspeita de
 // conferência de 1kg com marca, sozinha, não trava (selection-rules).
 const _auditLockCache = new Map()
+// Ofertas já auditadas pelo admin (correção salva ou "conferi, está
+// correto"): saem da fila de conferência e não travam de novo pela
+// mesma suspeita. Fonte: offer_audit_log (servidor) + espelho local.
+const auditConfirmedIds = new Set()
+let auditConfirmedLoaded = false
+const isAuditConfirmed = (o) => Boolean(o?.auditConfirmedAt) || auditConfirmedIds.has(o?.id)
 const auditLocked = (o) => {
+  if (isAuditConfirmed(o)) return false
   const key = `${o?.id || ''}|${o?.product || ''}|${o?.brand || ''}|${o?.qty}${o?.unit}|${offerAlert(o)}|${o?.sourceText || o?.texto || ''}`
   if (!_auditLockCache.has(key)) {
     if (_auditLockCache.size > 20000) _auditLockCache.clear()
@@ -1041,6 +1048,7 @@ function setupInfinite() {
 // Estúdio (admin) fora do bundle inicial: só baixa ao abrir a tela.
 let studio = null, studioLoading = null
 function ensureStudio() {
+  loadAuditConfirmedIds()
   if (studio) return Promise.resolve(studio)
   if (!studioLoading) studioLoading = import('./instagram-studio.js').then(({ createInstagramStudio }) => {
     studio = createInstagramStudio({
@@ -1051,6 +1059,7 @@ function ensureStudio() {
       // Auditoria do Estúdio reusa o visualizador da aba Ofertas
       // (mesma página/zoom/destaque), com painel de correção do admin.
       auditOffer: (offerId) => openOfferAudit(offerId),
+      isAuditConfirmed: (offerId) => auditConfirmedIds.has(offerId),
       render: () => render(),
     })
     if (view === 'estudio') render()
@@ -4565,15 +4574,31 @@ const AUDIT_TRAIL_KEY = 'pricelens-offer-audit'
 const readAuditTrailLocal = () => {
   try { return JSON.parse(localStorage.getItem(AUDIT_TRAIL_KEY) || '[]') } catch { return [] }
 }
+async function loadAuditConfirmedIds() {
+  if (auditConfirmedLoaded || !isAdmin()) return
+  auditConfirmedLoaded = true
+  for (const t of readAuditTrailLocal()) if (t.offerId) auditConfirmedIds.add(t.offerId)
+  if (sb) {
+    try {
+      const { data, error } = await sb.from('offer_audit_log')
+        .select('offer_id').order('created_at', { ascending: false }).limit(1000)
+      if (!error) for (const r of data || []) auditConfirmedIds.add(r.offer_id)
+    } catch { /* sem trilha no servidor: vale o espelho local */ }
+  }
+  if (view === 'estudio') render()
+}
 const auditSnapshot = (o) => ({ product: o.product, brand: o.brand || '', qty: o.qty,
   unit: o.unit, price: o.price, oldPrice: o.oldPrice || null, marketId: o.marketId,
   validUntil: o.validUntil || '', condition: offerCondition(o), alert: offerAlert(o),
   key: groupKey(o) })
-async function saveAuditCorrection(offer, fields) {
+async function saveAuditCorrection(offer, fields, opts = {}) {
   const before = auditSnapshot(offer)
   const after = { ...offer, ...normalizeOffer(fields),
     marketId: fields.marketId, validUntil: fields.validUntil || '' }
-  const afterSnap = auditSnapshot(after)
+  const afterSnap = { ...auditSnapshot(after),
+    ...(opts.confirmed ? { auditConfirmed: true } : {}),
+    ...(opts.validityUnspecified ? { validityUnspecified: true,
+      nota: 'validade não especificada no folheto/recorte, confirmado pelo admin; validade gravada mantida' } : {}) }
   const at = new Date().toISOString()
   const by = currentUser?.email || userName() || 'admin'
   const problems = []
@@ -4601,6 +4626,7 @@ async function saveAuditCorrection(offer, fields) {
     if (!trailErr) trailWhere = 'no servidor e neste aparelho'
     else problems.push(`trilha ficou só neste aparelho: ${trailErr.message || trailErr.code || 'erro ao gravar offer_audit_log'} (aplicar supabase/offer-audit.sql no Supabase)`)
   }
+  if (opts.confirmed) { after.auditConfirmedAt = at; auditConfirmedIds.add(offer.id); _auditLockCache.clear() }
   const i = S.offers.findIndex((o) => o.id === offer.id)
   if (i >= 0) S.offers[i] = after
   for (const h of S.priceHistory || []) {
@@ -4613,7 +4639,7 @@ async function saveAuditCorrection(offer, fields) {
   historySummaryKeys.delete(before.key); historySummaryKeys.delete(afterSnap.key)
   try {
     const trail = readAuditTrailLocal()
-    trail.unshift({ offerId: offer.id, at, by, before, after: afterSnap })
+    trail.unshift({ offerId: offer.id, at, by, before, after: afterSnap, confirmed: Boolean(opts.confirmed) })
     localStorage.setItem(AUDIT_TRAIL_KEY, JSON.stringify(trail.slice(0, 200)))
   } catch { /* sem localStorage: trilha do servidor, se houver */ }
   save() // dataVersion++: comparativo/grupos recalculam da chave nova
@@ -4775,6 +4801,9 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
       <label>Mercado<select data-a="marketId">${regionMarkets().map((m) =>
         `<option value="${m.id}" ${o.marketId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
       <label>Validade<input data-a="validUntil" type="date" value="${esc(dateOnly(o.validUntil))}"></label>
+      <label class="check" style="margin:4px 0"><input type="checkbox" data-a="validityUnspecified">
+        Validade não especificada no folheto/recorte (confirmo; mantém a validade gravada do folheto)</label>
+      ${isAuditConfirmed(o) ? '<p class="small" style="color:var(--green,#2e7d32)">✅ Já conferida na auditoria — fora da fila de pendentes.</p>' : ''}
       <label>Condição do preço (vazio = avulso)<input data-a="condition" value="${esc(offerCondition(o))}"></label>
       <label>Alerta de peso/quantidade (vazio = conferido)<input data-a="alert" value="${esc(offerAlert(o))}"></label>
       <p class="small muted audit-key"></p>
@@ -4782,6 +4811,8 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
       <label class="check" style="margin:8px 0"><input type="checkbox" data-a="approve">
         Conferi no folheto e aprovo esta correção</label>
       <button class="btn" data-a="save" disabled style="width:100%;min-height:50px">Salvar correção aprovada</button>
+      <button type="button" class="btn ghost" data-a="confirm-ok" style="width:100%;min-height:50px;margin-top:8px">✓ Conferi, está correto</button>
+      <p class="small muted" style="margin:4px 0">Sem mudar campo nenhum: registra quem conferiu e quando, limpa o alerta de conferência e tira da fila de pendentes, sem apagar a oferta.</p>
       <div class="audit-confirm" hidden></div>
       <div class="audit-status" role="status" aria-live="polite"></div>`
     const get = (f) => panel.querySelector(`[data-a="${f}"]`)
@@ -4839,6 +4870,26 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
         ? `Última correção: ${t.by} em ${new Date(t.at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`
         : 'Sem correção registrada nesta oferta ainda.'
     })
+    get('confirm-ok').onclick = async () => {
+      if (saving) return
+      if (!isAdmin()) { showStatus('err', '⚠️ Esta área é só do administrador — nada foi salvo.'); return }
+      const f = { ...fields(), alert: '' }
+      if (!f.product || !(f.qty > 0) || !(f.price > 0) || !f.marketId) {
+        showStatus('err', '⚠️ Produto, quantidade, preço e mercado precisam estar preenchidos para confirmar.'); return
+      }
+      saving = true; get('confirm-ok').disabled = true
+      get('confirm-ok').textContent = 'Registrando conferência…'
+      let out
+      try { out = await saveAuditCorrection(o, f, { confirmed: true,
+        validityUnspecified: get('validityUnspecified').checked }) }
+      catch (e) { out = { ok: false, problems: [`erro inesperado: ${e?.message || e}`] } }
+      saving = false
+      if (!out.ok) { get('confirm-ok').disabled = false; get('confirm-ok').textContent = '✓ Conferi, está correto'; refreshIssues(); showStatus('err', `⚠️ Conferência NÃO salvou: ${out.problems.join(' · ')}`); return }
+      siblings[idx] = out.after
+      auditFlash = { kind: 'ok', msg: `✅ Conferido e correto, registrado por ${out.by} · trilha ${out.trailWhere} · saiu da fila de pendentes${out.problems.length ? ' · ⚠️ ' + out.problems.join(' · ') : ''}` }
+      auditRenderedFor = ''
+      render(); renderViewer(true)
+    }
     get('save').onclick = () => {
       if (saving) return
       if (!isAdmin()) {
@@ -4864,7 +4915,7 @@ function openFlyerViewer(offerId, { audit = false } = {}) {
         .filter((k) => String(before[k] ?? '') !== String(f[k] ?? ''))
         .map((k) => ({ label: labels[k], from: show(k, before[k]), to: show(k, f[k]) }))
       if (!diffs.length) {
-        showStatus('', 'Nada mudou nos campos — correção não necessária, nada foi salvo.')
+        showStatus('', 'Nada mudou nos campos — se está tudo certo, toque em ✓ Conferi, está correto para registrar a conferência e sair da fila.')
         return
       }
       // Confirmação dentro da própria página (nunca diálogo nativo,

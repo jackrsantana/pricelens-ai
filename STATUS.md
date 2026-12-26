@@ -2,6 +2,20 @@
 
 Quadro de passagem de bastão entre as duas contas do Muse.
 Quem subir código atualiza este arquivo no mesmo push.
+- **Auditoria: Conferi, está correto (26/12, conta [pricelens],
+  relato de Jackson):** sobre main 1cd1f1e. Painel de auditoria
+  ganha botão ✓ Conferi, está correto (admin-only): sem alterar
+  campos, grava trilha em offer_audit_log + espelho local
+  (auditConfirmed, quem/quando), limpa alerta de conferência e
+  oferta sai da fila de pendentes do Estúdio (auditConfirmedIds
+  carregado da trilha no servidor/local ao abrir o Estúdio;
+  auditLocked respeita conferida). Checkbox validade não
+  especificada no folheto/recorte registra validityUnspecified
+  na trilha mantendo validade gravada. Salvar correção sem diff
+  agora aponta para o botão. Arquivos: src/main.js,
+  src/instagram-studio.js, src/changelog.js, STATUS.md.
+  Próximo: Jackson conferir a Coxinha da Asa Seara 1kg e tocar
+  em Conferi, está correto; fila deve cair de 19 para 18.
 - **Comparativo -> Estúdio Top 10 + menu (26/12, conta
   [pricelens], pedido de Jackson):** sobre main 2b521fd. Menu
   lateral: rótulo em span flexível, ícone troféu fixo, texto

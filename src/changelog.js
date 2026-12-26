@@ -18,6 +18,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'auditoria-conferi-correto-2026-12-26',
+    audience: 'admin',
+    at: '2026-12-26T10:30:25.289006-03:00',
+    when: '26/12 · 10:30',
+    icon: '✓',
+    title: 'Auditoria: botão Conferi, está correto',
+    desc: 'Só admin: na auditoria de quantidade e classificação do Estúdio, oferta conferida no folheto e correta agora tem o botão ✓ Conferi, está correto, sem precisar alterar campo nenhum. Ele registra quem conferiu e quando na trilha de auditoria, limpa o alerta de conferência e tira a oferta da fila de pendentes, sem apagar nada. Também dá para confirmar validade não especificada no folheto/recorte, mantendo a validade gravada do folheto.',
+  },
+  {
     id: 'comparativo-top10-estudio-2026-12-26',
     audience: 'admin',
     at: '2026-12-26T10:19:20.102527-03:00',

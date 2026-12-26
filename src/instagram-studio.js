@@ -1979,6 +1979,7 @@ export function createInstagramStudio(ctx) {
     const issueRank = (issues) => issues.some((i) => i.kind === 'qty-mismatch' || i.kind === 'variant-missing') ? 0
       : issues.some((i) => i.kind !== 'branded-1kg-check') ? 1 : 2
     const auditSuspects = ctx.getOffers().filter(isValid)
+      .filter((o) => !(ctx.isAuditConfirmed && ctx.isAuditConfirmed(o.id)) && !o.auditConfirmedAt)
       .map((o) => ({ o, issues: [
         ...(classificationOf(o.product, o.categoryOverride).quarantine
           ? [{ kind: 'category-quarantine',
@@ -1989,7 +1990,7 @@ export function createInstagramStudio(ctx) {
       .sort((a, b) => issueRank(a.issues) - issueRank(b.issues) || a.o.price - b.o.price)
     const auditStripHTML = auditSuspects.length ? `
           <details class="card studio-audit-banner">
-            <summary>🔎 Auditoria de quantidade e classificação: ${pl(auditSuspects.length,'oferta vigente para conferir','ofertas vigentes para conferir')} <span class="small muted">(fora da arte até conferir; toque para abrir)</span></summary>
+            <summary>🔎 Auditoria de quantidade e classificação: ${pl(auditSuspects.length,'oferta vigente para conferir','ofertas vigentes para conferir')} <span class="small muted">(fora da arte até conferir; se estiver certo, ✓ Conferi, está correto tira da fila)</span></summary>
             <span class="small" style="display:block;margin-top:6px">Fila de conferência separada da seleção: quantidade divergente, variante sumida, embalado com marca em 1kg ou quarentena de classificação. Oferta travada fica fora de seleção automática, comparativo e arte até você auditar no folheto e aprovar a correção.</span>
             <div class="studio-audit-list">
             ${auditSuspects.slice(0, 15).map(({ o, issues }) => `
